@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -37,7 +38,6 @@ int main(int argc, char** argv) {
     const std::vector<std::string> names = preset == "all" ? presets::names() : std::vector<std::string>{preset};
 
     SimParams params;
-    std::vector<std::string> written;
 
     for (const std::string& wn : worlds) {
         const WorldParams world = worldByName(wn);
@@ -50,24 +50,21 @@ int main(int argc, char** argv) {
             const EvalResult r = evaluate(body, params, world, seconds, &rec);
 
             const std::string file = n + "_" + world.name + ".json";
-            if (!writeReplayJson(outdir + "/" + file, n, world, params, body, rec, r)) {
+            static const std::map<std::string, std::string> titles = {
+                {"lagarta", "Lagarta"}, {"quadrupede", "Quadrúpede"}, {"bloco", "Bloco (controle)"}};
+            const ReplayMeta meta{n, titles.at(n), "criatura desenhada à mão · teste do motor de física", ""};
+            if (!writeReplayJson(outdir + "/" + file, meta, world, params, body, rec, r)) {
                 std::fprintf(stderr, "erro ao escrever %s/%s\n", outdir.c_str(), file.c_str());
                 return 1;
             }
-            written.push_back(file);
-            std::printf("%-11s %-7s voxels=%3d pontos=%4d  distancia=%.3f m  (x=%+.3f)  vmax=%.2f m/s  vol_min=%.2f  %s%s\n",
-                        n.c_str(), world.name.c_str(), body.numVoxels(), body.numPoints(), r.fitness, r.distanceX,
-                        r.maxSpeedSeen, r.minVolumeSeen, r.valid ? "OK" : "INVALIDO: ", r.reason.c_str());
+            std::printf("%-11s %-7s desloc=%5.2f m  caminho=%5.2f m  retidao=%.2f  no_ar=%3.0f%%  rotacao=%5.0f°  capotado=%3.0f%%  pes=%.2f  "
+                        "trabalho=%6.1f J  custo_transp=%.3f  %s%s\n",
+                        n.c_str(), world.name.c_str(), r.fitness, r.pathLength, r.straightness, 100 * r.airborne,
+                        r.rotationDeg, 100 * r.tilted, r.feet, r.muscleWork, r.costOfTransport, r.valid ? "OK" : "INVALIDO: ", r.reason.c_str());
         }
     }
 
-    // index.json: lista simples que o visualizador usa para montar o menu.
-    std::FILE* idx = std::fopen((outdir + "/index.json").c_str(), "w");
-    if (idx) {
-        std::fprintf(idx, "[");
-        for (size_t i = 0; i < written.size(); ++i) std::fprintf(idx, "%s\"%s\"", i ? "," : "", written[i].c_str());
-        std::fprintf(idx, "]\n");
-        std::fclose(idx);
-    }
+    // index.json: lista de todos os replays da pasta (o visualizador usa para montar o menu).
+    writeReplayIndex(outdir);
     return 0;
 }

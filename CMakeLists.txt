@@ -29,8 +29,12 @@ add_library(genese_core STATIC
   core/physics/soft_body.cpp
   core/eval/evaluate.cpp
   core/io/replay_writer.cpp
+  core/genome/cppn.cpp
+  core/evo/neat.cpp
+  core/evo/map_elites.cpp
 )
 target_include_directories(genese_core PUBLIC core)
+target_link_libraries(genese_core PUBLIC Threads::Threads)
 
 # ---- Programas ----
 add_executable(genese-replay apps/replay/main.cpp)
@@ -38,6 +42,15 @@ target_link_libraries(genese-replay PRIVATE genese_core)
 
 add_executable(genese-bench apps/bench/main.cpp)
 target_link_libraries(genese-bench PRIVATE genese_core Threads::Threads)
+
+add_executable(genese-evolve apps/evolve/main.cpp)
+target_link_libraries(genese-evolve PRIVATE genese_core Threads::Threads)
+
+add_executable(genese-zoo apps/zoo/main.cpp)
+target_link_libraries(genese-zoo PRIVATE genese_core)
+
+add_executable(genese-inspect apps/inspect/main.cpp)
+target_link_libraries(genese-inspect PRIVATE genese_core)
 
 add_executable(genese-tests tests/test_core.cpp)
 target_link_libraries(genese-tests PRIVATE genese_core)

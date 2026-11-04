@@ -96,4 +96,28 @@ void VoxelGrid::dropToFloor() {
             }
 }
 
+double VoxelGrid::bilateralSymmetry() const {
+    int minX = nx_, maxX = -1, minZ = nz_, maxZ = -1, total = 0;
+    for (int z = 0; z < nz_; ++z)
+        for (int y = 0; y < ny_; ++y)
+            for (int x = 0; x < nx_; ++x)
+                if (mat_[index(x, y, z)] != Material::Empty) {
+                    minX = std::min(minX, x); maxX = std::max(maxX, x);
+                    minZ = std::min(minZ, z); maxZ = std::max(maxZ, z);
+                    ++total;
+                }
+    if (total == 0) return 0.0;
+    int matchX = 0, matchZ = 0;
+    for (int z = 0; z < nz_; ++z)
+        for (int y = 0; y < ny_; ++y)
+            for (int x = 0; x < nx_; ++x) {
+                const Material m = mat_[index(x, y, z)];
+                if (m == Material::Empty) continue;
+                // Espelho pelo centro da caixa: x' = minX + maxX - x (sempre inteiro).
+                if (mat_[index(minX + maxX - x, y, z)] == m) ++matchX;
+                if (mat_[index(x, y, minZ + maxZ - z)] == m) ++matchZ;
+            }
+    return static_cast<double>(std::max(matchX, matchZ)) / total;
+}
+
 }  // namespace genese

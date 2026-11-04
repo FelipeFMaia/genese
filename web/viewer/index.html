@@ -49,6 +49,11 @@
     .bar button, .bar select { background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--line);
       border-radius: 10px; padding: 7px 12px; font: 500 13px Inter, sans-serif; cursor: pointer; }
     .bar button:hover, .bar select:hover { border-color: rgba(124, 243, 225, 0.5); }
+    /* A lista aberta do <select> é desenhada pelo navegador: sem isto, ela fica com
+       fundo branco e o texto claro do tema some. color-scheme pede a versão escura. */
+    .bar select { color-scheme: dark; }
+    .bar select option, .bar select optgroup { background: #0e1322; color: var(--text); }
+    .bar select optgroup { color: var(--accent); font-weight: 600; }
     .bar input[type=range] { flex: 1; accent-color: var(--accent); }
     .time { font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--muted); min-width: 64px; text-align: right; }
 

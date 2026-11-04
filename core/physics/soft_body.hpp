@@ -65,6 +65,15 @@ public:
     /// Menor razão volume_atual / volume_de_repouso entre os voxels
     /// (< 0 indica voxel invertido, ou seja, física quebrada).
     double minVolumeRatio() const;
+    /// Número de "PÉS" no chão agora: regiões SEPARADAS do corpo que tocam o chão.
+    /// Dois pontos de contato pertencem ao mesmo pé se estão ligados por uma mola
+    /// (fazem parte de um mesmo voxel). Adaptação do "duty factor" de Cully et al.
+    /// (2015) para corpos sem patas pré-definidas.
+    int countContactRegions(double contactHeight) const;
+    /// Trabalho mecânico positivo acumulado pelos músculos desde o início [J].
+    double muscleWork() const { return muscleWork_; }
+    double totalMass() const { return totalMass_; }
+    const std::vector<double>& masses() const { return mass_; }
 
 private:
     void updateMuscleScales(double t);
@@ -82,6 +91,7 @@ private:
     std::vector<double> w_;      ///< massa inversa 1/m
     std::vector<double> mass_;
     double totalMass_ = 0.0;
+    double muscleWork_ = 0.0;
 
     std::vector<Voxel> voxels_;
     std::vector<int> muscleVoxels_;     ///< índices (em voxels_) dos voxels de músculo

@@ -306,9 +306,29 @@ double SoftBody::voxelVolume(const Voxel& v) const {
 // de cada restrição. Para molas em paralelo com rigidezes k_i e comprimentos
 // L_i, o comprimento de equilíbrio é Σ k_i L_i / Σ k_i.
 // -----------------------------------------------------------------------------
+//
+// ENERGIA: o trabalho que o músculo injeta ao mudar o comprimento de repouso r de
+// uma mola de energia E = ½k(ℓ - r)² é dW = (∂E/∂r)·Δr = -k(ℓ - r)·Δr. Para o
+// volume (E = ½k_v(V - V*)²), dW = -k_v(V - V*)·ΔV*. Somamos só o trabalho
+// POSITIVO (energia que o músculo gasta). Essa soma alimenta o "custo de
+// transporte", a métrica que a biologia usa para comparar a eficiência de
+// animais de tamanhos diferentes.
+// -----------------------------------------------------------------------------
 void SoftBody::updateMuscleScales(double t) {
-    for (size_t k = 0; k < muscleVoxels_.size(); ++k)
-        muscleScale_[k] = ctrl_.scale(t, voxels_[muscleVoxels_[k]].phase);
+    // Trabalho de volume: usa o volume atual e o volume-alvo antigo/novo de cada músculo.
+    for (size_t k = 0; k < muscleVoxels_.size(); ++k) {
+        const double sOld = muscleScale_[k];
+        const double sNew = ctrl_.scale(t, voxels_[muscleVoxels_[k]].phase);
+        const int vi = muscleVoxels_[k];
+        Vec3 corners[8];
+        for (int c = 0; c < 8; ++c) corners[c] = x_[voxels_[vi].corner[c]];
+        const double V = centerVolume(corners, nullptr);
+        const double targetOld = volRest0_[vi] * sOld * sOld * sOld;
+        const double targetNew = volRest0_[vi] * sNew * sNew * sNew;
+        const double dW = -p_.stiffVolume * (V - targetOld) * (targetNew - targetOld);
+        if (dW > 0.0) muscleWork_ += dW;
+        muscleScale_[k] = sNew;
+    }
 
     // rest = rest0·(kPassivo + kMúsculo·Σs)/k = a0 + a1·Σs, com a0 e a1 pré-calculados
     // no construtor (evita uma divisão por mola por sub-passo).
@@ -316,7 +336,13 @@ void SoftBody::updateMuscleScales(double t) {
         const SpringInfo& info = springInfo_[ci];
         double sumScale = 0.0;
         for (int r = info.muscleBegin; r < info.muscleEnd; ++r) sumScale += muscleScale_[springMuscleRefs_[r]];
-        springs_[ci].rest = info.a0 + info.a1 * sumScale;
+        Spring& sp = springs_[ci];
+        const double newRest = info.a0 + info.a1 * sumScale;
+        const Vec3 d = x_[sp.a] - x_[sp.b];
+        const double len = dot(d, d) * sp.invLen;  // |d| = |d|²·(1/|d|), sem raiz
+        const double dW = -sp.k * (len - sp.rest) * (newRest - sp.rest);
+        if (dW > 0.0) muscleWork_ += dW;
+        sp.rest = newRest;
     }
 }
 
@@ -534,6 +560,31 @@ double SoftBody::minVolumeRatio() const {
     double r = 1e300;
     for (size_t vi = 0; vi < voxels_.size(); ++vi) r = std::min(r, voxelVolume(voxels_[vi]) / volRest0_[vi]);
     return voxels_.empty() ? 1.0 : r;
+}
+
+int SoftBody::countContactRegions(double contactHeight) const {
+    // Busca em largura só entre os pontos encostados no chão, andando pelas molas.
+    std::vector<int> label(x_.size(), -1);  // -1 = não visitado
+    std::vector<int> queue;
+    int regions = 0;
+    for (size_t start = 0; start < x_.size(); ++start) {
+        if (x_[start].y >= contactHeight || label[start] != -1) continue;
+        ++regions;
+        label[start] = regions;
+        queue.assign(1, static_cast<int>(start));
+        for (size_t qi = 0; qi < queue.size(); ++qi) {
+            const int p = queue[qi];
+            for (int r = pointSpringBegin_[p]; r < pointSpringBegin_[p + 1]; ++r) {
+                const Spring& sp = springs_[pointSprings_[r] >> 1];
+                const int other = sp.a == p ? sp.b : sp.a;
+                if (label[other] == -1 && x_[other].y < contactHeight) {
+                    label[other] = regions;
+                    queue.push_back(other);
+                }
+            }
+        }
+    }
+    return regions;
 }
 
 }  // namespace genese

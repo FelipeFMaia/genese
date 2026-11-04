@@ -23,9 +23,20 @@
 
 namespace genese {
 
+/// Textos e dados extras mostrados pelo visualizador.
+struct ReplayMeta {
+    std::string name;          ///< identificador (ex.: "lagarta", "run1_g040")
+    std::string title;         ///< título exibido (ex.: "Geração 40")
+    std::string subtitle;      ///< linha de descrição
+    std::string genomeJson;    ///< genoma CPPN em JSON (vazio para criaturas feitas à mão)
+};
+
 /// Escreve o JSON em `path`. Devolve false em caso de erro de escrita.
-bool writeReplayJson(const std::string& path, const std::string& name, const WorldParams& world,
+bool writeReplayJson(const std::string& path, const ReplayMeta& meta, const WorldParams& world,
                      const SimParams& params, const SoftBody& body, const Recorder& rec,
                      const EvalResult& result);
+
+/// Reescreve `dir`/index.json com todos os replays (*.json) da pasta, em ordem alfabética.
+bool writeReplayIndex(const std::string& dir);
 
 }  // namespace genese

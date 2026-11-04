@@ -77,6 +77,12 @@ public:
     /// (a criatura começa apoiada no chão, não flutuando).
     void dropToFloor();
 
+    /// Índice de SIMETRIA BILATERAL em [0, 1]: fração dos voxels cujo espelho existe
+    /// com o mesmo material, no melhor dos dois planos verticais (espelho em x ou
+    /// em z, pelo centro da caixa envolvente). 1 = perfeitamente simétrico, como a
+    /// maioria dos animais. Usado para ver se a simetria SURGE sozinha na evolução.
+    double bilateralSymmetry() const;
+
 private:
     int nx_ = 0, ny_ = 0, nz_ = 0;
     std::vector<Material> mat_;

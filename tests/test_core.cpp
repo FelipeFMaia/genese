@@ -11,7 +11,10 @@
 //   7. a componente conexa funciona;
 //   8. SIMETRIA: um corpo espelhado em z não deriva para o lado (regressão do
 //      viés de Gauss-Seidel e da decomposição em tetraedros, já corrigidos);
-//   9. ESTRESSE: corpos aleatórios (com osso colado em músculo) não explodem.
+//   9. ESTRESSE: corpos aleatórios (com osso colado em músculo) não explodem;
+//  10. GENOMA: redes continuam acíclicas após mutações e cruzamentos; corpo
+//      determinístico; Predação por Síntese gera um genoma válido;
+//  11. EVOLUÇÃO reproduzível: mesma semente → mesmo resultado (com 1 ou 4 threads).
 // Mini framework próprio: nenhum pacote para instalar.
 // =============================================================================
 #include <cmath>
@@ -21,6 +24,8 @@
 
 #include "body/presets.hpp"
 #include "eval/evaluate.hpp"
+#include "evo/neat.hpp"
+#include "genome/cppn.hpp"
 #include "math/detmath.hpp"
 #include "math/rng.hpp"
 
@@ -159,6 +164,16 @@ static void testSymmetricBlock() {
     CHECK(r.fitness < 0.02, "bloco simetrico andou %.4f m (deveria ficar parado)", r.fitness);
 }
 
+static void testSymmetryIndex() {
+    std::printf("[7b] Indice de simetria bilateral\n");
+    Rng rng(42);
+    const double sl = presets::lagarta().bilateralSymmetry(), sq = presets::quadrupede().bilateralSymmetry();
+    const double sr = randomBody(6, 0.5, rng).bilateralSymmetry();
+    std::printf("    lagarta=%.2f quadrupede=%.2f aleatorio=%.2f\n", sl, sq, sr);
+    CHECK(sl == 1.0 && sq == 1.0, "corpos simetricos por construcao deveriam dar 1");
+    CHECK(sr < 0.8, "corpo aleatorio deveria ser pouco simetrico (%.2f)", sr);
+}
+
 static void testComponents() {
     std::printf("[7] Maior componente conexa\n");
     VoxelGrid g(5, 1, 1);
@@ -197,6 +212,79 @@ static void testStress() {
     CHECK(bad == 0, "%d corpos aleatorios desclassificados", bad);
 }
 
+/// true se a rede do genoma não tem ciclo (por DFS sobre todas as conexões).
+static bool acyclic(const Genome& g) {
+    for (const ConnGene& c : g.conns)
+        if (g.reaches(c.out, c.in)) return false;
+    return true;
+}
+
+static void testGenome() {
+    std::printf("[10] Genoma CPPN-NEAT\n");
+    Rng rng(3);
+    InnovationTracker tr;
+    std::vector<Genome> pop;
+    for (int i = 0; i < 20; ++i) pop.push_back(Genome::random(rng, tr, 2));
+    MutationRates heavy;
+    heavy.addConn = 0.8; heavy.addNode = 0.5;
+    bool allAcyclic = true, sorted = true;
+    for (int round = 0; round < 60; ++round) {
+        tr.newGeneration();
+        for (Genome& g : pop) g.mutate(rng, tr, heavy, 1.5);
+        for (int k = 0; k < 10; ++k) {
+            const Genome c = Genome::crossover(pop[rng.below(20)], pop[rng.below(20)], rng);
+            pop[rng.below(20)] = c;
+        }
+        for (const Genome& g : pop) {
+            allAcyclic = allAcyclic && acyclic(g);
+            for (size_t i = 1; i < g.conns.size(); ++i) sorted = sorted && g.conns[i - 1].innov < g.conns[i].innov;
+        }
+    }
+    int hidden = 0;
+    for (const Genome& g : pop) hidden += g.hiddenCount();
+    std::printf("    apos 60 rodadas: %d nos ocultos na populacao, aciclica=%d, ordenada=%d\n", hidden, allAcyclic, sorted);
+    CHECK(allAcyclic, "alguma rede ganhou ciclo");
+    CHECK(sorted, "genes fora de ordem de inovacao (duplicados?)");
+    CHECK(hidden > 20, "a complexificacao nao aconteceu (%d nos)", hidden);
+
+    // Ida e volta pelo JSON tem de reproduzir os bits exatos (dinâmica caótica não perdoa arredondamento).
+    Genome back;
+    bool exact = Genome::fromJson(pop[0].toJson(), back) && back.conns.size() == pop[0].conns.size() &&
+                 back.nodes.size() == pop[0].nodes.size() && back.frequency == pop[0].frequency;
+    for (size_t i = 0; exact && i < back.conns.size(); ++i) exact = back.conns[i].weight == pop[0].conns[i].weight;
+    CHECK(exact, "genoma relido do JSON difere do original");
+
+    BodySpec spec;
+    const VoxelGrid a = expressBody(pop[0], spec), b = expressBody(pop[0], spec);
+    bool same = a.size() == b.size();
+    for (int i = 0; same && i < a.size(); ++i) same = a.materialAt(i) == b.materialAt(i) && a.phaseAt(i) == b.phaseAt(i);
+    CHECK(same, "o mesmo genoma gerou corpos diferentes");
+}
+
+static EvoConfig tinyConfig(int threads) {
+    EvoConfig cfg;
+    cfg.populationSize = 16;
+    cfg.generations = 3;
+    cfg.threads = threads;
+    cfg.evalDuration = 2.0;
+    cfg.body.resolution = 4;
+    cfg.world = worldByName("plains");
+    return cfg;
+}
+
+static void testEvolutionReproducible() {
+    std::printf("[11] Evolucao reproduzivel (mesma semente, 1 e 4 threads)\n");
+    std::vector<double> runA, runB;
+    Evolution e1(tinyConfig(1)), e2(tinyConfig(4));
+    e1.run([&](const GenerationStats& s, const Evolution&) { runA.push_back(s.best); runA.push_back(s.mean); });
+    e2.run([&](const GenerationStats& s, const Evolution&) { runB.push_back(s.best); runB.push_back(s.mean); });
+    std::printf("    melhor final: %.6f x %.6f\n", runA[runA.size() - 2], runB[runB.size() - 2]);
+    CHECK(runA == runB, "a evolucao mudou com o numero de threads");
+    // Predação por síntese num estado real: o genoma de consenso precisa ser válido e acíclico.
+    const Genome& g = e1.population()[0].genome;
+    CHECK(acyclic(g), "genoma da populacao com ciclo");
+}
+
 int main() {
     testDetMath();
     testRng();
@@ -205,8 +293,11 @@ int main() {
     testDeterminism();
     testSymmetricBlock();
     testComponents();
+    testSymmetryIndex();
     testMirrorSymmetry();
     testStress();
+    testGenome();
+    testEvolutionReproducible();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

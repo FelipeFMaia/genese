@@ -316,31 +316,51 @@ async function load(file) {
   lastCom = null;
   resetTrailTo(simTime);
 
-  ui.title.textContent = NAMES[r.name] ?? r.name;
-  ui.subtitle.textContent = 'criatura desenhada à mão · simulação de corpo mole em C++';
+  ui.title.textContent = r.title || NAMES[r.name] || r.name;
+  ui.subtitle.textContent = r.subtitle || 'simulação de corpo mole em C++';
   ui.world.textContent = WORLDS[r.world] ?? r.world;
   ui.vox.textContent = r.voxels.length;
   ui.fit.textContent = r.valid ? `${r.fitness.toFixed(2)} m` : `inválido (${r.reason})`;
 
-  // Câmera inicial: enquadra o corpo, num ângulo de 3/4.
+  // Câmera inicial: plano aberto, num ângulo de 3/4 visto de cima, com espaço para
+  // ver o corpo E o caminho que ele vai percorrer (um raio de ~2,5 m ao redor).
   const pos = creature.rawPos;
   positionsAt(simTime, pos);
   const com = centerOfMass(pos);
   const span = Math.max(0.6, r.voxels.reduce((m, v) => Math.max(m, v[10], v[11], v[12]), 0) * r.voxelSize);
-  controls.target.set(com.x, com.y * 0.7, com.z);
-  camera.position.set(com.x + span * 1.7, span * 1.15 + 0.4, com.z + span * 2.2);
+  const dist = 2.2 + span * 2.5;
+  controls.target.set(com.x, com.y * 0.5, com.z);
+  camera.position.set(com.x + dist * 0.55, dist * 0.62, com.z + dist * 0.75);
   controls.update();
   updatePlayButton();
 }
 
 async function init() {
   const list = await (await fetch('data/index.json')).json();
+  // Agrupa o menu por origem: feitas à mão, linhagens do AG (<corrida>_gNNN) e zoológicos (<zoo>_cXX_YY).
+  const groups = new Map();
+  const groupOf = (label) => { if (!groups.has(label)) groups.set(label, []); return groups.get(label); };
   for (const f of list) {
-    const o = document.createElement('option');
-    const [n, w] = f.replace('.json', '').split('_');
-    o.value = f;
-    o.textContent = `${NAMES[n] ?? n} · ${WORLDS[w] ?? w}`;
-    ui.pick.appendChild(o);
+    const base = f.replace('.json', '');
+    const evo = base.match(/^(.*)_g(\d+)$/);
+    const zoo = base.match(/^(.*)_c(\d+)_(\d+)$/);
+    if (evo) groupOf(`Linhagem ${evo[1]} (AG)`).push([f, `geração ${Number(evo[2])}`]);
+    else if (zoo) groupOf(`Zoológico ${zoo[1]} (MAP-Elites)`).push([f, `espécie ${zoo[2]},${zoo[3]}`]);
+    else {
+      const [n, w] = base.split('_');
+      groupOf('Feitas à mão (teste do motor)').push([f, `${NAMES[n] ?? n} · ${WORLDS[w] ?? w}`]);
+    }
+  }
+  for (const [label, items] of groups) {
+    const og = document.createElement('optgroup');
+    og.label = label;
+    for (const [value, text] of items) {
+      const o = document.createElement('option');
+      o.value = value;
+      o.textContent = text;
+      og.appendChild(o);
+    }
+    ui.pick.appendChild(og);
   }
   const first = params.get('r') ?? list[0];
   ui.pick.value = first;

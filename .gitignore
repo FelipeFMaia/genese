@@ -8,3 +8,6 @@ web/viewer/data/*.json
 .vscode/
 *.swp
 .DS_Store
+# Saídas de experimentos (grandes; regeneráveis). Os resumos ficam em docs/DIARIO.md
+runs/
+runs_*.out
