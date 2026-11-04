@@ -1,0 +1,539 @@
+// =============================================================================
+// soft_body.cpp — Implementação do corpo mole XPBD (ver soft_body.hpp)
+// =============================================================================
+#include "soft_body.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+namespace genese {
+
+namespace {
+
+// -----------------------------------------------------------------------------
+// VOLUME EXATO DE UM VOXEL DEFORMADO (hexaedro trilinear)
+// -----------------------------------------------------------------------------
+// O voxel deformado é o mapa trilinear X(u,v,w) = Σ N_i(u,v,w)·x_i do cubo
+// unitário [0,1]³, cujo volume é V = ∫∫∫ det J du dv dw, com J = [X_u X_v X_w].
+// det J é polinômio de grau ≤ 2 em cada variável, então a quadratura de Gauss
+// 2×2×2 (pontos 1/2 ± 1/(2√3), peso 1/8 cada) é EXATA.
+//
+// Por que não dividir em tetraedros? Uma divisão em 6 tetraedros escolhe UMA
+// diagonal do cubo; quando o voxel deforma, as forças de volume ficam tortas
+// para o lado dessa diagonal. Medimos o efeito: uma lagarta simétrica
+// escorregava 7 cm para o lado. A quadratura é simétrica por construção (os
+// pontos de Gauss são simétricos no cubo), e a deriva cai a zero.
+//
+// Eficiência: X_u em (v,w) é interpolação bilinear das 4 arestas na direção x
+// (e o mesmo vale para X_v e X_w). Trabalhamos com as 12 arestas em vez dos
+// 8 cantos e propagamos o gradiente das arestas para os cantos no final.
+// Cantos numerados por bits: canto(ξ,η,ζ) = ξ + 2η + 4ζ.
+// -----------------------------------------------------------------------------
+struct GaussTable {
+    double t[2];  ///< as duas coordenadas de Gauss em [0,1]
+    GaussTable() {
+        const double h = 0.5 / std::sqrt(3.0);  // sqrt é exata pelo IEEE: determinístico
+        t[0] = 0.5 - h;
+        t[1] = 0.5 + h;
+    }
+};
+const GaussTable kGauss;
+
+/// φ(bit, t) = t se bit = 1, ou 1 - t se bit = 0 (função de forma linear em 1D).
+inline double phi(int bit, double t) { return bit ? t : 1.0 - t; }
+
+/// Volume trilinear exato. Se `grad` não for nulo, também devolve ∂V/∂x_i dos 8 cantos.
+double trilinearVolume(const Vec3* x, Vec3* grad) {
+    // Arestas: ex[η+2ζ] = x(1,η,ζ) - x(0,η,ζ), e de forma análoga ey e ez.
+    Vec3 ex[4], ey[4], ez[4];
+    for (int a = 0; a < 2; ++a)
+        for (int b = 0; b < 2; ++b) {
+            const int j = a + 2 * b;
+            ex[j] = x[1 + 2 * a + 4 * b] - x[0 + 2 * a + 4 * b];  // (η=a, ζ=b)
+            ey[j] = x[a + 2 * 1 + 4 * b] - x[a + 2 * 0 + 4 * b];  // (ξ=a, ζ=b)
+            ez[j] = x[a + 2 * b + 4 * 1] - x[a + 2 * b + 4 * 0];  // (ξ=a, η=b)
+        }
+
+    double vol = 0.0;
+    Vec3 gx[4], gy[4], gz[4];  // ∂V/∂(arestas)
+    for (int gu = 0; gu < 2; ++gu)
+        for (int gv = 0; gv < 2; ++gv)
+            for (int gw = 0; gw < 2; ++gw) {
+                const double u = kGauss.t[gu], v = kGauss.t[gv], w = kGauss.t[gw];
+                Vec3 Ju, Jv, Jw;
+                for (int a = 0; a < 2; ++a)
+                    for (int b = 0; b < 2; ++b) {
+                        const int j = a + 2 * b;
+                        Ju += ex[j] * (phi(a, v) * phi(b, w));
+                        Jv += ey[j] * (phi(a, u) * phi(b, w));
+                        Jw += ez[j] * (phi(a, u) * phi(b, v));
+                    }
+                const Vec3 A = cross(Jv, Jw);  // ∂det/∂Ju
+                vol += dot(Ju, A) * 0.125;
+                if (!grad) continue;
+                const Vec3 B = cross(Jw, Ju);  // ∂det/∂Jv
+                const Vec3 C = cross(Ju, Jv);  // ∂det/∂Jw
+                for (int a = 0; a < 2; ++a)
+                    for (int b = 0; b < 2; ++b) {
+                        const int j = a + 2 * b;
+                        gx[j] += A * (0.125 * phi(a, v) * phi(b, w));
+                        gy[j] += B * (0.125 * phi(a, u) * phi(b, w));
+                        gz[j] += C * (0.125 * phi(a, u) * phi(b, v));
+                    }
+            }
+
+    if (grad) {
+        for (int c = 0; c < 8; ++c) grad[c] = Vec3();
+        // Cada aresta é (canto final - canto inicial): o gradiente vai com + para o
+        // canto final e com - para o inicial.
+        for (int a = 0; a < 2; ++a)
+            for (int b = 0; b < 2; ++b) {
+                const int j = a + 2 * b;
+                grad[1 + 2 * a + 4 * b] += gx[j]; grad[0 + 2 * a + 4 * b] -= gx[j];
+                grad[a + 2 * 1 + 4 * b] += gy[j]; grad[a + 2 * 0 + 4 * b] -= gy[j];
+                grad[a + 2 * b + 4 * 1] += gz[j]; grad[a + 2 * b + 4 * 0] -= gz[j];
+            }
+    }
+    return vol;
+}
+
+/// Volume por INTEGRAÇÃO REDUZIDA: um único ponto de Gauss, no centro do voxel.
+/// Lá X_u é a média das 4 arestas x (e o mesmo para X_v e X_w), e V ≈ det J(centro).
+/// É exato para qualquer deformação afim (esticar, cisalhar, girar). Só erra nos
+/// modos "ampulheta" (deformações em X), que as 28 molas por voxel já impedem
+/// (controle de hourglass, como em FEM explícito: Flanagan & Belytschko 1981).
+/// Custa ~1/8 da versão exata e também é simétrico.
+double centerVolume(const Vec3* x, Vec3* grad) {
+    const Vec3 Ju = (x[1] - x[0] + x[3] - x[2] + x[5] - x[4] + x[7] - x[6]) * 0.25;
+    const Vec3 Jv = (x[2] - x[0] + x[3] - x[1] + x[6] - x[4] + x[7] - x[5]) * 0.25;
+    const Vec3 Jw = (x[4] - x[0] + x[5] - x[1] + x[6] - x[2] + x[7] - x[3]) * 0.25;
+    const Vec3 A = cross(Jv, Jw);
+    if (grad) {
+        // ∂V/∂Ju = A e ∂Ju/∂x_i = ±1/4 (sinal pelo bit x do canto); idem para v e w.
+        const Vec3 B = cross(Jw, Ju) * 0.25, C = cross(Ju, Jv) * 0.25, Aq = A * 0.25;
+        for (int c = 0; c < 8; ++c)
+            grad[c] = ((c & 1) ? Aq : -Aq) + ((c & 2) ? B : -B) + ((c & 4) ? C : -C);
+    }
+    return dot(Ju, A);
+}
+
+/// Quantos bits diferem entre dois cantos: 1 = aresta, 2 = diagonal de face, 3 = diagonal interna.
+inline int bitsDiff(int i, int j) {
+    const int d = i ^ j;
+    return (d & 1) + ((d >> 1) & 1) + ((d >> 2) & 1);
+}
+
+}  // namespace
+
+// -----------------------------------------------------------------------------
+// Construção: grade de voxels → pontos + restrições
+// -----------------------------------------------------------------------------
+SoftBody::SoftBody(const VoxelGrid& grid, const SimParams& params, const OpenLoopController& ctrl)
+    : p_(params), ctrl_(ctrl) {
+    const double L = p_.voxelSize;
+    const double voxelMass = p_.density * L * L * L;
+    const int nx = grid.nx(), ny = grid.ny(), nz = grid.nz();
+
+    // 1) PONTOS. O canto (cx, cy, cz), com cx em [0, nx] etc., recebe um índice
+    //    global na primeira vez que algum voxel o usa. A varredura segue a ordem
+    //    fixa da grade, então a numeração é determinística.
+    const int cnx = nx + 1, cny = ny + 1, cnz = nz + 1;
+    std::vector<int> cornerId(static_cast<size_t>(cnx) * cny * cnz, -1);
+    auto cornerIndex = [&](int cx, int cy, int cz) { return cx + cnx * (cy + cny * cz); };
+
+    for (int z = 0; z < nz; ++z)
+        for (int y = 0; y < ny; ++y)
+            for (int x = 0; x < nx; ++x) {
+                const Material m = grid.material(x, y, z);
+                if (m == Material::Empty) continue;
+                Voxel vox{};
+                vox.material = m;
+                vox.phase = grid.phase(x, y, z);
+                vox.gx = x; vox.gy = y; vox.gz = z;
+                for (int c = 0; c < 8; ++c) {
+                    const int cx = x + (c & 1), cy = y + ((c >> 1) & 1), cz = z + ((c >> 2) & 1);
+                    int& id = cornerId[cornerIndex(cx, cy, cz)];
+                    if (id < 0) {
+                        id = static_cast<int>(x_.size());
+                        x_.push_back(Vec3(cx * L, cy * L, cz * L));
+                        mass_.push_back(0.0);
+                    }
+                    vox.corner[c] = id;
+                    mass_[id] += voxelMass / 8.0;  // cada voxel distribui a sua massa nos 8 cantos
+                }
+                if (m == Material::Muscle) muscleVoxels_.push_back(static_cast<int>(voxels_.size()));
+                voxels_.push_back(vox);
+            }
+
+    // Centraliza o corpo em x e z (o chão fica em y = 0 e o corpo começa apoiado nele).
+    if (!x_.empty()) {
+        double minX = x_[0].x, maxX = x_[0].x, minZ = x_[0].z, maxZ = x_[0].z;
+        for (const Vec3& q : x_) {
+            minX = std::min(minX, q.x); maxX = std::max(maxX, q.x);
+            minZ = std::min(minZ, q.z); maxZ = std::max(maxZ, q.z);
+        }
+        const double cxo = 0.5 * (minX + maxX), czo = 0.5 * (minZ + maxZ);
+        for (Vec3& q : x_) { q.x -= cxo; q.z -= czo; }
+    }
+
+    xPrev_ = x_;
+    v_.assign(x_.size(), Vec3());
+    w_.resize(x_.size());
+    for (size_t i = 0; i < x_.size(); ++i) {
+        w_[i] = 1.0 / mass_[i];
+        totalMass_ += mass_[i];
+    }
+    muscleScale_.assign(muscleVoxels_.size(), 1.0);
+
+    // Mapa: índice do voxel → índice na lista de músculos (-1 se não for músculo).
+    std::vector<int> muscleRefOfVoxel(voxels_.size(), -1);
+    for (size_t k = 0; k < muscleVoxels_.size(); ++k) muscleRefOfVoxel[muscleVoxels_[k]] = static_cast<int>(k);
+
+    auto stiffness = [&](Material m) {
+        switch (m) {
+            case Material::Rigid: return p_.stiffRigid;
+            case Material::Muscle: return p_.stiffMuscle;
+            default: return p_.stiffSoft;
+        }
+    };
+
+    // 2) RESTRIÇÕES DE DISTÂNCIA, com deduplicação. A chave é o par de pontos (menor, maior).
+    //    std::map é ordenado, mas a ordem final das restrições segue a ordem de
+    //    primeira aparição (vetor), que é determinística.
+    std::map<long long, int> pairToSpring;
+    std::vector<std::vector<int>> adjMuscles;  // músculos adjacentes de cada mola
+    for (size_t vi = 0; vi < voxels_.size(); ++vi) {
+        const Voxel& vox = voxels_[vi];
+        const double k = stiffness(vox.material);
+        const bool isMuscle = vox.material == Material::Muscle;
+        for (int i = 0; i < 8; ++i)
+            for (int j = i + 1; j < 8; ++j) {
+                if (!p_.bodyDiagonals && bitsDiff(i, j) == 3) continue;  // diagonal interna (opcional)
+                int a = vox.corner[i], b = vox.corner[j];
+                if (a > b) std::swap(a, b);
+                const long long key = static_cast<long long>(a) * 4000000LL + b;
+                auto it = pairToSpring.find(key);
+                int ci;
+                if (it == pairToSpring.end()) {
+                    ci = static_cast<int>(springs_.size());
+                    pairToSpring.emplace(key, ci);
+                    const double rest0 = L * std::sqrt(static_cast<double>(bitsDiff(i, j)));
+                    springs_.push_back(Spring{a, b, rest0, 0.0, 1.0 / rest0});
+                    springInfo_.push_back(SpringInfo{rest0, 0.0, 0.0, 0.0, 0, 0});
+                    adjMuscles.emplace_back();
+                } else {
+                    ci = it->second;
+                }
+                springs_[ci].k += k;
+                if (isMuscle) adjMuscles[ci].push_back(muscleRefOfVoxel[vi]);
+                else springInfo_[ci].kPassive += k;
+            }
+    }
+    // Achata a lista de músculos adjacentes num único vetor (formato CSR) e
+    // guarda quais molas são afetadas por músculos (só elas mudam de comprimento).
+    for (size_t ci = 0; ci < springs_.size(); ++ci) {
+        springInfo_[ci].muscleBegin = static_cast<int>(springMuscleRefs_.size());
+        springMuscleRefs_.insert(springMuscleRefs_.end(), adjMuscles[ci].begin(), adjMuscles[ci].end());
+        springInfo_[ci].muscleEnd = static_cast<int>(springMuscleRefs_.size());
+        if (!adjMuscles[ci].empty()) muscleSprings_.push_back(static_cast<int>(ci));
+        springInfo_[ci].a0 = springInfo_[ci].rest0 * springInfo_[ci].kPassive / springs_[ci].k;
+        springInfo_[ci].a1 = springInfo_[ci].rest0 * p_.stiffMuscle / springs_[ci].k;
+    }
+
+    // Lista, para cada ponto, das molas que o tocam (formato CSR), em ordem
+    // crescente de índice de mola. É a ordem em que as forças são somadas.
+    springForce_.assign(springs_.size(), Vec3());
+    pointSpringBegin_.assign(x_.size() + 1, 0);
+    for (const Spring& c : springs_) { ++pointSpringBegin_[c.a + 1]; ++pointSpringBegin_[c.b + 1]; }
+    for (size_t i = 0; i < x_.size(); ++i) pointSpringBegin_[i + 1] += pointSpringBegin_[i];
+    pointSprings_.assign(pointSpringBegin_.back(), 0);
+    {
+        std::vector<int> fill(pointSpringBegin_.begin(), pointSpringBegin_.end() - 1);
+        for (size_t ci = 0; ci < springs_.size(); ++ci) {
+            pointSprings_[fill[springs_[ci].a]++] = static_cast<int>(ci) * 2;      // ponto "a"
+            pointSprings_[fill[springs_[ci].b]++] = static_cast<int>(ci) * 2 + 1;  // ponto "b"
+        }
+    }
+
+    // 3) RESTRIÇÕES DE VOLUME (uma por voxel).
+    volRest0_.resize(voxels_.size());
+    volMuscleRef_.resize(voxels_.size());
+    for (size_t vi = 0; vi < voxels_.size(); ++vi) {
+        volRest0_[vi] = voxelVolume(voxels_[vi]);  // = L³ no repouso
+        volMuscleRef_[vi] = muscleRefOfVoxel[vi];
+    }
+
+    // 4) Diagonal do Jacobi (ver solveJacobi). Para cada ponto p:
+    //      D_p = Σ_restrições k_c · |∇_p C_c| · Σ_j |∇_j C_c|     (limite de Gershgorin)
+    //    Mola: |∇| = 1 nos 2 pontos → 2k. Volume: soma sobre os 8 cantos.
+    //    Com esse D, a matriz do passo implícito fica diagonalmente dominante por
+    //    linha, e o Jacobi converge garantidamente. Com a diagonal "ingênua"
+    //    (k·|∇_p C|²), o volume, que acopla 8 pontos, diverge: os 8 corrigem o
+    //    mesmo erro juntos e passam do ponto 8 vezes. Calculado no repouso
+    //    (constante durante a simulação).
+    const double h = p_.frameDt / p_.substeps;
+    dx_.assign(x_.size(), Vec3());
+    jacobiNorm_.assign(x_.size(), 0.0);
+    for (const Spring& c : springs_) {
+        jacobiNorm_[c.a] += 2.0 * c.k;
+        jacobiNorm_[c.b] += 2.0 * c.k;
+    }
+    for (const Voxel& v : voxels_) {
+        Vec3 corners[8], grad[8];
+        for (int c = 0; c < 8; ++c) corners[c] = x_[v.corner[c]];
+        centerVolume(corners, grad);  // gradiente no repouso
+        double sumAbs = 0.0;
+        for (int c = 0; c < 8; ++c) sumAbs += length(grad[c]);
+        for (int c = 0; c < 8; ++c) jacobiNorm_[v.corner[c]] += p_.stiffVolume * length(grad[c]) * sumAbs;
+    }
+    // Guardamos direto o fator final da atualização: ω·h²·w / (1 + h²·w·D).
+    for (size_t i = 0; i < x_.size(); ++i)
+        jacobiNorm_[i] = p_.jacobiOmega * h * h * w_[i] / (1.0 + h * h * w_[i] * jacobiNorm_[i]);
+}
+
+// -----------------------------------------------------------------------------
+// Volume atual de um voxel (exato, ver trilinearVolume)
+// -----------------------------------------------------------------------------
+double SoftBody::voxelVolume(const Voxel& v) const {
+    Vec3 corners[8];
+    for (int c = 0; c < 8; ++c) corners[c] = x_[v.corner[c]];
+    return p_.exactVolume ? trilinearVolume(corners, nullptr) : centerVolume(corners, nullptr);
+}
+
+// -----------------------------------------------------------------------------
+// Músculos: calcula a escala de cada músculo e o novo comprimento de repouso
+// de cada restrição. Para molas em paralelo com rigidezes k_i e comprimentos
+// L_i, o comprimento de equilíbrio é Σ k_i L_i / Σ k_i.
+// -----------------------------------------------------------------------------
+void SoftBody::updateMuscleScales(double t) {
+    for (size_t k = 0; k < muscleVoxels_.size(); ++k)
+        muscleScale_[k] = ctrl_.scale(t, voxels_[muscleVoxels_[k]].phase);
+
+    // rest = rest0·(kPassivo + kMúsculo·Σs)/k = a0 + a1·Σs, com a0 e a1 pré-calculados
+    // no construtor (evita uma divisão por mola por sub-passo).
+    for (int ci : muscleSprings_) {
+        const SpringInfo& info = springInfo_[ci];
+        double sumScale = 0.0;
+        for (int r = info.muscleBegin; r < info.muscleEnd; ++r) sumScale += muscleScale_[springMuscleRefs_[r]];
+        springs_[ci].rest = info.a0 + info.a1 * sumScale;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// SOLVER PADRÃO: passo implícito de Euler com UMA iteração de Jacobi
+// -----------------------------------------------------------------------------
+// Energia elástica: E = Σ_dist ½·k·(|xa - xb| - L)²  +  Σ_voxel ½·k_vol·(V - V0·s³)²
+// O passo implícito busca x que minimiza  ½|x - x̃|²_M / h² + E(x),  onde x̃ é a
+// posição prevista pela inércia. Uma iteração de Jacobi a partir de x̃ dá, para
+// cada ponto p:
+//
+//      Δx_p = h²·w_p·F_p / (1 + h²·w_p·D_p)
+//
+// em que F_p é a força elástica total no ponto e D_p é um limite superior
+// (Gershgorin) da rigidez que o ponto sente (ver construtor, passo 4). Com esse
+// D, o sistema é diagonalmente dominante por linha e a iteração é ESTÁVEL. Ela
+// também se adapta sozinha:
+//   • onde h²wD << 1 (material mole), Δx ≈ h²·w·F: integração explícita, que
+//     preserva toda a rigidez do material;
+//   • onde h²wD >> 1 (material rígido), Δx ≈ F/D: média ponderada, que é estável.
+//
+// Molas e volume entram na MESMA iteração (forças somadas). Testamos resolvê-los
+// em dois blocos consecutivos: o volume do músculo e as molas do osso vizinho
+// "brigavam" a cada sub-passo, gerando picos de 30 m/s. Num bloco único, as
+// forças opostas se equilibram simultaneamente (picos de 3 a 5 m/s, realistas).
+//
+// Sobre-relaxação ω = 1,5: acelera a convergência das partes rígidas e se
+// mostrou estável em todos os testes (ver tests/test_core.cpp, teste de estresse).
+//
+// Por que não Gauss-Seidel (o XPBD tradicional)? No GS cada restrição já vê as
+// correções das anteriores, e a ordem fixa no espaço cria uma "direção
+// preferida": medimos uma lagarta simétrica escorregando 36 a 86 cm para o lado
+// e um quadrúpede de simetria rotacional "andando" 0,76 m. No Jacobi todas as
+// restrições usam as MESMAS posições, então o resultado independe da ordem e a
+// simetria física é preservada exatamente. O GS continua disponível
+// (SolverMode::GaussSeidel) para comparação.
+// -----------------------------------------------------------------------------
+void SoftBody::solveJacobi(double /*h*/) {
+    // (a) Forças das molas: F = -k·C·n, com C = |d| - L e n = d/|d|.
+    //     Reescrevendo: F = -k·(1 - L·(1/|d|))·d. Precisamos de 1/|d|, que exigiria
+    //     raiz quadrada e divisão (~30 ciclos de latência, 70% do tempo total).
+    //     Truque: entre sub-passos, |d| muda ~0,01%. Guardamos y ≈ 1/|d| de cada
+    //     mola e refinamos com UMA iteração de Newton para 1/√(d·d):
+    //         y ← y·(1,5 - 0,5·(d·d)·y²)
+    //     A convergência é quadrática: o erro relativo e vira 1,5·e² (~10⁻⁸ aqui).
+    //     Só usa + e ×, então continua determinístico. Medido: ~2× mais rápido.
+    //
+    //     Duas passagens (em vez de "dx[a] += f" direto): (1) a força de cada mola
+    //     vai para um vetor próprio, sem dependência entre molas; (2) cada ponto
+    //     soma as forças das molas que o tocam, em ordem crescente de índice. Na
+    //     versão de uma passagem, molas consecutivas (do mesmo voxel) escreviam nos
+    //     mesmos pontos e cada soma esperava a anterior gravar na memória: esse era
+    //     o gargalo real. A ordem de soma é a mesma, então o resultado é idêntico
+    //     bit a bit. É também a formulação que roda na GPU.
+    const size_t ns = springs_.size();
+    for (size_t ci = 0; ci < ns; ++ci) {
+        Spring& c = springs_[ci];
+        const Vec3 d = x_[c.a] - x_[c.b];
+        const double d2 = dot(d, d);
+        double y = c.invLen;
+        y = y * (1.5 - 0.5 * d2 * y * y);
+        c.invLen = y;
+        springForce_[ci] = d * (-c.k * (1.0 - c.rest * y));  // força sobre a (b recebe -f)
+    }
+    const size_t np = x_.size();
+    for (size_t i = 0; i < np; ++i) {
+        Vec3 acc;
+        for (int r = pointSpringBegin_[i]; r < pointSpringBegin_[i + 1]; ++r) {
+            const int code = pointSprings_[r];  // índice da mola·2 + (1 se o ponto é o "b")
+            if (code & 1) acc -= springForce_[code >> 1];
+            else acc += springForce_[code >> 1];
+        }
+        dx_[i] = acc;
+    }
+    // (b) Forças de volume: F_p = -k_vol·C·∇_p V, com C = V - V0·s³.
+    for (size_t vi = 0; vi < voxels_.size(); ++vi) {
+        const Voxel& v = voxels_[vi];
+        Vec3 corners[8], grad[8];
+        for (int c = 0; c < 8; ++c) corners[c] = x_[v.corner[c]];
+        const double vol = p_.exactVolume ? trilinearVolume(corners, grad) : centerVolume(corners, grad);
+        const double s = volMuscleRef_[vi] >= 0 ? muscleScale_[volMuscleRef_[vi]] : 1.0;
+        const double fmag = -p_.stiffVolume * (vol - volRest0_[vi] * s * s * s);
+        for (int c = 0; c < 8; ++c) dx_[v.corner[c]] += grad[c] * fmag;
+    }
+    // (c) Atualização de Jacobi: todas as forças foram calculadas com as MESMAS posições.
+    //     jacobiNorm_ já guarda ω·h²·w / (1 + h²·w·D).
+    for (size_t i = 0; i < x_.size(); ++i) {
+        x_[i] += dx_[i] * jacobiNorm_[i];
+        dx_[i] = Vec3();
+    }
+}
+
+// -----------------------------------------------------------------------------
+// ALTERNATIVA (comparação): XPBD com Gauss-Seidel (Macklin et al. 2016).
+//   distância: Δλ = -C / (wa + wb + α̃), xa += wa·Δλ·n, xb -= wb·Δλ·n
+//   volume:    Δλ = -C / (Σ w|∇V|² + α̃), x_i += w_i·Δλ·∇_i V
+// com α̃ = 1/(k·h²). A ordem alterna a cada sub-passo (ida e volta), o que
+// reduz o viés, mas não o elimina.
+// -----------------------------------------------------------------------------
+void SoftBody::solveGaussSeidel(double h, bool reverse) {
+    const double alphaScale = 1.0 / (h * h);
+    const int n = static_cast<int>(springs_.size());
+    for (int k = 0; k < n; ++k) {
+        const Spring& c = springs_[reverse ? n - 1 - k : k];
+        const Vec3 d = x_[c.a] - x_[c.b];
+        const double len = length(d);
+        if (len < 1e-12) continue;
+        const double dLambda = -(len - c.rest) / (w_[c.a] + w_[c.b] + alphaScale / c.k);
+        const Vec3 nrm = d / len;
+        x_[c.a] += nrm * (w_[c.a] * dLambda);
+        x_[c.b] -= nrm * (w_[c.b] * dLambda);
+    }
+    const size_t nv = voxels_.size();
+    for (size_t k = 0; k < nv; ++k) {
+        const size_t vi = reverse ? nv - 1 - k : k;
+        const Voxel& v = voxels_[vi];
+        Vec3 corners[8], grad[8];
+        for (int c = 0; c < 8; ++c) corners[c] = x_[v.corner[c]];
+        const double vol = p_.exactVolume ? trilinearVolume(corners, grad) : centerVolume(corners, grad);
+        const double s = volMuscleRef_[vi] >= 0 ? muscleScale_[volMuscleRef_[vi]] : 1.0;
+        const double C = vol - volRest0_[vi] * s * s * s;
+        double denom = alphaScale / p_.stiffVolume;
+        for (int c = 0; c < 8; ++c) denom += w_[v.corner[c]] * length2(grad[c]);
+        const double dLambda = -C / denom;
+        for (int c = 0; c < 8; ++c) x_[v.corner[c]] += grad[c] * (w_[v.corner[c]] * dLambda);
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Contato com o chão (plano y = 0) e atrito de Coulomb no estilo PBD:
+//   • penetração d = -y: o ponto é empurrado de volta para y = 0;
+//   • deslocamento tangencial Δt no sub-passo: se |Δt| < μs·d, atrito ESTÁTICO
+//     (o ponto gruda, Δt é cancelado); senão, atrito DINÂMICO (Δt é reduzido
+//     de μk·d). O atrito é proporcional à força normal, representada por d.
+// -----------------------------------------------------------------------------
+void SoftBody::solveGround(const WorldParams& world) {
+    for (size_t i = 0; i < x_.size(); ++i) {
+        Vec3& q = x_[i];
+        if (q.y >= 0.0) continue;
+        const double d = -q.y;
+        q.y = 0.0;
+        const double tx = q.x - xPrev_[i].x, tz = q.z - xPrev_[i].z;
+        const double tlen = std::sqrt(tx * tx + tz * tz);
+        if (tlen < world.frictionStatic * d) {
+            q.x = xPrev_[i].x;
+            q.z = xPrev_[i].z;
+        } else if (tlen > 0.0) {
+            const double f = std::min(world.frictionDynamic * d / tlen, 1.0);
+            q.x -= tx * f;
+            q.z -= tz * f;
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Um quadro = N sub-passos de:
+//   prever → atualizar músculos → projetar restrições → chão → velocidade
+// -----------------------------------------------------------------------------
+void SoftBody::stepFrame(const WorldParams& world) {
+    const double h = p_.frameDt / p_.substeps;
+    const double dampFactor = std::max(0.0, 1.0 - p_.damping * h);
+    const Vec3 gravity(0.0, -world.gravity, 0.0);
+
+    for (int s = 0; s < p_.substeps; ++s) {
+        const double tEnd = time_ + h;
+
+        // (1) Predição: integra a gravidade e anda com a velocidade atual.
+        for (size_t i = 0; i < x_.size(); ++i) {
+            v_[i] += gravity * h;
+            xPrev_[i] = x_[i];
+            x_[i] += v_[i] * h;
+        }
+        // (2) Músculos no instante final do sub-passo.
+        if (!muscleVoxels_.empty()) updateMuscleScales(tEnd);
+        // (3) Forças internas (molas + volume): Jacobi implícito por padrão.
+        if (p_.solver == SolverMode::Jacobi) solveJacobi(h);
+        else solveGaussSeidel(h, (s % 2) == 1);
+        // (4) Chão e atrito.
+        solveGround(world);
+        // (5) Velocidade a partir do deslocamento, com amortecimento global.
+        for (size_t i = 0; i < x_.size(); ++i) v_[i] = (x_[i] - xPrev_[i]) * (dampFactor / h);
+
+        time_ = tEnd;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Consultas
+// -----------------------------------------------------------------------------
+Vec3 SoftBody::centerOfMass() const {
+    Vec3 c;
+    for (size_t i = 0; i < x_.size(); ++i) c += x_[i] * mass_[i];
+    return totalMass_ > 0.0 ? c / totalMass_ : c;
+}
+
+double SoftBody::maxSpeed() const {
+    double m2 = 0.0;
+    for (const Vec3& v : v_) m2 = std::max(m2, length2(v));
+    return std::sqrt(m2);
+}
+
+double SoftBody::kineticEnergy() const {
+    double e = 0.0;
+    for (size_t i = 0; i < v_.size(); ++i) e += 0.5 * mass_[i] * length2(v_[i]);
+    return e;
+}
+
+bool SoftBody::allFinite() const {
+    for (const Vec3& q : x_)
+        if (!isFinite(q)) return false;
+    return true;
+}
+
+double SoftBody::minVolumeRatio() const {
+    double r = 1e300;
+    for (size_t vi = 0; vi < voxels_.size(); ++vi) r = std::min(r, voxelVolume(voxels_[vi]) / volRest0_[vi]);
+    return voxels_.empty() ? 1.0 : r;
+}
+
+}  // namespace genese

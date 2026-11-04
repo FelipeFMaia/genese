@@ -1,0 +1,99 @@
+// =============================================================================
+// voxel_grid.cpp — Implementação da grade de voxels (ver voxel_grid.hpp)
+// =============================================================================
+#include "voxel_grid.hpp"
+
+#include <algorithm>
+
+namespace genese {
+
+VoxelGrid::VoxelGrid(int nx, int ny, int nz)
+    : nx_(nx), ny_(ny), nz_(nz),
+      mat_(static_cast<size_t>(nx) * ny * nz, Material::Empty),
+      phase_(static_cast<size_t>(nx) * ny * nz, 0.0) {}
+
+int VoxelGrid::countFilled() const {
+    return static_cast<int>(std::count_if(mat_.begin(), mat_.end(),
+                                          [](Material m) { return m != Material::Empty; }));
+}
+
+int VoxelGrid::count(Material m) const {
+    return static_cast<int>(std::count(mat_.begin(), mat_.end(), m));
+}
+
+int VoxelGrid::keepLargestComponent() {
+    const int n = size();
+    // label[i] = id da componente do voxel i (-1 = vazio ou ainda não visitado)
+    std::vector<int> label(n, -1);
+    std::vector<int> stack;
+    stack.reserve(n);
+
+    int bestLabel = -1, bestSize = 0, nextLabel = 0;
+
+    // Varredura em ordem fixa (índice linear crescente) → resultado determinístico.
+    for (int start = 0; start < n; ++start) {
+        if (mat_[start] == Material::Empty || label[start] != -1) continue;
+
+        // Busca em profundidade (DFS) com pilha explícita, para evitar recursão profunda.
+        const int id = nextLabel++;
+        int compSize = 0;
+        label[start] = id;
+        stack.push_back(start);
+        while (!stack.empty()) {
+            const int i = stack.back();
+            stack.pop_back();
+            ++compSize;
+            const int x = i % nx_, y = (i / nx_) % ny_, z = i / (nx_ * ny_);
+            // Os 6 vizinhos de face: ±x, ±y, ±z
+            const int dx[6] = {1, -1, 0, 0, 0, 0};
+            const int dy[6] = {0, 0, 1, -1, 0, 0};
+            const int dz[6] = {0, 0, 0, 0, 1, -1};
+            for (int k = 0; k < 6; ++k) {
+                const int X = x + dx[k], Y = y + dy[k], Z = z + dz[k];
+                if (!inside(X, Y, Z)) continue;
+                const int j = index(X, Y, Z);
+                if (mat_[j] == Material::Empty || label[j] != -1) continue;
+                label[j] = id;
+                stack.push_back(j);
+            }
+        }
+        if (compSize > bestSize) { bestSize = compSize; bestLabel = id; }  // ">" estrito: o empate fica com a primeira
+    }
+
+    int removed = 0;
+    for (int i = 0; i < n; ++i) {
+        if (mat_[i] != Material::Empty && label[i] != bestLabel) {
+            mat_[i] = Material::Empty;
+            phase_[i] = 0.0;
+            ++removed;
+        }
+    }
+    return removed;
+}
+
+void VoxelGrid::dropToFloor() {
+    // Acha a camada y mais baixa com algum voxel.
+    int minY = ny_;
+    for (int z = 0; z < nz_; ++z)
+        for (int y = 0; y < ny_; ++y)
+            for (int x = 0; x < nx_; ++x)
+                if (mat_[index(x, y, z)] != Material::Empty) minY = std::min(minY, y);
+    if (minY == 0 || minY == ny_) return;  // já está no chão, ou a grade está vazia
+
+    // Desce tudo minY camadas (percorre y crescente, então nunca sobrescreve antes de copiar).
+    for (int z = 0; z < nz_; ++z)
+        for (int y = 0; y < ny_; ++y)
+            for (int x = 0; x < nx_; ++x) {
+                const int dst = index(x, y, z);
+                if (y + minY < ny_) {
+                    const int src = index(x, y + minY, z);
+                    mat_[dst] = mat_[src];
+                    phase_[dst] = phase_[src];
+                } else {
+                    mat_[dst] = Material::Empty;
+                    phase_[dst] = 0.0;
+                }
+            }
+}
+
+}  // namespace genese

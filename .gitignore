@@ -1,0 +1,10 @@
+# Build
+build/
+build-*/
+# Dados gerados (replays grandes; regenerar com ./build/genese-replay --world all)
+web/viewer/data/*.json
+!web/viewer/data/index.json
+# Editor / sistema
+.vscode/
+*.swp
+.DS_Store

@@ -1,0 +1,123 @@
+// =============================================================================
+// soft_body.hpp — Corpo mole de voxels simulado com XPBD
+// -----------------------------------------------------------------------------
+// MODELO
+//   • PONTOS: cada canto de voxel vira um ponto com massa. Voxels vizinhos
+//     COMPARTILHAM cantos, então o corpo é uma peça contínua.
+//   • RESTRIÇÕES DE DISTÂNCIA: entre TODOS os 28 pares de cantos de cada voxel
+//     (12 arestas, 12 diagonais de face e 4 diagonais internas). As arestas
+//     resistem a esticar e as diagonais resistem a cisalhar. Um par compartilhado
+//     por vários voxels vira UMA restrição, cuja rigidez é a SOMA das contribuições
+//     (são molas em paralelo).
+//   • RESTRIÇÃO DE VOLUME: cada voxel tenta manter o seu volume. É ela que dá o
+//     comportamento de gelatina: apertou de um lado, estufa do outro.
+//   • MÚSCULO: muda o tamanho de repouso do voxel ao longo do tempo (escala s):
+//     as distâncias de repouso multiplicam por s e o volume por s³.
+//
+// INTEGRADOR: muitos sub-passos por quadro ("pequenos passos", Macklin et al.
+// 2019). Em cada um: predição inercial, UMA iteração de Jacobi do passo implícito
+// de Euler (estável e independente de ordem, portanto simétrico) e projeção do
+// contato com o chão no estilo PBD. Detalhes em soft_body.cpp (solveJacobi).
+//
+// DETERMINISMO: a ordem de tudo (pontos, restrições, laços) é fixa e só usamos
+// operações IEEE exatas e as funções de detmath.hpp.
+// =============================================================================
+#pragma once
+
+#include <array>
+#include <vector>
+
+#include "../body/voxel_grid.hpp"
+#include "../control/open_loop.hpp"
+#include "../math/vec3.hpp"
+#include "params.hpp"
+
+namespace genese {
+
+class SoftBody {
+public:
+    /// Dados de cada voxel simulado (também exportados para o visualizador).
+    struct Voxel {
+        std::array<int, 8> corner;  ///< índices globais dos 8 cantos (bit0 = +x, bit1 = +y, bit2 = +z)
+        Material material;
+        double phase;
+        int gx, gy, gz;             ///< posição na grade original
+    };
+
+    SoftBody(const VoxelGrid& grid, const SimParams& params, const OpenLoopController& ctrl);
+
+    /// Avança UM quadro (frameDt), executando params.substeps sub-passos.
+    void stepFrame(const WorldParams& world);
+
+    // ----- Consultas -----
+    double time() const { return time_; }
+    int numPoints() const { return static_cast<int>(x_.size()); }
+    int numVoxels() const { return static_cast<int>(voxels_.size()); }
+    const std::vector<Vec3>& positions() const { return x_; }
+    const std::vector<Vec3>& velocities() const { return v_; }
+    const std::vector<Voxel>& voxels() const { return voxels_; }
+    const OpenLoopController& controller() const { return ctrl_; }
+
+    Vec3 centerOfMass() const;
+    double maxSpeed() const;          ///< maior velocidade entre os pontos [m/s]
+    double kineticEnergy() const;     ///< [J]
+    bool allFinite() const;           ///< false se algum ponto virou NaN/inf
+    /// Menor razão volume_atual / volume_de_repouso entre os voxels
+    /// (< 0 indica voxel invertido, ou seja, física quebrada).
+    double minVolumeRatio() const;
+
+private:
+    void updateMuscleScales(double t);
+    void solveJacobi(double h);
+    void solveGaussSeidel(double h, bool reverse);
+    void solveGround(const WorldParams& world);
+    double voxelVolume(const Voxel& v) const;
+
+    SimParams p_;
+    OpenLoopController ctrl_;
+    double time_ = 0.0;
+
+    // ----- Pontos (estrutura de arrays, boa para cache) -----
+    std::vector<Vec3> x_, xPrev_, v_;
+    std::vector<double> w_;      ///< massa inversa 1/m
+    std::vector<double> mass_;
+    double totalMass_ = 0.0;
+
+    std::vector<Voxel> voxels_;
+    std::vector<int> muscleVoxels_;     ///< índices (em voxels_) dos voxels de músculo
+    std::vector<double> muscleScale_;   ///< escala atual de cada músculo (mesma ordem)
+
+    // ----- Restrições de distância (molas) -----
+    // Os dados são separados em "quentes" (lidos a cada sub-passo, 32 bytes por
+    // mola) e "frios" (usados só na montagem e na atualização dos músculos). Com
+    // ~8 mil molas, a versão compacta (32 bytes) cabe no cache L2.
+    struct Spring {
+        int a, b;           ///< pontos ligados
+        double rest;        ///< comprimento de repouso atual (muda com os músculos)
+        double k;           ///< rigidez total (soma das contribuições dos voxels)
+        double invLen;      ///< estimativa de 1/|xa - xb|, refinada por Newton a cada sub-passo
+    };
+    struct SpringInfo {
+        double rest0;       ///< comprimento de repouso sem músculo
+        double kPassive;    ///< parte da rigidez vinda de voxels que NÃO são músculo
+        double a0, a1;      ///< rest = a0 + a1·Σ(escalas dos músculos adjacentes)
+        int muscleBegin, muscleEnd;  ///< intervalo em springMuscleRefs_ (músculos adjacentes)
+    };
+    std::vector<Spring> springs_;
+    std::vector<SpringInfo> springInfo_;
+    std::vector<int> springMuscleRefs_; ///< índices em muscleScale_
+    std::vector<int> muscleSprings_;    ///< molas que encostam em algum músculo
+    std::vector<Vec3> springForce_;     ///< força de cada mola no sub-passo atual
+    std::vector<int> pointSpringBegin_; ///< CSR: molas do ponto i em [begin[i], begin[i+1])
+    std::vector<int> pointSprings_;     ///< índice da mola·2 + (1 se o ponto é o "b")
+
+    // ----- Restrições de volume (uma por voxel, mesma ordem de voxels_) -----
+    std::vector<double> volRest0_;      ///< volume de repouso sem músculo
+    std::vector<int> volMuscleRef_;     ///< índice em muscleScale_ ou -1 se não for músculo
+
+    // ----- Jacobi -----
+    std::vector<Vec3> dx_;              ///< forças acumuladas no sub-passo
+    std::vector<double> jacobiNorm_;    ///< fator ω·h²·w / (1 + h²·w·D) de cada ponto (constante)
+};
+
+}  // namespace genese

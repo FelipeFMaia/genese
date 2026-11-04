@@ -1,0 +1,114 @@
+<!doctype html>
+<!--
+  =============================================================================
+  Gênese — Visualizador de replays (fase 1)
+  -----------------------------------------------------------------------------
+  Toca as simulações gravadas pelo genese-replay (arquivos em data/*.json).
+  Como abrir:   python3 -m http.server -d web 8000
+                e acesse http://localhost:8000/viewer/
+  Parâmetros de URL opcionais: ?r=lagarta_plains.json  &auto=1 (inicia tocando)
+  =============================================================================
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gênese — Visualizador</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #05070d;
+      --panel: rgba(12, 16, 28, 0.72);
+      --line: rgba(140, 170, 255, 0.14);
+      --text: #e8ecf8;
+      --muted: #8a93ad;
+      --accent: #7cf3e1;
+      --muscle: #ff5f6d;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font-family: Inter, system-ui, sans-serif; overflow: hidden; }
+    #stage { position: fixed; inset: 0; }
+    canvas { display: block; }
+
+    .hud { position: fixed; left: 24px; top: 22px; pointer-events: none; }
+    .brand { font-weight: 700; letter-spacing: 0.32em; font-size: 13px; color: var(--accent); }
+    .title { font-size: 34px; font-weight: 700; margin-top: 6px; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); font-size: 14px; margin-top: 2px; }
+
+    .stats { position: fixed; right: 24px; top: 22px; display: grid; grid-template-columns: auto auto;
+      gap: 6px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+      padding: 14px 18px; backdrop-filter: blur(10px); font-size: 13px; }
+    .stats .k { color: var(--muted); }
+    .stats .v { font-family: "JetBrains Mono", monospace; text-align: right; }
+
+    .bar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); width: min(760px, calc(100% - 32px));
+      display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 16px; padding: 10px 14px; backdrop-filter: blur(10px); }
+    .bar button, .bar select { background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--line);
+      border-radius: 10px; padding: 7px 12px; font: 500 13px Inter, sans-serif; cursor: pointer; }
+    .bar button:hover, .bar select:hover { border-color: rgba(124, 243, 225, 0.5); }
+    .bar input[type=range] { flex: 1; accent-color: var(--accent); }
+    .time { font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--muted); min-width: 64px; text-align: right; }
+
+    .legend { position: fixed; left: 24px; bottom: 26px; display: flex; flex-direction: column; gap: 6px;
+      font-size: 12px; color: var(--muted); }
+    .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px;
+      margin-right: 8px; vertical-align: -1px; background: var(--c); box-shadow: 0 0 10px var(--c); }
+
+    @media (max-width: 720px) {
+      .title { font-size: 24px; }
+      .stats { top: auto; bottom: 86px; right: 16px; font-size: 11px; padding: 10px 12px; }
+      .legend { display: none; }
+      .hud { left: 16px; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <div class="hud">
+    <div class="brand">GÊNESE</div>
+    <div class="title" id="title">—</div>
+    <div class="subtitle" id="subtitle">carregando…</div>
+  </div>
+
+  <div class="stats">
+    <div class="k">mundo</div><div class="v" id="s-world">—</div>
+    <div class="k">voxels</div><div class="v" id="s-vox">—</div>
+    <div class="k">distância</div><div class="v" id="s-dist">—</div>
+    <div class="k">velocidade</div><div class="v" id="s-vel">—</div>
+    <div class="k">fitness final</div><div class="v" id="s-fit">—</div>
+  </div>
+
+  <div class="legend">
+    <span style="--c:#5fe3d0">tecido mole</span>
+    <span style="--c:#e9e4ff">tecido rígido</span>
+    <span style="--c:#ff5f6d">músculo (brilha ao contrair)</span>
+  </div>
+
+  <div class="bar">
+    <button id="play">▶︎ Tocar</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" />
+    <div class="time" id="time">0.00 s</div>
+    <select id="speed">
+      <option value="0.25">0,25×</option>
+      <option value="0.5">0,5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+    </select>
+    <select id="pick"></select>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,425 @@
+// =============================================================================
+// main.js — Visualizador de replays do Gênese (Three.js)
+// -----------------------------------------------------------------------------
+// Pipeline de cada quadro:
+//   1. tempo de reprodução → interpola as posições entre dois quadros gravados;
+//   2. atualiza a "pele": faces externas dos voxels refinadas por 2 níveis de
+//      Catmull-Clark (subdivision.js), o que dá uma superfície lisa e orgânica;
+//   3. recalcula a ativação de cada músculo com a MESMA fórmula do simulador
+//      (core/control/open_loop.hpp) e faz o músculo brilhar ao contrair;
+//   4. câmera segue o centro de massa; rastro do caminho percorrido no chão.
+// =============================================================================
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { buildSubdivision, applyStencils } from './subdivision.js';
+
+// ----------------------------------------------------------------------------
+// Constantes visuais
+// ----------------------------------------------------------------------------
+const MATERIAL_COLOR = {           // índices = enum Material do C++
+  1: new THREE.Color('#5fe3d0'),   // mole: ciano-água
+  2: new THREE.Color('#c9c3e6'),   // rígido: branco perolado (abaixo de 1: não dispara o bloom)
+  3: new THREE.Color('#f0263f'),   // músculo: vermelho-coral saturado
+};
+const GLOW_COLOR = new THREE.Color('#ff9a6b').multiplyScalar(3.2); // HDR: o bloom "pega" só o brilho
+const NAMES = { lagarta: 'Lagarta', quadrupede: 'Quadrúpede', bloco: 'Bloco (controle)' };
+const WORLDS = { plains: 'Planície', ice: 'Gelo', moon: 'Lua' };
+
+// As 6 faces de um voxel, com cantos numerados por bits (bit0 = +x, bit1 = +y,
+// bit2 = +z) e ordem anti-horária vista de FORA (normal para fora).
+const FACES = [
+  { dir: [-1, 0, 0], c: [0, 4, 6, 2] },
+  { dir: [1, 0, 0], c: [5, 1, 3, 7] },
+  { dir: [0, -1, 0], c: [0, 1, 5, 4] },
+  { dir: [0, 1, 0], c: [2, 6, 7, 3] },
+  { dir: [0, 0, -1], c: [0, 2, 3, 1] },
+  { dir: [0, 0, 1], c: [4, 5, 7, 6] },
+];
+
+const params = new URLSearchParams(location.search);
+
+// ----------------------------------------------------------------------------
+// Cena, câmera, luzes e pós-processamento
+// ----------------------------------------------------------------------------
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has('t') });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#05070d');
+scene.fog = new THREE.Fog('#05070d', 6, 22);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
+
+const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.02, 80);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.48;  // não deixa a câmera ir para baixo do chão
+
+scene.add(new THREE.HemisphereLight('#9fb7ff', '#05060a', 0.35));
+const key = new THREE.DirectionalLight('#fff4e8', 2.4);
+key.position.set(3, 6, 4);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -3; key.shadow.camera.right = 3;
+key.shadow.camera.top = 3; key.shadow.camera.bottom = -3;
+key.shadow.camera.near = 0.5; key.shadow.camera.far = 20;
+key.shadow.radius = 4;
+key.shadow.bias = -0.0004;
+scene.add(key, key.target);
+const rim = new THREE.DirectionalLight('#5fe3d0', 1.4);  // luz de recorte ciano, por trás
+rim.position.set(-4, 2.5, -3);
+scene.add(rim);
+
+// Chão escuro com GRADE PROCEDURAL no shader: linhas finas a cada voxel (10 cm)
+// e mais fortes a cada metro, antisserrilhadas (fwidth) e esmaecendo com a
+// distância. Como é um MeshStandardMaterial "remendado" (onBeforeCompile), o
+// chão continua recebendo luz e sombras normalmente.
+const groundMat = new THREE.MeshStandardMaterial({ color: '#0b0f1c', roughness: 0.95, metalness: 0.0, envMapIntensity: 0.2 });
+const gridUniforms = { uFocus: { value: new THREE.Vector2(0, 0) } };
+groundMat.onBeforeCompile = (shader) => {
+  shader.uniforms.uFocus = gridUniforms.uFocus;
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vGridPos;')
+    .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGridPos = (modelMatrix * vec4(transformed, 1.0)).xz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vGridPos;\nuniform vec2 uFocus;\n' +
+      'float gridLine(vec2 p, float cell) { vec2 g = abs(fract(p / cell - 0.5) - 0.5) / fwidth(p / cell); return 1.0 - min(min(g.x, g.y), 1.0); }')
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float r = length(vGridPos - uFocus);
+      float minor = gridLine(vGridPos, 0.1) * 0.035 * exp(-pow(r / 1.8, 2.0));
+      float major = gridLine(vGridPos, 1.0) * 0.16 * exp(-pow(r / 6.0, 2.0));
+      diffuseColor.rgb += vec3(0.36, 0.48, 0.95) * max(minor, major);`);
+};
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+// Limiar 1,6: só o brilho HDR dos músculos contraindo "vaza"; reflexos do verniz não.
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.8, 0.55, 1.6);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const vignette = new ShaderPass(VignetteShader);
+vignette.uniforms.offset.value = 1.05;
+vignette.uniforms.darkness.value = 1.25;
+composer.addPass(vignette);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  if (trail) trail.material.resolution.set(window.innerWidth, window.innerHeight);
+});
+
+// ----------------------------------------------------------------------------
+// Estado do replay
+// ----------------------------------------------------------------------------
+let replay = null;      // JSON carregado
+let creature = null;    // { mesh, geometry, pointMaterials, pointMuscles }
+let trail = null;       // linha do rastro
+let simTime = 0;
+let playing = params.get('auto') !== '0';
+let speed = 1;
+let comStart = null;
+let lastCom = null, velSmooth = 0;
+
+const ui = {
+  title: document.getElementById('title'), subtitle: document.getElementById('subtitle'),
+  world: document.getElementById('s-world'), vox: document.getElementById('s-vox'),
+  dist: document.getElementById('s-dist'), vel: document.getElementById('s-vel'), fit: document.getElementById('s-fit'),
+  play: document.getElementById('play'), scrub: document.getElementById('scrub'), time: document.getElementById('time'),
+  speed: document.getElementById('speed'), pick: document.getElementById('pick'),
+};
+ui.play.onclick = () => { playing = !playing; updatePlayButton(); };
+ui.speed.onchange = () => { speed = parseFloat(ui.speed.value); };
+ui.scrub.oninput = () => {
+  if (!replay) return;
+  simTime = (ui.scrub.value / 1000) * replay.times.at(-1);
+  resetTrailTo(simTime);
+};
+ui.pick.onchange = () => load(ui.pick.value);
+function updatePlayButton() { ui.play.textContent = playing ? '❚❚ Pausar' : '▶︎ Tocar'; }
+
+// ----------------------------------------------------------------------------
+// Construção da malha a partir do replay
+// ----------------------------------------------------------------------------
+function buildCreature(r) {
+  if (creature) { scene.remove(creature.mesh); creature.geometry.dispose(); }
+
+  // Conjunto de voxels ocupados, para saber quais faces são externas.
+  const occupied = new Set(r.voxels.map((v) => `${v[10]},${v[11]},${v[12]}`));
+  const quads = [];
+  const n = r.numPoints;
+  const colorSum = new Float32Array(n * 3);
+  const colorCount = new Float32Array(n);
+  const pointMuscles = Array.from({ length: n }, () => []);  // músculos externos que tocam cada ponto
+
+  r.voxels.forEach((v, vi) => {
+    const [gx, gy, gz] = [v[10], v[11], v[12]];
+    const mat = v[8];
+    for (const f of FACES) {
+      if (occupied.has(`${gx + f.dir[0]},${gy + f.dir[1]},${gz + f.dir[2]}`)) continue;  // face interna
+      const q = f.c.map((c) => v[c]);
+      quads.push(q);
+      for (const p of q) {
+        const col = MATERIAL_COLOR[mat];
+        colorSum[p * 3] += col.r; colorSum[p * 3 + 1] += col.g; colorSum[p * 3 + 2] += col.b;
+        colorCount[p] += 1;
+        if (mat === 3 && !pointMuscles[p].includes(vi)) pointMuscles[p].push(vi);
+      }
+    }
+  });
+
+  const baseColor = new Float32Array(n * 3);
+  for (let p = 0; p < n; p++) {
+    const c = Math.max(colorCount[p], 1);
+    baseColor[p * 3] = colorSum[p * 3] / c;
+    baseColor[p * 3 + 1] = colorSum[p * 3 + 1] / c;
+    baseColor[p * 3 + 2] = colorSum[p * 3 + 2] / c;
+  }
+
+  // Pele lisa: 2 níveis de Catmull-Clark (estênceis pré-calculados).
+  const sub = buildSubdivision(n, quads, 2);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(sub.count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(sub.count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setIndex(new THREE.BufferAttribute(sub.triangles, 1));
+
+  // Material "gelatina": translúcido (transmission), com verniz (clearcoat) que dá o brilho molhado.
+  const material = new THREE.MeshPhysicalMaterial({
+    vertexColors: true, roughness: 0.3, metalness: 0.0,
+    clearcoat: 1.0, clearcoatRoughness: 0.08,
+    transmission: 0.22, thickness: 0.4, ior: 1.34,
+    sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color('#9feaff'),
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+
+  creature = {
+    mesh, geometry, baseColor, pointMuscles, sub,
+    rawPos: new Float32Array(n * 3),   // posições simuladas (antes da subdivisão)
+    rawCol: new Float32Array(n * 3),   // cores por ponto simulado
+  };
+}
+
+function buildTrail(r) {
+  if (trail) { scene.remove(trail.line); trail.line.geometry.dispose(); }
+  // Rastro do centro de massa: linha grossa (em pixels) e luminosa, logo acima do chão.
+  const material = new LineMaterial({ color: 0x7cf3e1, linewidth: 3, transparent: true, opacity: 0.85, worldUnits: false });
+  material.resolution.set(window.innerWidth, window.innerHeight);
+  const line = new Line2(new LineGeometry(), material);
+  line.frustumCulled = false;
+  scene.add(line);
+  trail = { line, material, points: [] };
+}
+
+/// Atualiza a geometria do rastro com os pontos acumulados (o Line2 precisa de ≥ 2 pontos).
+function refreshTrail() {
+  const pts = trail.points;
+  const flat = pts.length >= 2 ? pts.flat() : [0, -1, 0, 0, -1, 0];
+  trail.line.geometry.dispose();
+  const g = new LineGeometry();
+  g.setPositions(flat);
+  trail.line.geometry = g;
+}
+
+// ----------------------------------------------------------------------------
+// Utilidades de reprodução
+// ----------------------------------------------------------------------------
+/// Mesma fórmula do OpenLoopController (C++): rampa smoothstep × seno.
+function activation(t, phase) {
+  const r = replay;
+  let ramp = 0;
+  if (t > r.settleTime) {
+    const u = (t - r.settleTime) / r.rampTime;
+    ramp = u >= 1 ? 1 : u * u * (3 - 2 * u);
+  }
+  return ramp * Math.sin(2 * Math.PI * r.frequency * t + phase);
+}
+
+/// Posições interpoladas no instante t (os quadros foram gravados a 30 fps).
+function positionsAt(t, out) {
+  const ts = replay.times;
+  let k = Math.min(Math.floor(t * replay.fps), ts.length - 2);
+  k = Math.max(k, 0);
+  const a = replay.frames[k], b = replay.frames[k + 1];
+  const u = Math.min(Math.max((t - ts[k]) / (ts[k + 1] - ts[k]), 0), 1);
+  for (let i = 0; i < out.length; i++) out[i] = a[i] + (b[i] - a[i]) * u;
+  return k;
+}
+
+/// Centro de massa: todos os voxels têm a mesma massa, e a massa de cada voxel
+/// fica 1/8 em cada canto, então o CM é a média dos centroides dos voxels.
+function centerOfMass(pos) {
+  let x = 0, y = 0, z = 0;
+  for (const v of replay.voxels) {
+    for (let c = 0; c < 8; c++) { const p = v[c] * 3; x += pos[p]; y += pos[p + 1]; z += pos[p + 2]; }
+  }
+  const m = replay.voxels.length * 8;
+  return new THREE.Vector3(x / m, y / m, z / m);
+}
+
+function frameCom(k) {
+  const f = replay.frames[k];
+  return centerOfMass(f);
+}
+
+function resetTrailTo(t) {
+  const kEnd = Math.min(Math.floor(t * replay.fps), replay.times.length - 1);
+  trail.points = [];
+  for (let k = 0; k <= kEnd; k += 2) {  // 1 ponto a cada 2 quadros (15 por segundo) basta para uma curva suave
+    const c = frameCom(k);
+    trail.points.push([c.x, 0.004, c.z]);
+  }
+  trail.lastK = kEnd;
+  refreshTrail();
+}
+
+// ----------------------------------------------------------------------------
+// Carregamento
+// ----------------------------------------------------------------------------
+async function load(file) {
+  const r = await (await fetch(`data/${file}`)).json();
+  replay = r;
+  buildCreature(r);
+  buildTrail(r);
+  simTime = params.has('t') ? parseFloat(params.get('t')) : 0;
+
+  const kSettle = Math.round(r.settleTime * r.fps);
+  comStart = frameCom(kSettle);
+  lastCom = null;
+  resetTrailTo(simTime);
+
+  ui.title.textContent = NAMES[r.name] ?? r.name;
+  ui.subtitle.textContent = 'criatura desenhada à mão · simulação de corpo mole em C++';
+  ui.world.textContent = WORLDS[r.world] ?? r.world;
+  ui.vox.textContent = r.voxels.length;
+  ui.fit.textContent = r.valid ? `${r.fitness.toFixed(2)} m` : `inválido (${r.reason})`;
+
+  // Câmera inicial: enquadra o corpo, num ângulo de 3/4.
+  const pos = creature.rawPos;
+  positionsAt(simTime, pos);
+  const com = centerOfMass(pos);
+  const span = Math.max(0.6, r.voxels.reduce((m, v) => Math.max(m, v[10], v[11], v[12]), 0) * r.voxelSize);
+  controls.target.set(com.x, com.y * 0.7, com.z);
+  camera.position.set(com.x + span * 1.7, span * 1.15 + 0.4, com.z + span * 2.2);
+  controls.update();
+  updatePlayButton();
+}
+
+async function init() {
+  const list = await (await fetch('data/index.json')).json();
+  for (const f of list) {
+    const o = document.createElement('option');
+    const [n, w] = f.replace('.json', '').split('_');
+    o.value = f;
+    o.textContent = `${NAMES[n] ?? n} · ${WORLDS[w] ?? w}`;
+    ui.pick.appendChild(o);
+  }
+  const first = params.get('r') ?? list[0];
+  ui.pick.value = first;
+  if (params.has('t')) playing = false;
+  await load(first);
+  requestAnimationFrame(tick);
+}
+
+// ----------------------------------------------------------------------------
+// Laço de renderização
+// ----------------------------------------------------------------------------
+const clock = new THREE.Clock();
+// Modo foto (?t=...): renderiza poucos quadros e para. Serve para gerar imagens
+// estáticas (README, testes visuais automáticos) sem gastar GPU à toa.
+let photoFrames = params.has('t') ? 3 : Infinity;
+function tick() {
+  if (photoFrames-- > 0) requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (!replay) return;
+
+  const tEnd = replay.times.at(-1);
+  if (playing) {
+    simTime += dt * speed;
+    if (simTime > tEnd + 1.0) { simTime = 0; resetTrailTo(0); lastCom = null; }  // pausa de 1 s e recomeça
+  }
+  const t = Math.min(simTime, tEnd);
+
+  // (1) Posições simuladas interpoladas → (2) pele subdividida.
+  const raw = creature.rawPos;
+  const k = positionsAt(t, raw);
+  const posAttr = creature.geometry.attributes.position;
+  applyStencils(creature.sub, raw, posAttr.array);
+  posAttr.needsUpdate = true;
+  creature.geometry.computeVertexNormals();
+
+  // (3) Cores: base do material + brilho dos músculos que estão CONTRAINDO (ativação < 0).
+  const col = creature.rawCol, base = creature.baseColor;
+  for (let p = 0; p < creature.pointMuscles.length; p++) {
+    let glow = 0;
+    const ms = creature.pointMuscles[p];
+    for (const vi of ms) glow += Math.max(0, -activation(t, replay.voxels[vi][9]));
+    if (ms.length) glow /= ms.length;
+    col[p * 3] = base[p * 3] + GLOW_COLOR.r * glow * 0.5;
+    col[p * 3 + 1] = base[p * 3 + 1] + GLOW_COLOR.g * glow * 0.5;
+    col[p * 3 + 2] = base[p * 3 + 2] + GLOW_COLOR.b * glow * 0.5;
+  }
+  const colAttr = creature.geometry.attributes.color;
+  applyStencils(creature.sub, col, colAttr.array);
+  colAttr.needsUpdate = true;
+
+  // (4) Centro de massa: câmera segue, rastro cresce, estatísticas.
+  const com = centerOfMass(raw);
+  const desired = new THREE.Vector3(com.x, com.y * 0.7, com.z);
+  const delta = desired.sub(controls.target).multiplyScalar(params.has('t') ? 1 : 0.06);
+  controls.target.add(delta);
+  camera.position.add(delta);
+  key.position.set(com.x + 3, 6, com.z + 4);
+  key.target.position.set(com.x, 0, com.z);
+  gridUniforms.uFocus.value.set(com.x, com.z);
+
+  if (playing && k >= trail.lastK + 2) {
+    trail.points.push([com.x, 0.004, com.z]);
+    trail.lastK = k;
+    refreshTrail();
+  }
+
+  const dist = t >= replay.settleTime ? Math.hypot(com.x - comStart.x, com.z - comStart.z) : 0;
+  if (lastCom && dt > 0 && playing) {
+    const v = Math.hypot(com.x - lastCom.x, com.z - lastCom.z) / (dt * speed);
+    velSmooth += (v - velSmooth) * 0.05;
+  }
+  lastCom = com;
+  ui.dist.textContent = `${dist.toFixed(2)} m`;
+  ui.vel.textContent = `${velSmooth.toFixed(2)} m/s`;
+  ui.time.textContent = `${t.toFixed(2)} s`;
+  ui.scrub.value = Math.round((t / tEnd) * 1000);
+
+  controls.update();
+  composer.render();
+}
+
+init();
