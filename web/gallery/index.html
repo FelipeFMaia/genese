@@ -1,0 +1,47 @@
+<!doctype html>
+<!--
+  Gênese — Galeria de corpos (CPPNs aleatórias, sem física)
+  Dados: data/gallery.json, gerado por ./build/genese-gallery
+  Abrir: python3 -m http.server -d web 8765  →  http://localhost:8765/gallery/
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gênese — Galeria de corpos</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root { --bg: #05070d; --panel: rgba(12, 16, 28, 0.78); --line: rgba(140, 170, 255, 0.16); --text: #e8ecf8; --muted: #8a93ad; --accent: #7cf3e1; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; overflow: hidden; }
+    #stage { position: fixed; inset: 0; }
+    .hud { position: fixed; left: 24px; top: 20px; right: 24px; pointer-events: none; }
+    .brand { font-weight: 700; letter-spacing: 0.32em; font-size: 13px; color: var(--accent); }
+    .title { font-size: 30px; font-weight: 700; margin-top: 4px; }
+    .desc { color: var(--muted); font-size: 14px; margin-top: 2px; }
+    .tabs { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 8px;
+      justify-content: center; width: min(900px, calc(100% - 32px)); background: var(--panel); border: 1px solid var(--line);
+      border-radius: 16px; padding: 10px; backdrop-filter: blur(10px); }
+    .tabs button { background: rgba(255,255,255,0.05); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+      padding: 8px 12px; font: 500 13px Inter, sans-serif; cursor: pointer; }
+    .tabs button.on { border-color: var(--accent); color: var(--accent); background: rgba(124,243,225,0.08); }
+    .label { font: 500 11px "JetBrains Mono", monospace; color: var(--muted); background: rgba(5,7,13,0.7);
+      border: 1px solid var(--line); border-radius: 8px; padding: 3px 7px; white-space: nowrap; }
+    .label b { color: var(--text); font-weight: 600; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+                   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+  <div class="hud">
+    <div class="brand">GÊNESE · GALERIA DE CORPOS</div>
+    <div class="title" id="title">—</div>
+    <div class="desc" id="desc">Corpos desenhados por fórmulas (CPPNs) aleatórias, ainda sem evolução. A mesma fórmula aparece nas várias resoluções.</div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <script type="module" src="./gallery.js"></script>
+</body>
+</html>

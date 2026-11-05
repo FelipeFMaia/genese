@@ -52,6 +52,9 @@ target_link_libraries(genese-zoo PRIVATE genese_core)
 add_executable(genese-inspect apps/inspect/main.cpp)
 target_link_libraries(genese-inspect PRIVATE genese_core)
 
+add_executable(genese-gallery apps/gallery/main.cpp)
+target_link_libraries(genese-gallery PRIVATE genese_core)
+
 add_executable(genese-tests tests/test_core.cpp)
 target_link_libraries(genese-tests PRIVATE genese_core)
 

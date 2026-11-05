@@ -105,6 +105,37 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
 - Zoológico `zooB`: 6³, 6 mil avaliações, 20 s, semente 1 (igual à rodada A). Força do músculo **evoluída**; eixos = **força × pés no chão** (20×20).
 - A comparar com zooA20/zooA10: diversidade de estratégias, retidão, robustez e as criaturas no visualizador.
 
+## 2026-11-04 — Rodada B (resultado)
+
+| | zooA20 (±20% fixo) | zooA10 (±10% fixo) | **zooB (força evoluída, eixos de marcha)** |
+|---|---|---|---|
+| Casas ocupadas | 394 | 394 | 369 |
+| QD-score | 1204 | 658 | **1255** |
+| Distância mediana (20 s) | 2,74 m | 1,55 m | **3,16 m** |
+| Melhor | 12,1 m | 6,6 m | 11,4 m |
+| Retidão mediana | 0,39 | 0,40 | **0,48** |
+| Simetria mediana | 0,68 | 0,69 | **0,79** |
+| Terrestres / saltadores / roladores | 39 / 2 / 60% | 70 / 2 / 28% | 43 / 4 / 52% |
+
+- **Leituras:**
+  1. Os eixos de marcha **funcionaram**: o eixo "pés" ficou ocupado de 0 a 4 pés, e o eixo "força", de 5% a 25%. Saltadores (16), rastejadores de 1 pé (80), bípedes (100) e multípedes (158) convivem no mesmo mapa.
+  2. **A previsão do Felipe se confirmou:** com força fraca (5–10%), só 3% capotam, e as espécies são quase todas terrestres e estáveis. Com força alta, mais da metade rola.
+  3. O zoológico ficou **melhor no geral** (maior distância mediana e maior QD-score), além de mais reto e mais simétrico. Só com 1 semente, então isso ainda não é estatística.
+  4. O wall-clock subiu 30% (41 min) por causa da métrica de pés.
+- **Destaques (replays):** `zooB_c02_17`, força 8%, 3,5 pés, **retidão 0,91**, 9,1 m: um multípede fraco e muito reto. `zooB_c17_04`, força 22%, 0,9 pé, retidão 0,84, sem capotar, 10,8 m: um corredor forte. `zooB_c12_09`, força 17%, cerca de 2 pés, retidão 0,83, 7,9 m: um bípede. `zooB_c10_01`, força 16%, 68% no ar, 11,4 m: o mais rápido, saltador e capotador.
+- **Reprodução exata confirmada:** reavaliações deram o mesmo resultado do arquivo (pesos salvos com 17 dígitos).
+- **Limitação conhecida:** o "capotado" confunde "tombou uma vez e andou de lado" com "rola sem parar" (43% dos multípedes aparecem como capotados).
+
+## 2026-11-04/05 — "Os formatos estão horríveis" (crítica do Felipe)
+
+> "Esses formatos estão horríveis... Não tem nenhum se diferenciando muito ou criando estruturas diferentes."
+
+- **Erro assumido:** toda a Fase 2 foi rodada em 6³ sem consulta, contrariando o pedido inicial de não simplificar o tamanho dos bichos. A regra daqui em diante: nenhuma redução de fidelidade sem aprovação.
+- **Galeria de corpos** (`/gallery/`, CPPNs aleatórias, sem física): mesmo em 10³ e 14³ e com redes de 6 a 10 nós, saem cunhas, caixas e escadas. Três defeitos foram corrigidos: (1) |x| e x² só positivas geravam cubos maciços; (2) ligações diretas fortes faziam a CPPN agir como um plano; (3) as paredes da grade fatiam o corpo (opção `centerFalloff`). Com as correções, as formas ficam arredondadas, mas ainda sem membros.
+- **Teste do gerador:** a esfera feita à mão saiu perfeita, e as "contas" (seno de z) saíram corretas. O gerador **não tem bug**.
+- **Comparação com o evosoro** (código do laboratório dos Xenobots): 5 diferenças de receita, entre elas **minimizar o número de voxels como segundo objetivo** ("promover morfologias não triviais") e **mutar até o corpo mudar**. Detalhes em `docs/PASSAGEM_DE_BASTAO.md` §5.4.
+- **Proposta pendente de aprovação:** "modo laboratório" (reproduzir a receita do evosoro) em 10³, numa rodada noturna. Expectativa honesta: blobs com protuberâncias tipo perna. Para bichos com membros, o caminho é o híbrido estilo Karl Sims.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.

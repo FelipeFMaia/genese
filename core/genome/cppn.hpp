@@ -154,6 +154,11 @@ private:
 struct BodySpec {
     int resolution = 6;      ///< grade N×N×N
     int minVoxels = 4;       ///< corpos menores que isso são inválidos
+    /// Queda da presença perto das paredes: presença = saída − falloff·d², com d a
+    /// distância normalizada ao centro (0 no centro, 1 nos cantos). 0 = desligado.
+    /// Evita que o corpo seja "cortado" pelas paredes da grade (faces planas, cara de
+    /// caixa): os corpos tendem a ser compactos e os apêndices ficam possíveis.
+    double centerFalloff = 0.0;
 };
 
 /// Constrói o corpo: avalia a CPPN em cada célula da grade, mantém a maior

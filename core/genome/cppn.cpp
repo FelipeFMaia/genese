@@ -52,8 +52,11 @@ double activate(Activation a, double x) {
         case Activation::Gauss: return det::gauss(x) * 2.0 - 1.0;   // centrada: [-1, 1]
         case Activation::Sigmoid: return det::sigmoid(x) * 2.0 - 1.0;
         case Activation::Tanh: return det::tanh(x);
-        case Activation::Abs: return std::fabs(x);
-        case Activation::Square: return std::min(x * x, 10.0);
+        // Abs e Square ficam CENTRADAS e LIMITADAS a [-1, 1], como as demais. Na versão
+        // crua (|x| e x², só positivas), redes grandes empurravam a saída "presença" para
+        // positivo em toda parte e o corpo virava um cubo maciço (visto na galeria).
+        case Activation::Abs: return 2.0 * std::fabs(det::tanh(x)) - 1.0;
+        case Activation::Square: { const double t = det::tanh(x); return 2.0 * t * t - 1.0; }
         default: return x;
     }
 }
@@ -409,7 +412,7 @@ VoxelGrid expressBody(const Genome& g, const BodySpec& spec) {
                 in[3] = std::sqrt(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]) / std::sqrt(3.0);
                 in[4] = 1.0;
                 net.eval(in, out);
-                if (!(out[0] > 0.0)) continue;  // presença (NaN também cai aqui)
+                if (!(out[0] - spec.centerFalloff * in[3] * in[3] > 0.0)) continue;  // presença (NaN também cai aqui)
                 Material m = Material::Soft;
                 if (out[2] > out[1] && out[2] >= out[3]) m = Material::Rigid;
                 else if (out[3] > out[1] && out[3] > out[2]) m = Material::Muscle;
