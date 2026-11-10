@@ -7,7 +7,11 @@
 // a lado. Uso: genese-gpu-check arquivo.jsonl [--max 16] [--duration 20] [--gpu-only]
 //   --gpu-only: só a GPU (rápido), para recalcular as métricas de um arquivo inteiro;
 //               imprime uma linha CSV por genoma: índice, nota, pés, no ar, retidão, caminho.
+//   --csv:      CPU e GPU, mas a saída é CSV (usado por experiments/confirmar_cpu.py, a
+//               "passada de confirmação" no fim de cada rodada feita na GPU).
+//   --threads N: quantas avaliações de CPU ao mesmo tempo (padrão: nº de núcleos).
 // =============================================================================
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -25,7 +29,8 @@ using namespace genese;
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "uso: genese-gpu-check arquivo.jsonl [--max 16] [--duration 20]\n"); return 1; }
     int maxN = 16;
-    bool gpuOnly = false;
+    bool gpuOnly = false, csv = false;
+    int threads = static_cast<int>(std::thread::hardware_concurrency());
     EvoConfig cfg;
     cfg.body.resolution = 10;
     cfg.body.minFill = 0.0;  // genomas de arquivos já existentes: não aplicar piso
@@ -34,6 +39,8 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--max") && i + 1 < argc) maxN = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--duration") && i + 1 < argc) cfg.evalDuration = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "--gpu-only")) gpuOnly = true;
+        else if (!std::strcmp(argv[i], "--csv")) csv = true;
+        else if (!std::strcmp(argv[i], "--threads") && i + 1 < argc) threads = std::atoi(argv[++i]);
     }
     std::vector<Individual> cpu, gpu;
     std::ifstream f(argv[1]);
@@ -59,10 +66,17 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    std::printf("%zu genomas. Avaliando na CPU (threads em paralelo)...\n", cpu.size());
+    if (!csv) std::printf("%zu genomas. Avaliando na CPU (threads em paralelo)...\n", cpu.size());
     {
+        // Fila simples: cada thread pega o próximo genoma livre (contador atômico).
+        // Limitar ao nº de núcleos evita dezenas de threads disputando a CPU.
+        if (threads < 1) threads = 1;
+        std::atomic<size_t> next{0};
         std::vector<std::thread> pool;
-        for (size_t i = 0; i < cpu.size(); ++i) pool.emplace_back([&, i]() { Evolution::evaluateOne(cpu[i], cfg); });
+        for (int t = 0; t < threads; ++t)
+            pool.emplace_back([&]() {
+                for (size_t i = next++; i < cpu.size(); i = next++) Evolution::evaluateOne(cpu[i], cfg);
+            });
         for (auto& t : pool) t.join();
     }
     std::string info;
@@ -70,6 +84,15 @@ int main(int argc, char** argv) {
     std::vector<Individual*> ptrs;
     for (Individual& g : gpu) ptrs.push_back(&g);
     if (!gpu::evaluateIndividuals(ptrs, cfg)) { std::fprintf(stderr, "a GPU falhou\n"); return 1; }
+    if (csv) {
+        std::printf("indice,nota_cpu,nota_gpu,valido_cpu,valido_gpu,pes_cpu,retidao_cpu,no_ar_cpu\n");
+        for (size_t i = 0; i < cpu.size(); ++i) {
+            const EvalResult& a = cpu[i].metrics;
+            std::printf("%zu,%.4f,%.4f,%d,%d,%.3f,%.3f,%.3f\n", i, cpu[i].fitness, gpu[i].fitness, cpu[i].valid ? 1 : 0,
+                        gpu[i].valid ? 1 : 0, a.feet, a.straightness, a.airborne);
+        }
+        return 0;
+    }
     std::printf("%3s | %16s | %13s | %13s | %13s\n", "#", "nota CPU / GPU", "pés", "no ar", "retidão");
     double errFit = 0;
     for (size_t i = 0; i < cpu.size(); ++i) {

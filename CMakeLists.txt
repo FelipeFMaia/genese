@@ -37,6 +37,19 @@ add_library(genese_core STATIC
 target_include_directories(genese_core PUBLIC core)
 target_link_libraries(genese_core PUBLIC Threads::Threads)
 
+# Impressão digital da simulação (nativo × WASM; ver tests/determinism_wasm.sh).
+add_executable(genese-detcheck apps/detcheck/main.cpp)
+target_link_libraries(genese-detcheck PRIVATE genese_core)
+
+# ---- Build WebAssembly (emcmake cmake -B build-wasm) ----
+# Por enquanto só o detcheck: NODERAWFS deixa o node ler arquivos do disco de verdade
+# (os .jsonl de genomas). As mesmas flags de ponto flutuante do nativo valem aqui
+# (-fno-fast-math -ffp-contract=off, acima). Os bindings do site (embind) virão na fase 4.
+if(EMSCRIPTEN)
+  target_link_options(genese-detcheck PRIVATE -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1)
+  return()
+endif()
+
 # ---- Programas ----
 add_executable(genese-replay apps/replay/main.cpp)
 target_link_libraries(genese-replay PRIVATE genese_core)

@@ -300,7 +300,7 @@ Protocolo: mesmo orçamento de avaliações por braço; reportar mediana e inter
 - Cada arquivo começa com um bloco explicando o que ele faz e como se encaixa no todo. Cada função não trivial tem comentário de propósito; cada fórmula de física ou de evolução cita a referência.
 - C++17, sem exceções no caminho quente, sem alocação dentro do laço de simulação (buffers pré-alocados por criatura).
 - Build: `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4`. Testes: `./build/genese-tests` (54 verificações). Replays: `./build/genese-replay --world all`. Evolução: `./build/genese-evolve --name X --pop 100 --gens 40 --grid 10 --duration 20`. Zoológico: `./build/genese-zoo --name X --grid 10 --budget 6000 --duration 20 --evolve-amp --descriptors gait --seed 1`. Inspeção: `./build/genese-inspect runs/X/archive.json --duration 20 [--replay x,y --name X_cXX_YY]`. Galeria: `./build/genese-gallery --count 12`. Visualizador: `python3 -m http.server -d web 8765` → http://localhost:8765/viewer/ e /gallery/.
-- Screenshots automáticos do visualizador: usar o `chrome-headless-shell` do Playwright (`~/.cache/ms-playwright/chromium_headless_shell-*/…/chrome-headless-shell --no-sandbox --password-store=basic --user-data-dir=<tmp> --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=1280,720 --virtual-time-budget=6000 --screenshot=out.png "http://localhost:8765/viewer/?r=lagarta_plains.json&t=4.2"`). O Chrome completo trava no WSL (chaveiro/D-Bus). O `?t=` ativa o modo foto (3 quadros e para). WASM: `emcmake cmake -B build-wasm && cmake --build build-wasm` (Emscripten ainda **não instalado**; instalar o emsdk na fase 3).
+- Screenshots automáticos do visualizador: usar o `chrome-headless-shell` do Playwright (`~/.cache/ms-playwright/chromium_headless_shell-*/…/chrome-headless-shell --no-sandbox --password-store=basic --user-data-dir=<tmp> --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=1280,720 --virtual-time-budget=6000 --screenshot=out.png "http://localhost:8765/viewer/?r=lagarta_plains.json&t=4.2"`). O Chrome completo trava no WSL (chaveiro/D-Bus). O `?t=` ativa o modo foto (3 quadros e para). WASM: `source ~/emsdk/emsdk_env.sh && emcmake cmake -B build-wasm && cmake --build build-wasm` (Emscripten 7.0.0; por enquanto só o `genese-detcheck`). Determinismo: `tests/determinism_wasm.sh`. Confirmação na CPU de uma rodada da GPU: `python3 experiments/confirmar_cpu.py runs/X`.
 - Toda config de experimento é JSON versionado em `experiments/`; nenhum parâmetro mágico fixo no código sem um default documentado.
 
 ## 14. Roadmap
@@ -322,8 +322,9 @@ Protocolo: mesmo orçamento de avaliações por braço; reportar mediana e inter
   - [x] Custos de tamanho e por material (`custo1`, `custo2`).
   - [x] Passo 5: genoma separado + AFPO com proteção; experimento A × B, 3 sementes (`experiments/passo5.sh`). 54/54 testes.
   - [ ] AFPO no zoológico (MAP-Elites) e população final gravada para medir variabilidade.
-  - [ ] Mais sementes/gerações para A × B; passada de confirmação na CPU no fim de rodadas na GPU.
-  - [ ] **Commit** de tudo desde 5/11 (sem atribuição ao Claude).
+  - [x] Passada de confirmação na CPU (`experiments/confirmar_cpu.py`; erro GPU × CPU de 4% em média, até 28%).
+  - [x] Build WASM (Emscripten 7.0.0) e teste de determinismo nativo × WASM (`tests/determinism_wasm.sh`): idênticos bit a bit.
+  - [ ] Rodada longa B, 500 gerações, sementes 4 a 6 (`experiments/longo500.sh`, 10/11). Mais sementes para A × B depois.
   - [ ] Nota robusta (várias tentativas), capotado por "voltas por segundo", controle de simetria contra CPPNs aleatórias.
   - [ ] Experimentos E1–E4 com ≥ 5 sementes. *Entrega: trabalho apresentável.*
 - [x] **Fase 2,5:** física em CUDA (ver passo 3b). Pendente: métricas de comportamento (pés, retidão, rotação) na GPU, para o zoológico com eixos de marcha.

@@ -349,6 +349,14 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
   5. **Problema achado:** o campeão de A s2 "chicoteia" (picos de 13 a 26 m/s o tempo todo); na CPU, passou do limite de 25 m/s aos 10 s; na GPU, ficou logo abaixo e venceu a rodada. **Correção:** na GPU, o limite de velocidade agora é **85%** do da CPU (21,25 m/s); quem passa na GPU passa com folga na CPU. Rechecado: o campeão de A s2 agora é barrado na GPU, e os outros 5 continuam válidos.
 - **Novo:** o `genese-evolve` grava a **população final inteira** (`runs/<nome>/population.jsonl`), para ver a variabilidade (no AFPO, convivem bichos rápidos e caros com lentos e baratos). As rodadas do passo 5 foram antes disso, então só têm os campeões.
 
+## 2026-11-10 — Volta ao trabalho: rodada longa, confirmação na CPU e primeiro build WASM
+
+- **Contexto:** 4 dias parados. As datas do roadmap eram metas internas, não prazos (o único prazo é a apresentação em dezembro); a ideia é adiantar para sobrar folga para imprevistos.
+- **Commits:** tudo desde 5/11 em 4 commits por tema (física, GPU, evolução, docs).
+- **Rodada longa** (`experiments/longo500.sh`, desde 09:41): braço B do passo 5 (AFPO com proteção), **500 gerações** (o dobro), sementes novas 4, 5 e 6, as três juntas na GPU (~70 s por geração cada; GPU a 99%; fim previsto ~19:30). Pergunta: as pernas aparecem com mais tempo? (Cheney 2013 viu as formas "animais" com ~1.000 gerações.) Acompanhamento em `docs/NOITE_2026-11-10.md`.
+- **Passada de confirmação na CPU** (`experiments/confirmar_cpu.py`): tira os campeões repetidos de `best.jsonl`, junta a população final e reavalia tudo na CPU e na GPU (`genese-gpu-check --csv`, agora com fila de threads limitada aos núcleos). Validada no `p5B_s1`: 38 campeões distintos em 250 gerações; o campeão final dá **20,23 m na CPU** (o mesmo do DIARIO) contra 20,92 na GPU; nenhum inválido na CPU. Erro GPU × CPU: **4,1% em média**, 4 de 37 acima de 10%, o pior com 28% (um campeão que dava 17,9 m na GPU e 14,0 m na CPU). A reavaliação na GPU reproduz exatamente a nota gravada (a GPU é determinística consigo mesma). Custo: ~16 s de CPU por genoma; ~3 min por rodada com 4 threads.
+- **Primeiro build WASM** (Emscripten 7.0.0, em `~/emsdk`): `emcmake cmake -B build-wasm && cmake --build build-wasm`. Por enquanto só o `genese-detcheck` (impressão digital da simulação). **Teste de determinismo nativo × WASM** (`tests/determinism_wasm.sh`): hashes das posições da lagarta, do quadrúpede e do bloco, mais nota e métricas com 17 dígitos de 2 genomas evoluídos em 20 s: **idênticos bit a bit**. A decisão D7 está comprovada na prática, inclusive na dinâmica caótica.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.

@@ -1,0 +1,87 @@
+// =============================================================================
+// detcheck — Impressão digital da simulação, para comparar nativo × WASM (D7)
+// -----------------------------------------------------------------------------
+// O site re-simula as criaturas no navegador (WebAssembly). Para isso valer, o
+// mesmo genoma precisa dar EXATAMENTE o mesmo resultado no programa nativo (onde
+// a evolução roda) e no WASM (PROJETO_TECNICO §4.2). Este programa imprime
+// números que denunciam qualquer diferença, por menor que seja:
+//   1. o hash FNV-1a dos bits das posições finais de criaturas feitas à mão
+//      (lagarta, quadrúpede, bloco) após 4 s de simulação;
+//   2. opcionalmente, a nota e as métricas (com 17 dígitos) de genomas lidos de
+//      um .jsonl (ex.: runs/X/best.jsonl), avaliados como na evolução
+//      (Evolution::evaluateOne), o que exercita também a CPPN e a expressão do corpo.
+// Uso:  genese-detcheck [arquivo.jsonl] [--max 3] [--duration 5]
+// Rodar a versão nativa e a WASM (node build-wasm/genese-detcheck.js ...) e
+// comparar as saídas com diff: tests/determinism_wasm.sh faz isso.
+// =============================================================================
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+
+#include "body/presets.hpp"
+#include "evo/neat.hpp"
+#include "eval/evaluate.hpp"
+#include "physics/soft_body.hpp"
+
+using namespace genese;
+
+/// Hash FNV-1a dos bits exatos das posições (o mesmo do teste [5] em tests/test_core.cpp):
+/// dois estados com o mesmo hash são iguais bit a bit.
+static uint64_t hashPositions(const SoftBody& b) {
+    uint64_t h = 1469598103934665603ULL;
+    for (const Vec3& q : b.positions()) {
+        const double comps[3] = {q.x, q.y, q.z};
+        for (double c : comps) {
+            uint64_t bits;
+            std::memcpy(&bits, &c, sizeof bits);
+            for (int k = 0; k < 8; ++k) { h ^= (bits >> (8 * k)) & 0xff; h *= 1099511628211ULL; }
+        }
+    }
+    return h;
+}
+
+int main(int argc, char** argv) {
+    std::string path;
+    int maxN = 3;
+    double duration = 5.0;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--max") && i + 1 < argc) maxN = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--duration") && i + 1 < argc) duration = std::atof(argv[++i]);
+        else path = argv[i];
+    }
+
+    // ---- 1. Criaturas feitas à mão: só física + controle de nível 1 ----
+    SimParams p;
+    const WorldParams w = worldByName("plains");
+    for (const char* nome : {"lagarta", "quadrupede", "bloco"}) {
+        SoftBody b(presets::byName(nome), p, defaultController(p));
+        evaluate(b, p, w, 4.0);
+        std::printf("preset %-10s hash=%016llx\n", nome, static_cast<unsigned long long>(hashPositions(b)));
+    }
+
+    // ---- 2. Genomas evoluídos: CPPN + expressão do corpo + física + nota ----
+    if (path.empty()) return 0;
+    EvoConfig cfg;
+    cfg.body.resolution = 10;
+    cfg.body.minFill = 0.0;  // genomas de arquivo: não aplicar o piso de tamanho
+    cfg.evalDuration = duration;
+    std::ifstream f(path);
+    if (!f) { std::fprintf(stderr, "não abriu %s\n", path.c_str()); return 1; }
+    std::string line;
+    int n = 0;
+    while (n < maxN && std::getline(f, line)) {
+        const size_t g = line.find("\"genome\":");
+        Individual ind;
+        if (g == std::string::npos || !Genome::fromJson(line.substr(g + 9), ind.genome)) continue;
+        Evolution::evaluateOne(ind, cfg);
+        const EvalResult& m = ind.metrics;
+        // %.17g: 17 dígitos significativos identificam um double sem ambiguidade.
+        std::printf("genoma %d valido=%d nota=%.17g pes=%.17g retidao=%.17g caminho=%.17g\n", n, ind.valid ? 1 : 0,
+                    ind.fitness, m.feet, m.straightness, m.pathLength);
+        ++n;
+    }
+    return 0;
+}
