@@ -288,8 +288,13 @@ SoftBody::SoftBody(const VoxelGrid& grid, const SimParams& params, const OpenLoo
         for (int c = 0; c < 8; ++c) jacobiNorm_[v.corner[c]] += p_.stiffVolume * length(grad[c]) * sumAbs;
     }
     // Guardamos direto o fator final da atualização: ω·h²·w / (1 + h²·w·D).
-    for (size_t i = 0; i < x_.size(); ++i)
+    // Para as iterações extras (jacobiIterations > 1), também ω / (1 + h²·w·D).
+    inertiaNorm_.assign(x_.size(), 0.0);
+    for (size_t i = 0; i < x_.size(); ++i) {
+        inertiaNorm_[i] = p_.jacobiOmega / (1.0 + h * h * w_[i] * jacobiNorm_[i]);
         jacobiNorm_[i] = p_.jacobiOmega * h * h * w_[i] / (1.0 + h * h * w_[i] * jacobiNorm_[i]);
+    }
+    if (p_.jacobiIterations > 1) xPred_.assign(x_.size(), Vec3());
 }
 
 // -----------------------------------------------------------------------------
@@ -380,7 +385,22 @@ void SoftBody::updateMuscleScales(double t) {
 // simetria física é preservada exatamente. O GS continua disponível
 // (SolverMode::GaussSeidel) para comparação.
 // -----------------------------------------------------------------------------
+// ITERAÇÕES EXTRAS (jacobiIterations > 1). A primeira iteração parte de x = x̃, onde
+// o termo inercial M(x - x̃)/h² é zero. Nas seguintes, x já se afastou de x̃ e o
+// passo de Jacobi completo do sistema (M/h² + D)·Δx = F - M(x - x̃)/h² fica:
+//
+//      Δx_p = ω·[h²·w_p·F_p - (x_p - x̃_p)] / (1 + h²·w_p·D_p)
+//           = jacobiNorm_p·F_p - inertiaNorm_p·(x_p - x̃_p)
+//
+// Cada iteração leva a "notícia" de uma força um vizinho adiante; com mais
+// iterações o material rígido se aproxima da rigidez que tem no papel.
+// -----------------------------------------------------------------------------
 void SoftBody::solveJacobi(double /*h*/) {
+    const int iters = std::max(1, p_.jacobiIterations);
+    for (int it = 0; it < iters; ++it) jacobiIteration(it > 0);
+}
+
+void SoftBody::jacobiIteration(bool withInertia) {
     // (a) Forças das molas: F = -k·C·n, com C = |d| - L e n = d/|d|.
     //     Reescrevendo: F = -k·(1 - L·(1/|d|))·d. Precisamos de 1/|d|, que exigiria
     //     raiz quadrada e divisão (~30 ciclos de latência, 70% do tempo total).
@@ -429,9 +449,16 @@ void SoftBody::solveJacobi(double /*h*/) {
     }
     // (c) Atualização de Jacobi: todas as forças foram calculadas com as MESMAS posições.
     //     jacobiNorm_ já guarda ω·h²·w / (1 + h²·w·D).
-    for (size_t i = 0; i < x_.size(); ++i) {
-        x_[i] += dx_[i] * jacobiNorm_[i];
-        dx_[i] = Vec3();
+    if (!withInertia) {
+        for (size_t i = 0; i < x_.size(); ++i) {
+            x_[i] += dx_[i] * jacobiNorm_[i];
+            dx_[i] = Vec3();
+        }
+    } else {
+        for (size_t i = 0; i < x_.size(); ++i) {
+            x_[i] += dx_[i] * jacobiNorm_[i] - (x_[i] - xPred_[i]) * inertiaNorm_[i];
+            dx_[i] = Vec3();
+        }
     }
 }
 
@@ -515,6 +542,7 @@ void SoftBody::stepFrame(const WorldParams& world) {
             xPrev_[i] = x_[i];
             x_[i] += v_[i] * h;
         }
+        if (p_.jacobiIterations > 1) xPred_ = x_;  // x̃ para as iterações extras
         // (2) Músculos no instante final do sub-passo.
         if (!muscleVoxels_.empty()) updateMuscleScales(tEnd);
         // (3) Forças internas (molas + volume): Jacobi implícito por padrão.
@@ -527,6 +555,58 @@ void SoftBody::stepFrame(const WorldParams& world) {
 
         time_ = tEnd;
     }
+}
+
+// -----------------------------------------------------------------------------
+// Exportação da estrutura (para o protótipo em GPU; ver soft_body.hpp)
+// -----------------------------------------------------------------------------
+SoftBody::Topology SoftBody::exportTopology() const {
+    Topology t;
+    t.x = x_;
+    t.v = v_;
+    t.mass = mass_;
+    t.jacobiNorm = jacobiNorm_;
+    t.inertiaNorm = inertiaNorm_;
+    t.totalMass = totalMass_;
+    for (size_t ci = 0; ci < springs_.size(); ++ci) {
+        const Spring& sp = springs_[ci];
+        const SpringInfo& in = springInfo_[ci];
+        t.springA.push_back(sp.a);
+        t.springB.push_back(sp.b);
+        t.springK.push_back(sp.k);
+        t.springRest.push_back(sp.rest);
+        t.springInvLen.push_back(sp.invLen);
+        t.springA0.push_back(in.a0);
+        t.springA1.push_back(in.a1);
+        t.springMuscleBegin.push_back(in.muscleBegin);
+        t.springMuscleEnd.push_back(in.muscleEnd);
+    }
+    t.springMuscleRefs = springMuscleRefs_;
+    t.muscleSprings = muscleSprings_;
+    t.pointSpringBegin = pointSpringBegin_;
+    t.pointSprings = pointSprings_;
+    // CSR ponto → voxels: percorrer os voxels em ordem crescente garante que cada
+    // ponto recebe as forças de volume na MESMA ordem do laço da CPU.
+    t.pointVoxelBegin.assign(x_.size() + 1, 0);
+    for (const Voxel& v : voxels_)
+        for (int c = 0; c < 8; ++c) ++t.pointVoxelBegin[v.corner[c] + 1];
+    for (size_t i = 0; i < x_.size(); ++i) t.pointVoxelBegin[i + 1] += t.pointVoxelBegin[i];
+    t.pointVoxels.assign(t.pointVoxelBegin.back(), 0);
+    std::vector<int> fill(t.pointVoxelBegin.begin(), t.pointVoxelBegin.end() - 1);
+    for (size_t vi = 0; vi < voxels_.size(); ++vi)
+        for (int c = 0; c < 8; ++c) {
+            t.voxelCorners.push_back(voxels_[vi].corner[c]);
+            t.pointVoxels[fill[voxels_[vi].corner[c]]++] = static_cast<int>(vi) * 8 + c;
+        }
+    for (const Voxel& v : voxels_)
+        t.voxelK.push_back(v.material == Material::Rigid ? p_.stiffRigid
+                                                         : (v.material == Material::Muscle ? p_.stiffMuscle : p_.stiffSoft));
+    t.volRest0 = volRest0_;
+    t.volMuscleRef = volMuscleRef_;
+    t.muscleVoxels = muscleVoxels_;
+    for (int vi : muscleVoxels_) t.musclePhase.push_back(voxels_[vi].phase);
+    t.muscleScale = muscleScale_;
+    return t;
 }
 
 // -----------------------------------------------------------------------------

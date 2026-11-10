@@ -46,6 +46,33 @@ public:
 
     SoftBody(const VoxelGrid& grid, const SimParams& params, const OpenLoopController& ctrl);
 
+    /// Cópia "achatada" de toda a estrutura interna (pontos, molas, voxels, músculos e
+    /// as listas CSR), no estado atual. Serve para outra implementação da MESMA física
+    /// (o protótipo em CUDA, gpu/) montar exatamente as mesmas restrições, na mesma
+    /// ordem. Só leitura: não muda nada na simulação da CPU.
+    struct Topology {
+        // Pontos
+        std::vector<Vec3> x, v;
+        std::vector<double> mass, jacobiNorm, inertiaNorm;
+        double totalMass = 0.0;
+        // Molas (mesma ordem de springs_)
+        std::vector<int> springA, springB;
+        std::vector<double> springK, springRest, springInvLen, springA0, springA1;
+        std::vector<int> springMuscleBegin, springMuscleEnd, springMuscleRefs, muscleSprings;
+        std::vector<int> pointSpringBegin, pointSprings;  ///< CSR ponto → (mola·2 + 1 se "b")
+        // Voxels (mesma ordem de voxels_)
+        std::vector<int> voxelCorners;      ///< 8 por voxel
+        std::vector<double> volRest0;
+        std::vector<int> volMuscleRef;      ///< índice do músculo ou -1
+        std::vector<double> voxelK;         ///< rigidez das molas do PRÓPRIO voxel (pelo material)
+        std::vector<int> pointVoxelBegin, pointVoxels;  ///< CSR ponto → (voxel·8 + canto), voxel crescente
+        // Músculos
+        std::vector<int> muscleVoxels;
+        std::vector<double> musclePhase;    ///< fase de cada músculo (mesma ordem de muscleVoxels)
+        std::vector<double> muscleScale;
+    };
+    Topology exportTopology() const;
+
     /// Avança UM quadro (frameDt), executando params.substeps sub-passos.
     void stepFrame(const WorldParams& world);
 
@@ -78,6 +105,7 @@ public:
 private:
     void updateMuscleScales(double t);
     void solveJacobi(double h);
+    void jacobiIteration(bool withInertia);  ///< uma iteração (ver solveJacobi)
     void solveGaussSeidel(double h, bool reverse);
     void solveGround(const WorldParams& world);
     double voxelVolume(const Voxel& v) const;
@@ -127,6 +155,8 @@ private:
 
     // ----- Jacobi -----
     std::vector<Vec3> dx_;              ///< forças acumuladas no sub-passo
+    std::vector<Vec3> xPred_;           ///< posição prevista pela inércia (x̃), usada com jacobiIterations > 1
+    std::vector<double> inertiaNorm_;   ///< ω / (1 + h²·w·D): peso do termo inercial nas iterações extras
     std::vector<double> jacobiNorm_;    ///< fator ω·h²·w / (1 + h²·w·D) de cada ponto (constante)
 };
 

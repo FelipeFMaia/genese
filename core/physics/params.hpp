@@ -47,10 +47,20 @@ struct SimParams {
 
     // ----- Integrador -----
     double frameDt = 1.0 / 60.0;  ///< passo de um quadro [s]
-    int substeps = 20;            ///< sub-passos por quadro (Macklin et al. 2019)
+    /// Sub-passos por quadro (Macklin et al. 2019). Era 20 até 2026-11-05; com 40 × 2
+    /// iterações e ω = 1,0, o osso fica 19× mais duro que o mole (a verdade é 43×;
+    /// antes, 5×), com o mole na rigidez certa. Custo ~3× (ver DIARIO, teste do osso).
+    int substeps = 40;
     double damping = 0.8;         ///< amortecimento global da velocidade [1/s]
     SolverMode solver = SolverMode::Jacobi;
-    double jacobiOmega = 1.5;     ///< sobre-relaxação do Jacobi (acelera a convergência das partes rígidas)
+    /// Sobre-relaxação do Jacobi. Era 1,5: com 1 iteração, ela multiplica a força do
+    /// material mole por ω (o mole ficava 1,5× duro demais, o que por acaso compensava
+    /// o teto de rigidez). Com 2 iterações, 1,5 amolece demais; 1,0 é o fiel.
+    double jacobiOmega = 1.0;
+    /// Iterações de Jacobi por sub-passo. Com 1 (padrão), a rigidez efetiva de
+    /// QUALQUER material fica limitada a ~massa/h² (o osso "bate no teto"); mais
+    /// iterações aproximam a solução implícita exata. Ver docs/DIARIO.md (teste do osso).
+    int jacobiIterations = 2;
 
     // ----- Protocolo de avaliação -----
     double settleTime = 0.5;   ///< tempo inicial sem músculo (o corpo assenta no chão) [s]
