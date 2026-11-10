@@ -136,6 +136,219 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
 - **Comparação com o evosoro** (código do laboratório dos Xenobots): 5 diferenças de receita, entre elas **minimizar o número de voxels como segundo objetivo** ("promover morfologias não triviais") e **mutar até o corpo mudar**. Detalhes em `docs/PASSAGEM_DE_BASTAO.md` §5.4.
 - **Proposta pendente de aprovação:** "modo laboratório" (reproduzir a receita do evosoro) em 10³, numa rodada noturna. Expectativa honesta: blobs com protuberâncias tipo perna. Para bichos com membros, o caminho é o híbrido estilo Karl Sims.
 
+## 2026-11-05 — Estudo do evosoro e dos artigos de Cheney (antes de implementar)
+
+- **Contexto:** antes de gastar dias no "modo laboratório", o Felipe pediu um estudo cuidadoso. Li por inteiro o código do evosoro e o dos Xenobots (PNAS 2020), além de Cheney 2013 e Cheney 2018. Detalhes em [`docs/ESTUDO_EVOSORO.md`](ESTUDO_EVOSORO.md).
+- **Erros corrigidos na passagem de bastão:** as entradas do evosoro estão em [−1, 1] (iguais às nossas); a mutação pesada só acontece no nascimento (na evolução, é 1 mutação por filho, repetida até o corpo mudar); faltava o piso de tamanho (≥ 30% da grade).
+- **Achados principais:**
+  1. **Orçamento:** Cheney 2013 obteve as formas "animais" em 10³ com ~30 mil avaliações por rodada (35 rodadas); Cheney 2018 e os Xenobots usam de 100 a 125 mil. O `zooB` teve 6 mil, em 6³.
+  2. **Cheney 2018 descreve o nosso problema:** mudar o corpo quase sempre piora no curto prazo, porque o ritmo foi ajustado ao corpo antigo. Sem proteção, as mudanças grandes de corpo somem depois da geração 50. Com corpo e controle em CPPNs separadas e a idade zerada a cada mudança de corpo, a distância quase dobra em 10³ (60,7 contra 32,6 voxels, p = 1,2·10⁻⁴).
+  3. **Custos mudam o tipo de bicho** (Cheney 2013): com custo de voxels, músculo ou ligações, surgem categorias (Jitter, Jumper, Wings) que não aparecem sem custo, com desempenho parecido.
+  4. **Física:** a nossa está na mesma ordem de grandeza do Voxelyze, mas o músculo é mais forte (±20% linear contra no máximo ±14% na literatura) e o osso é muito mais mole (3× contra 100×). O galope "de cavalo" do Cheney usa osso nas pernas.
+  5. **O conjunto de ativações da CPPN provavelmente não é decisivo** (Cheney 2013 usou outro e funcionou).
+- **Proposta (aguardando aprovação):** (1) medir quantas mutações não mudam o corpo; (2) mutação até o corpo mudar + piso de tamanho; (3) corpo e ritmo separados + proteção da inovação morfológica, com um teste curto em 10³; (4) rodada noturna em 10³ com ~30 mil avaliações.
+
+## 2026-11-05 — Passo 1: o que uma mutação faz com o corpo?
+
+- **Teste:** nova ferramenta `genese-mutstats` (só a CPPN, sem física, 13 s). Para 200 pais aleatórios e 368 elites do `zooB`, gera 20 filhos por pai e compara o corpo do filho com o do pai em 10³. "Quanto mudou" = células que mudaram de material ÷ células ocupadas no pai ou no filho.
+- **Resultado (10³, elites do zooB como pais):**
+
+| Mutação | Inválido | Clone exato | Só o ritmo mudou | Corpo mudou | Mudança típica do corpo | Filhos com > 20% do corpo mudado |
+|---|---|---|---|---|---|---|
+| **Atual** (todas as chances juntas) | 3% | **11%** | 7% | 78% | **38%** | **78%** |
+| Só "perturbar todos os pesos" | 4% | 0% | 1% | 96% | 39% | 80% |
+| Só ligação nova / nó novo / ativação | ~0,5% | 38–47% | 11–19% | 40–43% | 5–8% | 24–32% |
+| **UM peso só** (como o evosoro) | 0,1% | **32%** | 19% | 48% | **2,8%** | **9%** |
+
+  Com pais aleatórios e em 6³, os números são parecidos.
+- **Leituras:**
+  1. Os **clones** existem (11% das avaliações hoje são desperdício puro), mas **não são o maior problema**.
+  2. **A nossa mutação é uma marreta.** Em 80% dos filhos, todos os pesos da rede são perturbados ao mesmo tempo, e o filho fica com cerca de 40% do corpo diferente do pai. Quase 4 de cada 5 filhos mudam mais de 20% do corpo, o limite que Cheney 2018 usa para "mudança grande de morfologia". **O filho mal se parece com o pai**: a herança é fraca e a evolução do corpo fica perto de um sorteio. Isso combina com as formas que não se refinam.
+  3. A mutação do evosoro (um peso por vez) faz **mudanças pequenas** (mediana de 3%) e preserva a herança. Em compensação, gera **muitos clones** (32% com pais evoluídos). Por isso o evosoro precisa do "repetir até o corpo mudar": **as duas peças andam juntas**.
+  4. **Tamanho:** 9 a 14% dos corpos têm menos de 25% da grade. Por outro lado, 10% dos corpos aleatórios ocupam quase a grade inteira (um cubo).
+- **Proposta (aguardando aprovação):** trocar a mutação atual pela do evosoro (uma mutação pequena por filho, repetida até o corpo ou o ritmo mudar), com piso de tamanho.
+
+## 2026-11-05 — Passo 2: mutação estilo evosoro + piso de tamanho (aprovado e implementado)
+
+- **O que mudou** (`core/genome/cppn.*`, `neat.cpp`, `map_elites.cpp`):
+  1. **Estilo `small` (novo padrão):** cada filho recebe **uma** mutação, com o tipo sorteado com chances iguais: mudar **um** peso (σ = 0,5), ligação nova, nó novo, trocar a função de um nó oculto, ligar ou desligar uma ligação, frequência ou força. Se o filho sair **clone** (mesmo corpo, mesmas fases, mesmos genes globais) ou **inviável**, desfaz e tenta de novo, até 1.500 vezes. Só a CPPN é recalculada (microssegundos); a simulação roda uma vez só.
+  2. **Piso de tamanho:** `BodySpec::minFill = 0,25` (corpo com menos de 25% da grade é inválido). Opção `--min-fill`.
+  3. **Genomas aleatórios nascem sempre viáveis:** sorteio repetido, como o `add_random_individual` do evosoro.
+  4. Filhos de **cruzamento** também recebem uma mutação pequena garantida.
+  5. **Mutação variável** (operador da disciplina): no estilo novo, o fator vira o **número de mutações seguidas** por filho (1 a 4), como o `num_consecutive_mutations` do evosoro.
+  6. O estilo antigo continua disponível: `--mutation classic` (o que as rodadas A e B usaram).
+  7. `inspect` e `gallery` rodam **sem piso**, para não apagar elites de arquivos antigos.
+- **Medição** (`genese-mutstats`, 10³, elites do zooB como pais):
+
+| | Antiga (classic) | **Nova (small)** |
+|---|---|---|
+| Clones (simulação desperdiçada) | 11% | **0%** |
+| Inválidos | 3,5% | **0%** |
+| Só o ritmo mudou | 8% | 53% |
+| Corpo mudou | 78% | 47% |
+| Mudança típica do corpo (quando muda) | 38% | **9%** |
+| Filhos com mais de 20% do corpo mudado (de todos os filhos) | **61%** | **17%** |
+| Tentativas por filho | 1 | mediana 1, p90 4, máximo 610 |
+
+- **Leituras:**
+  1. Acabou o desperdício (zero clones e zero inválidos) e a herança voltou: a maioria das mudanças de corpo é pequena, mas ainda há ~17% de "saltos" grandes, o que é bom para explorar.
+  2. **Metade dos filhos muda só o ritmo** (frequência, força ou fase dos músculos). É parecido com Cheney 2018, que reparte meio a meio entre corpo e controle e não viu efeito dessa proporção sem proteção. Fica em observação. Se o corpo evoluir devagar demais, dá para dar mais peso às mutações de corpo.
+  3. Os saltos grandes vêm sobretudo das mutações estruturais (nó novo, trocar função, ligar/desligar), que mudam 20% do corpo ou mais em 25–32% dos casos.
+- **Verificação:** teste novo `[12]` (300 filhos em linhagem, 8³: 0 clones, 0 inviáveis, reproduzível pela semente). **34 verificações, 0 falhas.** Teste de fumaça do `zoo` e do `evolve` (6³, orçamento mínimo, só para ver se nada quebra): OK.
+
+## 2026-11-05 — Passo 3: teste do osso (rigidez × custo)
+
+- **Hipótese (antes de medir):** com 1 iteração de Jacobi por sub-passo, cada ponto corrige só uma fração do erro, e a rigidez efetiva de qualquer material fica limitada a ~massa/h². O osso "bate num teto". Previsão: dobrar os sub-passos sobe o teto até ~4×, com custo 2×.
+- **Teste:** `genese-bonetest`. Ponte de 12 voxels de vão sobre 2 pilares, toda mole ou toda de osso. Flecha = quanto o meio do vão desce (média entre 5 e 6 s). Referência ("verdade") = 400 sub-passos × 20 iterações. Custo = 20 s simulados de um corpo aleatório 10³, 1 thread. Também implementado: `SimParams::jacobiIterations` (várias iterações por sub-passo, com o termo inercial; com 1 iteração, o código é idêntico ao antigo, e os 34 testes passam).
+- **Resultado:**
+
+| Solver | Flecha mole | Flecha osso | Osso é X× mais duro | Custo |
+|---|---|---|---|---|
+| **Verdade** (400 × 20) | 4,64 cm | 0,11 cm | **43×** | — |
+| **Atual** (20 sub × 1 it, ω = 1,5) | 4,86 cm | 0,96 cm | **5×** | 1× (6,7 s) |
+| 40 × 1, ω = 1,5 | 3,43 cm (duro demais) | 0,29 cm | 12× | 2× |
+| 40 × 1, ω = 1,0 | 5,45 cm | 0,43 cm | 12× | 2× |
+| **40 × 2, ω = 1,0** | **4,70 cm** | 0,25 cm | **19×** | ~3,2× |
+| **80 × 1, ω = 1,0** | **4,82 cm** | 0,19 cm | **25×** | 4× |
+| 20 × 4, ω = 1,5 | 4,64 cm | 0,28 cm | 17× | 2,8× |
+| 40 × 4, ω = 1,5 | 4,68 cm | 0,13 cm | 37× | 5,7× |
+| 160 × 1, ω = 1,5 | 2,97 cm (duro demais) | 0,09 cm | 35× | 8× |
+
+- **Leituras:**
+  1. **A hipótese se confirmou.** Hoje o osso cede **9× mais** do que deveria (0,96 contra 0,11 cm). Dobrar os sub-passos endureceu o osso 3,3× (de 20 para 40) e 2,2× (de 40 para 80), aproximando-se da verdade.
+  2. **O mole de hoje está "certo" por coincidência.** O teto amolece e a sobre-relaxação ω = 1,5 endurece (com 1 iteração, multiplica a força por 1,5). Os dois erros se cancelam em 20 sub-passos. Prova: com 80 ou 160 sub-passos e ω = 1,5, o mole fica 1,5× duro demais (3,0 contra 4,6 cm); com ω = 1,0, volta ao certo (4,8 cm).
+  3. **Sub-passos endurecem o osso mais por unidade de custo; iterações corrigem o mole.** As combinações mais fiéis por custo são 40 × 2 com ω = 1,0 (osso 19×, mole certo, ~3×) e 80 × 1 com ω = 1,0 (osso 25×, mole certo, 4×).
+  4. **Custo na prática** (10³, 20 s, 4 threads, 10 h de noite): atual ≈ 21 mil avaliações; 40 × 2 ≈ 6,7 mil; 80 × 1 ≈ 5,4 mil. O orçamento de Cheney 2013 é 30 mil por rodada.
+- **Decisão pendente (Felipe):** qual configuração adotar, e se a GPU (fase 2,5) entra agora.
+
+## 2026-11-05 — Nova física adotada: 40 sub-passos × 2 iterações, ω = 1,0
+
+- **Decisão (Felipe aprovou a opção A):** o padrão de `SimParams` passa a ser `substeps = 40`, `jacobiIterations = 2`, `jacobiOmega = 1,0`. Osso 19× mais duro que o mole (antes, 5×; verdade, 43×) e mole na rigidez certa.
+- **Revalidação (testes):**
+  - simetria preservada: lagarta e quadrúpede com deriva lateral de ~10⁻¹³ m; bloco simétrico parado (0,0000 m);
+  - estabilidade: 20 corpos aleatórios 8³ sem nenhuma desclassificação, pior velocidade 8,6 m/s (antes, 6,8);
+  - determinismo bit a bit continua (o hash mudou, como esperado, porque a física mudou);
+  - lagarta: 3,17 → 3,53 m em 10 s.
+- **O quadrúpede feito à mão quase parou** (1,78 → 0,04 m no teste). Diagnóstico (programa descartável, 10 s, distância em x por defasagem do galope):
+
+| Solver | Tronco com borda de osso (defasagem original) | Tronco todo mole (defasagem original / melhor) |
+|---|---|---|
+| Antigo (20 × 1, ω = 1,5) | 2,04 m | 1,08 / 1,08 m |
+| **Novo (40 × 2, ω = 1,0)** | 0,44 m | 0,98 / **2,12 m** |
+| 80 × 1, ω = 1,0 | −0,23 m | 1,70 / 1,70 m |
+
+  A marcha, ajustada à mão, dependia do "osso" de borracha do tronco: com osso de verdade, a tábua não flexiona e trava a face de cima das pernas de músculo. Com o tronco mole, o mesmo bicho anda de 1 a 2 m. **É física mais correta, não bug.** O teste [8] passou a exigir "andar mais de 1 m" só da lagarta (a simetria continua sendo exigida dos dois). **35 verificações, 0 falhas.**
+- **Custo medido** (`genese-bench`, 10³): 12,0 s por avaliação de 10 s em 1 thread, ou ~24 s por avaliação de 20 s. Com 4 threads, ~420 a 600 avaliações de 20 s por hora, ou ~4 a 6 mil numa noite de 10 h. Uma rodada no orçamento de Cheney 2013 (30 mil) levaria 5 a 7 noites na CPU. **A GPU passa a ser prioridade** (GTX 1050 e CUDA 12.6 confirmados no WSL).
+- **Rodadas antigas** (`proto1`, `zoo1`, `zooA*`, `zooB`): não são mais reproduzíveis com a física nova (já não eram, por causa das ativações). Servem só como histórico.
+- **Passo 4 (aprovado):** o gene de força do músculo passa a ir de 5% a **20%** (antes, 25%). Os limites ficam em `kMinAmplitude`/`kMaxAmplitude` (`cppn.hpp`), usados também pelo eixo "força" do MAP-Elites (antes, a faixa de 5–25% estava escrita no código do eixo).
+
+## 2026-11-05/06 — Passo 3b: a física na GPU (CUDA, GTX 1050)
+
+- **Contexto:** com o osso de verdade, a CPU faz ~5 mil avaliações por noite em 10³; a literatura usa ~30 mil por rodada. Prazo de 1 dia; critério: ≥ 5× sobre os 4 núcleos e comportamento compatível.
+- **Etapas e medições** (detalhes hora a hora em `docs/NOITE_2026-11-05.md`):
+  1. **Port fiel** (`stepFrameKernel`, um bloco CUDA por criatura, uma chamada por quadro). Em double com `--fmad=false`, **as posições finais batem bit a bit com a CPU** (4/4 criaturas). Rápido demais para ser verdade? Não: é a mesma conta, na mesma ordem.
+  2. **Velocidade:** em float, o port fiel deu 9× sobre 1 núcleo (2,3× sobre 4). O gargalo era a memória (buffer global de forças por mola). Posições na memória compartilhada: +12%. **Formulação por voxel** (cada voxel calcula as suas 28 molas e o volume; molas em paralelo somam, então é a mesma física): 14×, mas com 165 registradores por thread (1 bloco por multiprocessador). **"Cada ponto calcula a sua força"** (sem buffer, 82 registradores): **22× sobre 1 núcleo em corpos aleatórios; ~29× em corpos de CPPN** (≈ 0,8 s por avaliação de 20 s em 10³, contra ~24 s), ou **~7× sobre os 4 núcleos**. Critério atingido.
+  3. **Bug de precisão do float:** criaturas evoluídas andavam **2 a 14% mais longe** na GPU, sempre para mais. A régua do caos (CPU com frequência × (1 + 10⁻⁷)) mostra só 0,0–0,4%, então era viés, não caos. A versão por voxel em double batia com a CPU (≤ 0,4%), então o problema era só o float. Causa: a 8 m da origem, o float tem resolução de ~1 µm, da ordem dos micro-deslocamentos do atrito. **Correção: coordenadas locais** (a cada quadro, a criatura volta para perto da origem por um múltiplo exato de 1/64 m, e o deslocamento acumulado fica em double). Depois: **−0,5% a +0,2%** em 5 de 6 criaturas, +3,7% na mais sensível.
+  4. **Avaliador para a evolução** (`gpu/gpu_eval.*`): mesmos detectores de trapaça da CPU (NaN, velocidade > 25 m/s, voxel invertido a cada 6 quadros); se a GPU falhar, o lote cai para a CPU. Gancho `EvoConfig::batchEvaluator` (vazio = CPU, como sempre). Executáveis `genese-evolve-gpu` e `genese-zoo-gpu` (opção `--gpu`, build com `-DGENESE_CUDA=ON`). Ainda **sem** as métricas de comportamento: o zoológico com eixos de marcha (pés) recusa `--gpu`.
+  5. **Ponta a ponta:** evolução 10³ na GPU, ~35 a 50 s por geração de 50 a 64 avaliações. Campeões evoluídos na GPU, reavaliados na CPU: +0,1%, +0,9%, +3,9% (pequena "maldição do vencedor").
+- **Limitações:** a espera pela GPU ocupa 1 núcleo de CPU no WSL; float na GPU ≠ double na CPU/WASM (os replays e o site saem sempre da CPU, então criaturas evoluídas na GPU andam ~1% diferente no site).
+- **Rodada `noite2gpu`** (iniciada às 23:29): a mesma receita da `noite1`, com 500 gerações (~25 mil avaliações).
+
+## 2026-11-05/06 — A madrugada: três rodadas em 10³ (resumo; detalhes em `docs/NOITE_2026-11-05.md`)
+
+| Rodada | Avaliações | Melhor | Forma |
+|---|---|---|---|
+| `noite1` (AG, CPU, 80 gerações) | 3.658 | 24,4 m | rolador em cunha (gerações 9–48) → **cubo maciço de músculo**, 999 voxels (depois do 2º genocídio) |
+| `noite2gpu` (AG, GPU, encerrada na geração 147) | 6.873 | 18,4 m na GPU / 17,6 m na CPU | "trenó" com osso, preso desde a geração 38 (6 genocídios) |
+| `zooGPU1` (MAP-Elites, GPU) | 16.000 | 17,4 m / 17,1 m na CPU | 300 espécies; blocos, cunhas e solas dentadas; retidão mediana 0,86 |
+
+- **Achados:** (1) o AG trava numa forma só, e mais orçamento e os operadores do professor não destravam (Cheney 2018); (2) sem custo de tamanho, vence o cubo maciço de músculo; (3) o zoológico não trava e mantém variedade de marchas; (4) as formas ainda são caixas, com no máximo "pezinhos".
+- **GPU:** busca a ~0,8 s por avaliação; números finais exigem reavaliação na CPU (erro mediano de 0,5%, mas ~10% das elites divergem mais de 10%; viés de +6% nas elites).
+- **Próximo:** passo 5 (`docs/PROPOSTA_PASSO5.md`), com o custo de voxels.
+
+## 2026-11-06 — Custo de tamanho (Cheney 2013) contra o "cubo de músculo"
+
+- **Contexto:** o Felipe observou que o AG "converge para cubo" (a `noite1` terminou num cubo de 999 voxels). Sem custo, mais corpo é mais força de graça. Opção escolhida: o custo de voxels de Cheney 2013, `nota = distância × (1 − C·voxels/grade)`, com C = 1 (`--size-cost`, `EvoConfig::sizeCost`, padrão 0; teste [13]; 38/38 testes).
+- **Teste:** `custo1` = exatamente a receita da `noite2gpu` (AG, GPU, 10³, 20 s, semente 1, população 50), mais o custo; 150 gerações (~1,5 h).
+- **Resultado** (melhor de cada geração):
+
+| Geração | `custo1`: distância bruta | voxels | músculo | nós ocultos | `noite2gpu` (sem custo): distância | voxels | músculo | nós |
+|---|---|---|---|---|---|---|---|---|
+| 10 | 16,5 m | 300 | 100% | 4 | 15,3 m | 504 | 92% | 4 |
+| 50 | 29,0 m | 393 | 100% | 4 | 18,4 m | 519 | 63% | 3 |
+| 100 | 30,8 m | 395 | 100% | 6 | 18,4 m | 519 | 63% | 3 |
+| 149 | 28,1 m | 276 | 100% | **16** | (18,4 m, parada desde a 38) | | | |
+
+- **Leituras:**
+  1. **Acabou o cubo.** Os corpos ficaram com 28 a 40% da grade (perto do piso de 25%), e **andam muito mais** (28 a 31 m contra 18,4 m): corpos menores, mas melhores.
+  2. **A evolução não travou.** A nota subiu até o fim (17,6 → 20,3), com 2 genocídios no caminho, contra 110 gerações paradas sem custo.
+  3. **As CPPNs ficaram muito mais complexas** (14 a 16 nós ocultos no fim, contra 3). A pressão por corpo pequeno e eficiente exige formas mais elaboradas.
+  4. **Formas:** geração 50 = montinho em degraus (pirâmide); **geração 149 = placa com um ARCO embaixo**, ou seja, duas "patas" largas (frente e trás) com vão no meio, que anda reto (13,3 m em 10 s no replay). É a primeira forma com "pernas" claras, do tipo "Incher"/mesa de Cheney 2013.
+  5. **Efeito colateral previsto:** todos os campeões têm **100% de músculo**. O custo pune o tamanho, mas não o músculo, então a evolução troca "cubo grande" por "bloco menor só de músculo". Cheney 2013 tinha um custo separado para músculo ("actuated voxels"), com o qual a evolução passou a usar tecido de suporte.
+- Uma semente só: exploração, não estatística.
+
+## 2026-11-06 — Custos por material (músculo caro, osso barato)
+
+- **Ideia do Felipe:** "na natureza, manter osso gasta muito menos energia que manter músculo". Custos por voxel: **músculo 1,0; mole 0,35; osso 0,2**. A razão músculo:mole ≈ 3 vem de Elia (1992): músculo esquelético ~13 kcal/kg/dia, adiposo ~4,5. O valor do osso é escolha nossa, com base no metabolismo baixo do tecido. `--material-cost 1,0.35,0.2`; teste [13] ampliado; 39/39 testes.
+- **Teste:** `custo2` = a mesma receita e semente da `noite2gpu` e da `custo1`, com custos por material no lugar do custo único; 150 gerações na GPU.
+- **Resultado:**
+
+| | `noite2gpu` (sem custo) | `custo1` (custo único) | `custo2` (por material) |
+|---|---|---|---|
+| Distância do melhor (20 s) | 18,4 m | 28,1 m | 19,3 m |
+| Voxels | 519 | 276 | 297 |
+| Músculo / mole / osso | 63% / ? / ? | 100% / 0 / 0 | **60% / 40% / 0%** |
+| Nós ocultos | 3 | 16 | 5 |
+| A forma mudou ao longo da rodada? | não (desde a 38) | sim (300 → 393 → 276) | **não: idêntica da geração 0 à 149** |
+
+- **Leituras:**
+  1. **O custo por material funciona para o músculo:** a evolução trocou músculo por **tecido mole** (de 100% para 60% de músculo), como prevê a ideia.
+  2. **O osso não apareceu**, apesar de ser o mais barato. Hipóteses, ainda não testadas: (a) num corpo achatado e pequeno, osso duro atrapalha a deformação que gera o movimento; (b) para a CPPN "escolher" osso, uma das três saídas de material precisa dominar, e numa linhagem com a forma travada isso depende de ajustes finos de peso.
+  3. **A forma ficou CONGELADA**: a mesma placa de 297 voxels com um recorte da geração 0 à 149 (retratos de g000 e g149 comparados). A evolução só ajustou materiais e ritmo. É o exemplo mais limpo até agora da estagnação morfológica de Cheney 2018: qualquer mudança de forma piora a nota no curto prazo, porque o ritmo foi afinado para a forma antiga, e é descartada. → **passo 5.**
+- Uma semente só por braço.
+
+## 2026-11-06 — Passo 5 implementado: corpo e ritmo separados + AFPO com proteção do estreante
+
+- **Aprovado pelo Felipe**, com uma prioridade explícita: **variabilidade** (bichos com osso, musculosos, moles, puro músculo, todos valem).
+- **Implementação:**
+  1. **Genoma separado** (`Genome::separated`, `NodeGene::part`): uma rede, duas partes isoladas. O corpo (saídas de presença e material) e o ritmo (saída de fase) não compartilham nós nem ligações, só as entradas. Equivale a duas CPPNs (Cheney 2018) e reaproveita todo o código. JSON com o campo da parte (genomas antigos continuam legíveis).
+  2. **Mutação separada** (`varyGenomeSeparated`): 50% corpo, 50% ritmo, nunca os dois. Repete até a parte escolhida mudar (corpo: algum material muda; ritmo: alguma fase, a frequência ou a força).
+  3. **AFPO** (`--selection afpo`, `Evolution::runAfpo`): μ pais → 1 filho por pai + 1 imigrante aleatório → Pareto (frentes, como no NSGA) entre **distância ↑, idade ↓, energia de manutenção ↓** (os custos por material como **objetivo**, não desconto: assim convivem o bicho rápido e caro e o lento e barato, o que preserva variabilidade). Com a **proteção**, a idade do filho zera quando a mutação foi de corpo; sem ela (`--no-protection`), a idade é herdada.
+  4. **Operadores do professor no AFPO:** predação randômica = o imigrante de cada geração; predação por síntese = o pior vira o consenso; genocídio = estagnação longa → só os 5 melhores ficam; mutação variável = mais mutações seguidas por filho.
+  5. **Bug antigo corrigido:** a síntese esquecia o gene da força do músculo (o consenso ficava com a força fixa padrão).
+- **Testes:** [14] separação (300 mutações: 0 vazamentos entre as partes, 0 ligações cruzadas, ~50/50, JSON preserva as partes); [15] AFPO reproduzível com 1 e 4 threads, idades e energias coerentes. **54/54.**
+- **Experimento em andamento** (`experiments/passo5.sh`, desde 13:31): A (sem proteção) × B (com proteção), sementes 1 a 3, 10³, 20 s, μ = 25, 250 gerações (~6.500 avaliações por rodada), na GPU. Previsão: ~02:00 de 7/11.
+
+## 2026-11-06 — Passo 5: resultados (A sem proteção × B com proteção, 3 sementes)
+
+- **Rodadas:** 6 × 250 gerações (~6.800 avaliações cada), 13:31–23:18 na GPU.
+- **Distância final do campeão (20 s), reavaliada na CPU:**
+
+| | Semente 1 | Semente 2 | Semente 3 |
+|---|---|---|---|
+| A (sem proteção) | 20,3 m | **inválido na CPU** (24,3 na GPU) | 19,3 m |
+| B (com proteção) | 20,2 m | 23,3 m | 23,9 m |
+
+- **A forma do campeão ao longo da rodada** (a partir dos campeões de cada geração):
+
+| | Formas diferentes | Trocas de forma | Última troca | Composição final (músculo/mole/osso) |
+|---|---|---|---|---|
+| A s1 | 10 | 11 | geração 247 | 82 / 18 / 0% |
+| B s1 | 10 | 9 | 115 | 63 / 37 / 0% |
+| A s2 | 10 | 10 | 122 | 50 / 50 / 0% |
+| B s2 | 10 | 12 | 231 | 59 / 29 / **11%** |
+| A s3 | 6 | 5 | 76 | 90 / 4 / 7% |
+| B s3 | 7 | 6 | 241 | 59 / 30 / **10%** |
+
+  Para comparar: no AG de espécies com custo por material (`custo2`), **1 forma só** em 150 gerações; na `noite2gpu`, a forma parou na geração 38.
+- **Leituras:**
+  1. **O corpo voltou a evoluir.** Com corpo e ritmo separados + AFPO, o campeão troca de forma de 5 a 12 vezes por rodada, às vezes até o fim. Esse é o ganho grande, e ele vem do conjunto, nos dois braços.
+  2. **A proteção do estreante (B × A) não mostrou efeito claro** com 3 sementes e 250 gerações. Em B, a última troca de forma tende a ser mais tardia (115, 231, 241 contra 247, 122, 76) e a nota final é um pouco maior (mediana 23,3 contra ~20 m), mas com sobreposição e n = 3 isso não é conclusão. Cheney 2018 viu o efeito com 5.000 gerações e 30 sementes.
+  3. **O osso apareceu:** dois campeões finais de B têm 10 a 11% de osso; no início das rodadas houve campeões com **até 64% de osso** (mais lentos, 8,6 m). A composição dos campeões variou de 9% a 100% de músculo.
+  4. **Formas:** mais orgânicas que antes, como um bolo arredondado de três materiais com pezinhos (B s2) e uma "tenda" com faixas de músculo e osso e a borda irregular (B s3). Ainda sem pernas longas.
+  5. **Problema achado:** o campeão de A s2 "chicoteia" (picos de 13 a 26 m/s o tempo todo); na CPU, passou do limite de 25 m/s aos 10 s; na GPU, ficou logo abaixo e venceu a rodada. **Correção:** na GPU, o limite de velocidade agora é **85%** do da CPU (21,25 m/s); quem passa na GPU passa com folga na CPU. Rechecado: o campeão de A s2 agora é barrado na GPU, e os outros 5 continuam válidos.
+- **Novo:** o `genese-evolve` grava a **população final inteira** (`runs/<nome>/population.jsonl`), para ver a variabilidade (no AFPO, convivem bichos rápidos e caros com lentos e baratos). As rodadas do passo 5 foram antes disso, então só têm os campeões.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
