@@ -1,0 +1,190 @@
+// =============================================================================
+// gpu_eval.cu — Avaliação de criaturas na GPU (ver gpu_eval.hpp)
+// =============================================================================
+#include <stdexcept>
+
+// Erros CUDA viram EXCEÇÃO (e não "fechar o programa", como no protótipo): assim a
+// evolução pode cair para a CPU sem perder a rodada. Definido antes do cabeçalho.
+#define CUDA_OK(call)                                                                       \
+    do {                                                                                    \
+        cudaError_t e_ = (call);                                                            \
+        if (e_ != cudaSuccess) throw std::runtime_error(std::string("CUDA: ") + cudaGetErrorString(e_)); \
+    } while (0)
+
+#include "gpu_eval.hpp"
+
+#include <cmath>
+#include <cstdio>
+
+#include "genome/cppn.hpp"
+#include "physics_gpu.cuh"
+
+namespace genese::gpu {
+
+using genese_gpu::Common;
+using genese_gpu::DeviceBatch;
+
+bool available(std::string* info) {
+    // Espera BLOQUEANTE: enquanto a GPU trabalha, a thread da CPU dorme em vez de girar
+    // num laço (medido: sem isto, a espera ocupava um núcleo inteiro à toa). Precisa
+    // vir antes de qualquer outra chamada que crie o contexto CUDA.
+    cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync);
+    int n = 0;
+    if (cudaGetDeviceCount(&n) != cudaSuccess || n == 0) return false;
+    cudaDeviceProp p{};
+    if (cudaGetDeviceProperties(&p, 0) != cudaSuccess) return false;
+    if (info) {
+        char buf[400];
+        std::snprintf(buf, sizeof buf, "%s (%d SMs, %.1f GB)", p.name, p.multiProcessorCount, p.totalGlobalMem / 1e9);
+        *info = buf;
+    }
+    return true;
+}
+
+namespace {
+
+constexpr int kThreads = 256;       ///< threads por bloco (uma criatura por bloco)
+constexpr size_t kMaxBatch = 256;   ///< criaturas por lote na GPU (memória e duração de cada chamada)
+constexpr int kVolumeCheckEvery = 6;  ///< como em evaluate.cpp
+constexpr double kGpuSpeedMargin = 0.85;  ///< limite de velocidade na GPU = 85% do da CPU (ver simulateChunk)
+
+/// Simula um lote (já com corpos viáveis) e preenche os resultados.
+void simulateChunk(const std::vector<Individual*>& inds, const std::vector<VoxelGrid>& grids, const EvoConfig& cfg) {
+    static bool tableUploaded = false;
+    if (!tableUploaded) {
+        genese_gpu::uploadPairTable(cfg.sim.voxelSize);
+        tableUploaded = true;
+    }
+    std::vector<SoftBody::Topology> tops;
+    std::vector<OpenLoopController> ctrls;
+    tops.reserve(inds.size());
+    for (size_t k = 0; k < inds.size(); ++k) {
+        ctrls.push_back(controllerFor(inds[k]->genome, cfg.sim));
+        tops.push_back(SoftBody(grids[k], cfg.sim, ctrls.back()).exportTopology());
+    }
+    DeviceBatch<float> db;
+    db.build(tops, ctrls);
+    db.b.recenter = 1;
+    Common P = genese_gpu::commonFrom(cfg.sim, cfg.world, ctrls[0]);
+    // Margem de segurança: a GPU (float) é 15% MAIS rigorosa que a CPU (double) no
+    // detector de velocidade. Motivo (DIARIO, 6/11): um campeão "chicoteava" com picos
+    // de 13 a 26 m/s; na CPU passou de 25 m/s e foi desclassificado, na GPU ficou logo
+    // abaixo e venceu. Com a margem, quem passa na GPU passa com folga na CPU.
+    P.maxSpeed = cfg.sim.maxSpeed * kGpuSpeedMargin;
+    P.minVolumeRatio = cfg.sim.minVolumeRatio;
+
+    const int totalFrames = static_cast<int>(std::lround(cfg.evalDuration / cfg.sim.frameDt));
+    const int settleFrames = static_cast<int>(std::lround(cfg.sim.settleTime / cfg.sim.frameDt));
+    // Memória compartilhada: 2 cópias das posições + cantos dos voxels (os rótulos dos
+    // pés reaproveitam a 2ª cópia). Grade 10³ cheia: 2·1331·12 + 1000·16 ≈ 47,9 KB < 48 KB.
+    const size_t shm = 2 * db.maxPoints * sizeof(genese_gpu::V3<float>) + db.maxVoxels * 8 * sizeof(unsigned short);
+    if (shm > 48 * 1024) throw std::runtime_error("criatura grande demais para a memória compartilhada");
+
+    // Evento com espera BLOQUEANTE (a thread dorme até a GPU chegar nele).
+    cudaEvent_t ev;
+    CUDA_OK(cudaEventCreateWithFlags(&ev, cudaEventBlockingSync | cudaEventDisableTiming));
+    std::vector<Vec3> comStart(inds.size());
+    for (int f = 1; f <= totalFrames; ++f) {
+        P.checkVolume = (f % kVolumeCheckEvery == 0) ? 1 : 0;
+        P.measureCom = f >= settleFrames ? 1 : 0;
+        P.startPath = f == settleFrames ? 1 : 0;
+        P.doFeet = (f > settleFrames && (f - settleFrames) % 2 == 0) ? 1 : 0;
+        genese_gpu::stepFrameGatherKernel<float><<<db.b.n, kThreads, shm>>>(db.b, P);
+        CUDA_OK(cudaGetLastError());
+        // Fila curta: a cada 32 quadros, esperamos a GPU (dormindo, ver available()).
+        // Com a fila cheia (>1000 lançamentos), a CPU ficava ocupada só tentando enfileirar.
+        if (f % 32 == 0) {
+            CUDA_OK(cudaEventRecord(ev));
+            CUDA_OK(cudaEventSynchronize(ev));
+        }
+        if (f == settleFrames) {
+            const std::vector<Vec3> pos = db.positions();  // sincroniza
+            for (size_t k = 0; k < inds.size(); ++k)
+                comStart[k] = genese_gpu::com(pos.data() + db.pOff[k], db.mass[k], db.totalMass[k]);
+        }
+    }
+    CUDA_OK(cudaEventRecord(ev));
+    CUDA_OK(cudaEventSynchronize(ev));
+    cudaEventDestroy(ev);
+    const std::vector<Vec3> pos = db.positions();
+    std::vector<unsigned int> flags(inds.size());
+    CUDA_OK(cudaMemcpy(flags.data(), db.b.flags, flags.size() * sizeof(unsigned int), cudaMemcpyDeviceToHost));
+    std::vector<double> pathLen(inds.size()), feetSum(inds.size());
+    std::vector<int> airF(inds.size()), measF(inds.size());
+    CUDA_OK(cudaMemcpy(pathLen.data(), db.b.pathLen, pathLen.size() * sizeof(double), cudaMemcpyDeviceToHost));
+    CUDA_OK(cudaMemcpy(feetSum.data(), db.b.feetSum, feetSum.size() * sizeof(double), cudaMemcpyDeviceToHost));
+    CUDA_OK(cudaMemcpy(airF.data(), db.b.airFrames, airF.size() * sizeof(int), cudaMemcpyDeviceToHost));
+    CUDA_OK(cudaMemcpy(measF.data(), db.b.measFrames, measF.size() * sizeof(int), cudaMemcpyDeviceToHost));
+
+    for (size_t k = 0; k < inds.size(); ++k) {
+        Individual& ind = *inds[k];
+        EvalResult r;
+        r.frames = totalFrames;
+        r.comStart = comStart[k];
+        r.comEnd = genese_gpu::com(pos.data() + db.pOff[k], db.mass[k], db.totalMass[k]);
+        // Mesma prioridade de motivos da CPU (NaN, depois velocidade, depois volume).
+        if (flags[k] & 4u) { r.valid = false; r.reason = "NaN/inf na simulação"; }
+        else if (flags[k] & 1u) { r.valid = false; r.reason = "velocidade impossível"; }
+        else if (flags[k] & 2u) { r.valid = false; r.reason = "voxel invertido"; }
+        if (r.valid) {
+            const double dx = r.comEnd.x - r.comStart.x, dz = r.comEnd.z - r.comStart.z;
+            r.distanceX = dx;
+            r.fitness = std::sqrt(dx * dx + dz * dz);
+            const double measured = cfg.evalDuration - cfg.sim.settleTime;
+            r.speed = measured > 0 ? r.fitness / measured : 0.0;
+            r.pathLength = pathLen[k];
+            r.straightness = r.pathLength > 1e-9 ? r.fitness / r.pathLength : 0.0;
+            r.feet = measF[k] ? feetSum[k] / measF[k] : 0.0;
+            r.airborne = measF[k] ? static_cast<double>(airF[k]) / measF[k] : 0.0;
+        }
+        ind.valid = r.valid;
+        ind.reason = r.reason;
+        ind.fitness = r.valid ? r.fitness : 0.0;
+        ind.metrics = r;
+        ind.evaluated = true;
+    }
+}
+
+}  // namespace
+
+bool evaluateIndividuals(std::vector<Individual*>& todo, const EvoConfig& cfg) {
+    // 1) Corpo e pré-requisitos na CPU (exatamente como Evolution::evaluateOne).
+    std::vector<Individual*> sim;
+    std::vector<VoxelGrid> grids;
+    std::vector<Individual*> simple;  // inviáveis: resolvidos sem simular
+    for (Individual* ind : todo) {
+        VoxelGrid g = expressBody(ind->genome, cfg.body);
+        ind->voxels = g.countFilled();
+        ind->muscles = g.count(Material::Muscle);
+        ind->rigid = g.count(Material::Rigid);
+        ind->symmetry = g.bilateralSymmetry();
+        if (ind->voxels == 0 || ind->muscles == 0) {
+            simple.push_back(ind);
+            continue;
+        }
+        sim.push_back(ind);
+        grids.push_back(std::move(g));
+    }
+    // 2) Simulação na GPU, em lotes. Qualquer falha → false (quem chamou usa a CPU).
+    try {
+        for (size_t i = 0; i < sim.size(); i += kMaxBatch) {
+            const size_t j = std::min(sim.size(), i + kMaxBatch);
+            simulateChunk(std::vector<Individual*>(sim.begin() + i, sim.begin() + j),
+                          std::vector<VoxelGrid>(grids.begin() + i, grids.begin() + j), cfg);
+        }
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "[GPU] falhou (%s); avaliando este lote na CPU.\n", e.what());
+        for (Individual* ind : sim) ind->evaluated = false;
+        cudaDeviceReset();  // tenta deixar a GPU utilizável para os próximos lotes
+        return false;
+    }
+    for (Individual* ind : simple) {
+        ind->evaluated = true;
+        ind->valid = false;
+        ind->fitness = 0.0;
+        ind->reason = ind->voxels == 0 ? "corpo inviável" : "sem músculo";
+    }
+    return true;
+}
+
+}  // namespace genese::gpu
