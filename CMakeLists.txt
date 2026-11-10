@@ -19,7 +19,8 @@ endif()
 #  -O2 sem -ffast-math: o compilador não pode reordenar contas de ponto flutuante;
 #  -ffp-contract=off: proíbe fundir a*b+c em FMA (muda o arredondamento).
 set(CMAKE_CXX_FLAGS_RELEASE "-O2")
-add_compile_options(-Wall -Wextra -Wpedantic -fno-fast-math -ffp-contract=off)
+add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wall> $<$<COMPILE_LANGUAGE:CXX>:-Wextra> $<$<COMPILE_LANGUAGE:CXX>:-Wpedantic>
+                    $<$<COMPILE_LANGUAGE:CXX>:-fno-fast-math> $<$<COMPILE_LANGUAGE:CXX>:-ffp-contract=off>)
 
 find_package(Threads REQUIRED)
 
@@ -55,8 +56,48 @@ target_link_libraries(genese-inspect PRIVATE genese_core)
 add_executable(genese-gallery apps/gallery/main.cpp)
 target_link_libraries(genese-gallery PRIVATE genese_core)
 
+add_executable(genese-mutstats apps/mutstats/main.cpp)
+target_link_libraries(genese-mutstats PRIVATE genese_core)
+
+add_executable(genese-bonetest apps/bonetest/main.cpp)
+target_link_libraries(genese-bonetest PRIVATE genese_core)
+
 add_executable(genese-tests tests/test_core.cpp)
 target_link_libraries(genese-tests PRIVATE genese_core)
 
 enable_testing()
 add_test(NAME core COMMAND genese-tests)
+
+# ---- GPU (opcional): física em CUDA para a evolução ----
+#   cmake -B build -DGENESE_CUDA=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.6/bin/nvcc
+# Gera genese-evolve-gpu e genese-zoo-gpu (os mesmos programas, com a opção --gpu).
+# Sem esta opção, nada de CUDA é compilado e o build é idêntico ao de sempre.
+option(GENESE_CUDA "Compilar o avaliador em GPU (CUDA)" OFF)
+if(GENESE_CUDA)
+  enable_language(CUDA)
+  set(CMAKE_CUDA_STANDARD 17)
+  add_library(genese_gpu STATIC gpu/gpu_eval.cu)
+  set_target_properties(genese_gpu PROPERTIES CUDA_ARCHITECTURES 61)   # GTX 1050 (Pascal)
+  target_compile_options(genese_gpu PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>)
+  target_include_directories(genese_gpu PUBLIC core gpu)
+  target_link_libraries(genese_gpu PUBLIC genese_core)
+
+  add_executable(genese-evolve-gpu apps/evolve/main.cpp)
+  target_compile_definitions(genese-evolve-gpu PRIVATE GENESE_WITH_GPU)
+  target_link_libraries(genese-evolve-gpu PRIVATE genese_gpu Threads::Threads)
+
+  add_executable(genese-zoo-gpu apps/zoo/main.cpp)
+  target_compile_definitions(genese-zoo-gpu PRIVATE GENESE_WITH_GPU)
+  target_link_libraries(genese-zoo-gpu PRIVATE genese_gpu)
+
+  # Validação e medições da física em GPU: double bit a bit igual à CPU, float
+  # comparado com a CPU (inclusive em criaturas evoluídas: --genomes runs/X/best.jsonl).
+  add_executable(genese-gpu-proto gpu/sim_batch.cu)
+  set_target_properties(genese-gpu-proto PROPERTIES CUDA_ARCHITECTURES 61)
+  target_compile_options(genese-gpu-proto PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>)
+  target_link_libraries(genese-gpu-proto PRIVATE genese_gpu)
+
+  # Confere o avaliador da GPU (nota, pés, tempo no ar, retidão) contra a CPU.
+  add_executable(genese-gpu-check gpu/check_eval.cpp)
+  target_link_libraries(genese-gpu-check PRIVATE genese_gpu Threads::Threads)
+endif()

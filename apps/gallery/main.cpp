@@ -89,6 +89,7 @@ static Genome handGenome(int which, InnovationTracker& tr) {
 static void writeBody(std::FILE* f, const Genome& g, int res, bool first, double falloff = 0.0) {
     BodySpec spec;
     spec.resolution = res;
+    spec.minFill = 0.0;  // a galeria mostra o que a CPPN desenha, sem o piso de tamanho da evolução
     spec.centerFalloff = falloff;
     const VoxelGrid grid = expressBody(g, spec);
     std::fprintf(f, "%s{\"resolution\":%d,\"hidden\":%d,\"conns\":%d,\"voxels\":%d,\"symmetry\":%.3f,\"cells\":[",
@@ -123,9 +124,11 @@ int main(int argc, char** argv) {
     std::vector<Genome> small, big, balanced, centered;
     BodySpec probeC;
     probeC.resolution = 10;
+    probeC.minFill = 0.0;
     probeC.centerFalloff = 2.5;
     BodySpec probe;
     probe.resolution = 10;
+    probe.minFill = 0.0;
     for (int tries = 0; tries < 4000 && (small.size() < static_cast<size_t>(count) || big.size() < static_cast<size_t>(count) ||
                                          balanced.size() < static_cast<size_t>(count) || centered.size() < static_cast<size_t>(count)); ++tries) {
         if (centered.size() < static_cast<size_t>(count)) {

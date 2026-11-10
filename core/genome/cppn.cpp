@@ -18,7 +18,9 @@ constexpr int kFirstOutput = kNumInputs;
 constexpr int kFirstHidden = kNumInputs + kNumOutputs;
 constexpr double kMaxWeight = 6.0;
 constexpr double kMinFreq = 0.5, kMaxFreq = 4.0;
-constexpr double kMinAmp = 0.05, kMaxAmp = 0.25;
+// Força do músculo: teto de 20% (decisão do Felipe, 2026-11-05; era 25%). A literatura
+// usa no máximo ±14% linear (Xenobots, Cheney 2018); 20% preserva os movimentos fortes.
+constexpr double kMinAmp = kMinAmplitude, kMaxAmp = kMaxAmplitude;  // definidos em cppn.hpp
 
 inline double clampW(double w) { return std::max(-kMaxWeight, std::min(kMaxWeight, w)); }
 
@@ -134,11 +136,20 @@ bool Genome::addConnection(int in, int out, double weight, InnovationTracker& tr
     if (!a || !b || in == out) return false;
     if (b->type == NodeType::Input || a->type == NodeType::Output) return false;  // fluxo: entrada → oculto → saída
     if (hasConn(in, out) || reaches(out, in)) return false;                       // duplicada ou criaria ciclo
+    // Genoma separado: uma ligação só pode ir de uma entrada (comum) ou de um nó da
+    // MESMA parte. Assim, o corpo e o ritmo nunca se misturam.
+    if (separated && a->type != NodeType::Input && a->part != b->part) return false;
     ConnGene c{in, out, clampW(weight), true, tracker.connInnov(in, out)};
     conns.insert(std::upper_bound(conns.begin(), conns.end(), c.innov,
                                   [](int v, const ConnGene& x) { return v < x.innov; }),
                  c);
     return true;
+}
+
+int Genome::partOf(int nodeId) const {
+    const NodeGene* n = node(nodeId);
+    if (!n || n->type == NodeType::Input) return -1;
+    return n->part;
 }
 
 int Genome::hiddenCount() const {
@@ -152,10 +163,14 @@ int Genome::enabledConnCount() const {
 // -----------------------------------------------------------------------------
 // Criação e mutação
 // -----------------------------------------------------------------------------
-Genome Genome::random(Rng& rng, InnovationTracker& tracker, int extraNodes, bool evolveAmplitude) {
+Genome Genome::random(Rng& rng, InnovationTracker& tracker, int extraNodes, bool evolveAmplitude, bool separated) {
     Genome g;
+    g.separated = separated;
     for (int i = 0; i < kNumInputs; ++i) g.nodes.push_back({i, NodeType::Input, Activation::Identity});
-    for (int o = 0; o < kNumOutputs; ++o) g.nodes.push_back({kFirstOutput + o, NodeType::Output, Activation::Identity});
+    // Saídas 0–3 (presença e 3 materiais) são do CORPO; a 4 (fase) é do RITMO.
+    for (int o = 0; o < kNumOutputs; ++o)
+        g.nodes.push_back({kFirstOutput + o, NodeType::Output, Activation::Identity,
+                           static_cast<uint8_t>(o == kNumOutputs - 1 ? kRhythmPart : kBodyPart)});
     for (int i = 0; i < kNumInputs; ++i)
         for (int o = 0; o < kNumOutputs; ++o)
             g.conns.push_back({i, kFirstOutput + o, clampW(rng.normal(0.0, 1.5)), true, i * kNumOutputs + o});
@@ -170,65 +185,128 @@ Genome Genome::random(Rng& rng, InnovationTracker& tracker, int extraNodes, bool
     return g;
 }
 
+// ----- Operadores individuais -----
+// Cada um devolve true se conseguiu alterar o genoma (por exemplo, "trocar a
+// função de um nó oculto" não faz nada numa rede sem nós ocultos).
+
+bool Genome::opPerturbOneWeight(Rng& rng, double sigma, int part) {
+    // Um peso só, como em evosoro/networks.py (mutate_weight). Só entre as ligações
+    // habilitadas: mexer numa desligada não mudaria nada. A parte de uma ligação é a
+    // parte do nó de DESTINO.
+    std::vector<int> on;
+    for (size_t i = 0; i < conns.size(); ++i)
+        if (conns[i].enabled && (part < 0 || partOf(conns[i].out) == part)) on.push_back(static_cast<int>(i));
+    if (on.empty()) return false;
+    ConnGene& c = conns[on[rng.below(static_cast<uint32_t>(on.size()))]];
+    c.weight = clampW(c.weight + rng.normal(0.0, sigma));
+    return true;
+}
+
+bool Genome::opAddConnection(Rng& rng, InnovationTracker& tracker, int part) {
+    // Nova conexão entre dois nós ainda não ligados (até 20 tentativas de sorteio).
+    for (int attempt = 0; attempt < 20; ++attempt) {
+        const NodeGene& a = nodes[rng.below(static_cast<uint32_t>(nodes.size()))];
+        const NodeGene& b = nodes[rng.below(static_cast<uint32_t>(nodes.size()))];
+        if (part >= 0 && (b.type == NodeType::Input || b.part != part)) continue;  // destino tem de ser da parte
+        if (addConnection(a.id, b.id, rng.normal(0.0, 1.5), tracker)) return true;
+    }
+    return false;
+}
+
+bool Genome::opAddNode(Rng& rng, InnovationTracker& tracker, int part) {
+    // Divide uma conexão habilitada A→B em A→N→B (peso 1 na entrada, peso antigo na
+    // saída). O nó novo já nasce com uma função curva (seno, gaussiana...), então o
+    // padrão muda, mas a "força" do caminho antigo é preservada.
+    std::vector<int> enabled;
+    for (size_t i = 0; i < conns.size(); ++i)
+        if (conns[i].enabled && (part < 0 || partOf(conns[i].out) == part)) enabled.push_back(static_cast<int>(i));
+    if (enabled.empty()) return false;
+    ConnGene old = conns[enabled[rng.below(static_cast<uint32_t>(enabled.size()))]];
+    const int nid = tracker.splitNode(old.innov);
+    if (node(nid)) return false;  // este genoma já dividiu esta conexão antes
+    for (ConnGene& c : conns)
+        if (c.innov == old.innov) c.enabled = false;
+    // O nó novo herda a parte do destino da ligação dividida (corpo ou ritmo).
+    NodeGene n{nid, NodeType::Hidden, randomHiddenAct(rng), static_cast<uint8_t>(node(old.out)->part)};
+    nodes.insert(std::upper_bound(nodes.begin(), nodes.end(), nid, [](int v, const NodeGene& x) { return v < x.id; }), n);
+    addConnection(old.in, nid, 1.0, tracker);
+    addConnection(nid, old.out, old.weight, tracker);
+    return true;
+}
+
+bool Genome::opChangeActivation(Rng& rng, int part) {
+    std::vector<NodeGene*> hidden;
+    for (NodeGene& n : nodes)
+        if (n.type == NodeType::Hidden && (part < 0 || n.part == part)) hidden.push_back(&n);
+    if (hidden.empty()) return false;
+    NodeGene* n = hidden[rng.below(static_cast<uint32_t>(hidden.size()))];
+    const Activation old = n->act;
+    n->act = randomHiddenAct(rng);
+    return n->act != old;
+}
+
+bool Genome::opToggleConnection(Rng& rng, int part) {
+    std::vector<int> cand;
+    for (size_t i = 0; i < conns.size(); ++i)
+        if (part < 0 || partOf(conns[i].out) == part) cand.push_back(static_cast<int>(i));
+    if (cand.empty()) return false;
+    ConnGene& c = conns[cand[rng.below(static_cast<uint32_t>(cand.size()))]];
+    c.enabled = !c.enabled;
+    return true;
+}
+
+bool Genome::opPerturbFrequency(Rng& rng, double sigma) {
+    frequency = std::max(kMinFreq, std::min(kMaxFreq, frequency + rng.normal(0.0, sigma)));
+    return true;
+}
+
+bool Genome::opPerturbAmplitude(Rng& rng, double sigma) {
+    if (amplitude < 0.0) return false;  // este genoma não evolui a força
+    amplitude = std::max(kMinAmp, std::min(kMaxAmp, amplitude + rng.normal(0.0, sigma)));
+    return true;
+}
+
+// ----- Estilo Classic (NEAT original): cada tipo com a sua chance -----
 void Genome::mutate(Rng& rng, InnovationTracker& tracker, const MutationRates& r, double scale) {
     auto p = [&](double base) { return std::min(1.0, base * scale); };
 
-    // (1) Pesos: perturbação gaussiana pequena ou, raramente, um peso novo.
+    // (1) Pesos: TODOS recebem perturbação gaussiana ou, raramente, um valor novo.
     if (rng.chance(p(r.weightPerturb)))
         for (ConnGene& c : conns)
             c.weight = clampW(rng.chance(r.weightReset) ? rng.normal(0.0, 1.5) : c.weight + rng.normal(0.0, r.weightSigma * scale));
+    if (rng.chance(p(r.addConn))) opAddConnection(rng, tracker);         // (2) ligação nova
+    if (rng.chance(p(r.addNode))) opAddNode(rng, tracker);               // (3) nó novo
+    if (rng.chance(p(r.changeAct))) opChangeActivation(rng);             // (4) função de um nó
+    if (rng.chance(p(r.toggleEnable))) opToggleConnection(rng);          // (5) liga/desliga
+    if (rng.chance(p(r.freqPerturb))) opPerturbFrequency(rng, r.freqSigma);  // (6) ritmo
+    if (amplitude >= 0.0 && rng.chance(p(r.freqPerturb))) opPerturbAmplitude(rng, r.ampSigma);  // (7) força
+}
 
-    // (2) Nova conexão entre dois nós ainda não ligados (até 20 tentativas).
-    if (rng.chance(p(r.addConn)))
-        for (int attempt = 0; attempt < 20; ++attempt) {
-            const NodeGene& a = nodes[rng.below(static_cast<uint32_t>(nodes.size()))];
-            const NodeGene& b = nodes[rng.below(static_cast<uint32_t>(nodes.size()))];
-            if (addConnection(a.id, b.id, rng.normal(0.0, 1.5), tracker)) break;
-        }
-
-    // (3) Novo nó: divide uma conexão habilitada A→B em A→N→B (peso 1 na entrada,
-    //     peso antigo na saída, então o comportamento muda pouco de início).
-    if (rng.chance(p(r.addNode))) {
-        std::vector<int> enabled;
-        for (size_t i = 0; i < conns.size(); ++i)
-            if (conns[i].enabled) enabled.push_back(static_cast<int>(i));
-        if (!enabled.empty()) {
-            ConnGene old = conns[enabled[rng.below(static_cast<uint32_t>(enabled.size()))]];
-            const int nid = tracker.splitNode(old.innov);
-            if (!node(nid)) {
-                for (ConnGene& c : conns)
-                    if (c.innov == old.innov) c.enabled = false;
-                NodeGene n{nid, NodeType::Hidden, randomHiddenAct(rng)};
-                nodes.insert(std::upper_bound(nodes.begin(), nodes.end(), nid,
-                                              [](int v, const NodeGene& x) { return v < x.id; }),
-                             n);
-                addConnection(old.in, nid, 1.0, tracker);
-                addConnection(nid, old.out, old.weight, tracker);
-            }
-        }
+// ----- Estilo Small (evosoro): UMA mutação, tipo sorteado uniformemente -----
+void Genome::mutateOne(Rng& rng, InnovationTracker& tracker, const MutationRates& r, int part) {
+    // Como em evosoro/tools/mutation.py: sorteia o TIPO com chances iguais. Tipos
+    // impossíveis neste genoma (força num genoma que não a evolui) ficam de fora;
+    // tipos que falham (nó oculto inexistente) apenas não mudam nada, e a
+    // repetição em varyGenome() cuida disso.
+    enum Op { Weight, AddConn, AddNode, ChangeAct, Toggle, Freq, Amp };
+    Op ops[7];
+    int n = 0;
+    // Genoma separado: a parte do CORPO só tem os 5 operadores de rede; a do RITMO tem
+    // os 5 (na rede da fase) mais frequência e força.
+    for (Op o : {Weight, AddConn, AddNode, ChangeAct, Toggle}) ops[n++] = o;
+    if (part != kBodyPart) {
+        ops[n++] = Freq;
+        if (amplitude >= 0.0) ops[n++] = Amp;
     }
-
-    // (4) Troca a função de ativação de um nó oculto.
-    if (rng.chance(p(r.changeAct))) {
-        std::vector<NodeGene*> hidden;
-        for (NodeGene& n : nodes)
-            if (n.type == NodeType::Hidden) hidden.push_back(&n);
-        if (!hidden.empty()) hidden[rng.below(static_cast<uint32_t>(hidden.size()))]->act = randomHiddenAct(rng);
+    switch (ops[rng.below(static_cast<uint32_t>(n))]) {
+        case Weight: opPerturbOneWeight(rng, r.weightSigma, part); break;
+        case AddConn: opAddConnection(rng, tracker, part); break;
+        case AddNode: opAddNode(rng, tracker, part); break;
+        case ChangeAct: opChangeActivation(rng, part); break;
+        case Toggle: opToggleConnection(rng, part); break;
+        case Freq: opPerturbFrequency(rng, r.freqSigma); break;
+        case Amp: opPerturbAmplitude(rng, r.ampSigma); break;
     }
-
-    // (5) Liga/desliga uma conexão.
-    if (rng.chance(p(r.toggleEnable)) && !conns.empty()) {
-        ConnGene& c = conns[rng.below(static_cast<uint32_t>(conns.size()))];
-        c.enabled = !c.enabled;
-    }
-
-    // (6) Frequência do ritmo muscular.
-    if (rng.chance(p(r.freqPerturb)))
-        frequency = std::max(kMinFreq, std::min(kMaxFreq, frequency + rng.normal(0.0, r.freqSigma)));
-
-    // (7) Força do músculo (só se este genoma a evolui).
-    if (amplitude >= 0.0 && rng.chance(p(r.freqPerturb)))
-        amplitude = std::max(kMinAmp, std::min(kMaxAmp, amplitude + rng.normal(0.0, r.ampSigma)));
 }
 
 // -----------------------------------------------------------------------------
@@ -236,6 +314,7 @@ void Genome::mutate(Rng& rng, InnovationTracker& tracker, const MutationRates& r
 // -----------------------------------------------------------------------------
 Genome Genome::crossover(const Genome& a, const Genome& b, Rng& rng) {
     Genome child;
+    child.separated = a.separated;  // as partes (corpo/ritmo) vêm com os nós de a
     child.frequency = rng.chance(0.5) ? a.frequency : b.frequency;
     child.amplitude = rng.chance(0.5) ? a.amplitude : b.amplitude;
     size_t j = 0;
@@ -283,11 +362,12 @@ double Genome::distance(const Genome& a, const Genome& b) {
 std::string Genome::toJson() const {
     std::string s;
     char buf[160];
-    std::snprintf(buf, sizeof buf, "{\"frequency\":%.17g,\"amplitude\":%.17g,\"nodes\":[", frequency, amplitude);
+    std::snprintf(buf, sizeof buf, "{\"frequency\":%.17g,\"amplitude\":%.17g,\"separated\":%d,\"nodes\":[", frequency,
+                  amplitude, separated ? 1 : 0);
     s += buf;
     for (size_t i = 0; i < nodes.size(); ++i) {
-        std::snprintf(buf, sizeof buf, "%s[%d,%d,\"%s\"]", i ? "," : "", nodes[i].id, static_cast<int>(nodes[i].type),
-                      activationName(nodes[i].act));
+        std::snprintf(buf, sizeof buf, "%s[%d,%d,\"%s\",%d]", i ? "," : "", nodes[i].id, static_cast<int>(nodes[i].type),
+                      activationName(nodes[i].act), static_cast<int>(nodes[i].part));
         s += buf;
     }
     s += "],\"conns\":[";
@@ -311,6 +391,8 @@ bool Genome::fromJson(const std::string& js, Genome& out) {
     out.frequency = std::strtod(js.c_str() + fpos + 12, nullptr);
     if (const size_t apos = js.find("\"amplitude\":"); apos != std::string::npos && apos < npos)
         out.amplitude = std::strtod(js.c_str() + apos + 12, nullptr);  // ausente em genomas antigos: -1
+    if (const size_t spos = js.find("\"separated\":"); spos != std::string::npos && spos < npos)
+        out.separated = std::strtol(js.c_str() + spos + 12, nullptr, 10) != 0;  // ausente: false
     // Nós
     size_t i = npos + 9;
     while (i < js.size() && js[i] != ']') {
@@ -323,8 +405,12 @@ bool Genome::fromJson(const std::string& js, Genome& out) {
         Activation a = Activation::Identity;
         for (int k = 0; k < static_cast<int>(Activation::Count); ++k)
             if (act == activationName(static_cast<Activation>(k))) a = static_cast<Activation>(k);
-        out.nodes.push_back({id, static_cast<NodeType>(type), a});
-        i = js.find(']', q2) + 1;
+        const size_t close = js.find(']', q2);
+        uint8_t part = kBodyPart;  // 4º campo (parte) só existe em genomas novos
+        if (const size_t comma = js.find(',', q2); comma != std::string::npos && comma < close)
+            part = static_cast<uint8_t>(std::strtol(js.c_str() + comma + 1, nullptr, 10));
+        out.nodes.push_back({id, static_cast<NodeType>(type), a, part});
+        i = close + 1;
     }
     // Conexões
     i = cpos + 9;
@@ -420,8 +506,92 @@ VoxelGrid expressBody(const Genome& g, const BodySpec& spec) {
             }
     grid.keepLargestComponent();
     grid.dropToFloor();
-    if (grid.countFilled() < spec.minVoxels) return VoxelGrid(N, N, N);  // corpo inviável: vazio
+    // Piso de tamanho: o maior entre o mínimo absoluto e a fração da grade.
+    const int floorFill = static_cast<int>(std::ceil(spec.minFill * N * N * N));
+    if (grid.countFilled() < std::max(spec.minVoxels, floorFill)) return VoxelGrid(N, N, N);  // inviável: vazio
     return grid;
+}
+
+bool viableBody(const VoxelGrid& body) { return body.countFilled() > 0 && body.count(Material::Muscle) > 0; }
+
+Genome varyGenome(const Genome& base, const BodySpec& spec, Rng& rng, InnovationTracker& tracker,
+                  const MutationRates& rates, double scale, int* tries) {
+    if (rates.style == MutationStyle::Classic) {
+        Genome g = base;
+        g.mutate(rng, tracker, rates, scale);
+        if (tries) *tries = 1;
+        return g;
+    }
+    // Estilo Small (evosoro/tools/mutation.py, create_new_children_through_mutation):
+    // tenta até o filho ser viável E diferente da base. A mutação variável (operador
+    // da disciplina) aumenta o número de mutações seguidas por filho.
+    const int nOps = std::max(1, std::min(4, static_cast<int>(scale + 0.5)));
+    const VoxelGrid baseBody = expressBody(base, spec);
+    Genome cand = base;
+    int t = 0;
+    while (t < rates.maxTries) {
+        ++t;
+        cand = base;
+        for (int k = 0; k < nOps; ++k) cand.mutateOne(rng, tracker, rates);
+        const VoxelGrid body = expressBody(cand, spec);
+        if (!viableBody(body)) continue;
+        const bool globalsChanged = cand.frequency != base.frequency || cand.amplitude != base.amplitude;
+        if (globalsChanged || !body.sameAs(baseBody)) break;
+    }
+    // Se esgotar as tentativas (raro), devolve a última; a avaliação a tratará
+    // normalmente (no evosoro, o filho seguiria sem mudança).
+    if (tries) *tries = t;
+    return cand;
+}
+
+Genome randomViableGenome(Rng& rng, InnovationTracker& tracker, int extraNodesMax, bool evolveAmplitude,
+                          const BodySpec& spec, bool separated) {
+    Genome g;
+    for (int t = 0; t < 1000; ++t) {
+        g = Genome::random(rng, tracker, static_cast<int>(rng.below(static_cast<uint32_t>(extraNodesMax + 1))),
+                           evolveAmplitude, separated);
+        if (viableBody(expressBody(g, spec))) break;
+    }
+    return g;
+}
+
+// -----------------------------------------------------------------------------
+// Variação separada (passo 5): corpo OU ritmo, nunca os dois (Cheney et al. 2018)
+// -----------------------------------------------------------------------------
+namespace {
+/// true se os dois corpos têm o MESMO material em todo voxel (ignora as fases).
+bool sameMaterials(const VoxelGrid& a, const VoxelGrid& b) {
+    if (a.size() != b.size()) return false;
+    for (int i = 0; i < a.size(); ++i)
+        if (a.materialAt(i) != b.materialAt(i)) return false;
+    return true;
+}
+}  // namespace
+
+Genome varyGenomeSeparated(const Genome& base, const BodySpec& spec, Rng& rng, InnovationTracker& tracker,
+                           const MutationRates& rates, double scale, bool* bodyChanged, int* tries) {
+    const bool body = rng.chance(0.5);
+    const int part = body ? kBodyPart : kRhythmPart;
+    const int nOps = std::max(1, std::min(4, static_cast<int>(scale + 0.5)));  // mutação variável
+    const VoxelGrid baseBody = expressBody(base, spec);
+    Genome cand = base;
+    int t = 0;
+    while (t < rates.maxTries) {
+        ++t;
+        cand = base;
+        for (int k = 0; k < nOps; ++k) cand.mutateOne(rng, tracker, rates, part);
+        const VoxelGrid b = expressBody(cand, spec);
+        if (!viableBody(b)) continue;
+        if (body) {
+            if (!sameMaterials(b, baseBody)) break;  // o corpo mudou de verdade
+        } else {
+            const bool globals = cand.frequency != base.frequency || cand.amplitude != base.amplitude;
+            if (globals || !b.sameAs(baseBody)) break;  // o ritmo mudou (fase de algum músculo ou genes globais)
+        }
+    }
+    if (bodyChanged) *bodyChanged = body;
+    if (tries) *tries = t;
+    return cand;
 }
 
 }  // namespace genese

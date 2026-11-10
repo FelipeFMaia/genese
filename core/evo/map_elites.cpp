@@ -21,7 +21,7 @@ void MapElites::insert(Individual& ind) {
     double bdX, bdY;
     if (cfg_.descriptors == Descriptors::Gait) {
         const double amp = ind.genome.amplitude >= 0 ? ind.genome.amplitude : cfg_.base.sim.muscleAmplitude;
-        bdX = std::max(0.0, std::min(1.0, (amp - 0.05) / 0.20));        // força: 5% → 0, 25% → 1
+        bdX = std::max(0.0, std::min(1.0, (amp - kMinAmplitude) / (kMaxAmplitude - kMinAmplitude)));  // força: mín → 0, máx → 1
         bdY = std::max(0.0, std::min(1.0, ind.metrics.feet / cfg_.maxFeet));
     } else {
         const int N = cfg_.base.body.resolution;
@@ -49,33 +49,41 @@ void MapElites::run(const std::function<void(const MapElitesStats&, const MapEli
         for (Individual& child : batch) {
             child.id = nextId_++;
             if (evaluations_ < cfg_.initialRandom || occupied.empty()) {
-                child.genome = Genome::random(rng_, tracker_, static_cast<int>(rng_.below(cfg_.base.initialExtraNodesMax + 1)),
-                                              cfg_.base.evolveAmplitude);
+                child.genome = randomViableGenome(rng_, tracker_, cfg_.base.initialExtraNodesMax, cfg_.base.evolveAmplitude,
+                                                  cfg_.base.body);
                 child.origin = "aleatório";
             } else {
                 const Elite& p1 = cells_[occupied[rng_.below(static_cast<uint32_t>(occupied.size()))]];
+                Genome base;
                 if (occupied.size() > 1 && rng_.chance(cfg_.crossoverProb)) {
                     const Elite& p2 = cells_[occupied[rng_.below(static_cast<uint32_t>(occupied.size()))]];
                     const bool first = p1.ind.fitness >= p2.ind.fitness;
-                    child.genome = Genome::crossover(first ? p1.ind.genome : p2.ind.genome,
-                                                     first ? p2.ind.genome : p1.ind.genome, rng_);
+                    base = Genome::crossover(first ? p1.ind.genome : p2.ind.genome, first ? p2.ind.genome : p1.ind.genome, rng_);
                     child.origin = "cruzamento";
                 } else {
-                    child.genome = p1.ind.genome;
+                    base = p1.ind.genome;
                     child.origin = "mutação";
                 }
-                child.genome.mutate(rng_, tracker_, cfg_.base.mutation, 1.0);
+                // Estilo Small: mutação pequena repetida até o filho ser viável e
+                // diferente (nenhum clone gasta simulação). Classic: comportamento antigo.
+                child.genome = varyGenome(base, cfg_.base.body, rng_, tracker_, cfg_.base.mutation, 1.0);
             }
         }
-        // ---- 3) Avalia o lote em paralelo (uma criatura por thread) ----
-        std::atomic<int> next{0};
-        std::vector<std::thread> pool;
-        for (int t = 0; t < std::max(1, cfg_.base.threads); ++t)
-            pool.emplace_back([&]() {
-                for (int i = next++; i < n; i = next++) Evolution::evaluateOne(batch[i], cfg_.base);
-            });
-        for (auto& th : pool) th.join();
+        // ---- 3) Avalia o lote: na GPU, se houver avaliador em lote; senão (ou se ele
+        //         falhar), em paralelo na CPU (uma criatura por thread) ----
+        std::vector<Individual*> ptrs;
+        for (Individual& c : batch) ptrs.push_back(&c);
+        if (!(cfg_.base.batchEvaluator && cfg_.base.batchEvaluator(ptrs, cfg_.base))) {
+            std::atomic<int> next{0};
+            std::vector<std::thread> pool;
+            for (int t = 0; t < std::max(1, cfg_.base.threads); ++t)
+                pool.emplace_back([&]() {
+                    for (int i = next++; i < n; i = next++) Evolution::evaluateOne(batch[i], cfg_.base);
+                });
+            for (auto& th : pool) th.join();
+        }
         // ---- 4) Insere no mapa, em ordem fixa (determinístico) ----
+        for (Individual& child : batch) Evolution::applyCosts(child, cfg_.base);
         for (Individual& child : batch) {
             ++evaluations_;
             insert(child);

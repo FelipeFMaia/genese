@@ -83,6 +83,11 @@ public:
     /// maioria dos animais. Usado para ver se a simetria SURGE sozinha na evolução.
     double bilateralSymmetry() const;
 
+    /// true se as duas grades descrevem a MESMA criatura: mesmo tamanho, mesmo material
+    /// em cada voxel e mesma fase em cada músculo (a fase de voxels não musculares não
+    /// tem efeito e é ignorada). Usado para descartar filhos que são clones do pai.
+    bool sameAs(const VoxelGrid& o) const;
+
 private:
     int nx_ = 0, ny_ = 0, nz_ = 0;
     std::vector<Material> mat_;

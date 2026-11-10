@@ -120,4 +120,13 @@ double VoxelGrid::bilateralSymmetry() const {
     return static_cast<double>(std::max(matchX, matchZ)) / total;
 }
 
+bool VoxelGrid::sameAs(const VoxelGrid& o) const {
+    if (nx_ != o.nx_ || ny_ != o.ny_ || nz_ != o.nz_) return false;
+    for (size_t i = 0; i < mat_.size(); ++i) {
+        if (mat_[i] != o.mat_[i]) return false;
+        if (mat_[i] == Material::Muscle && phase_[i] != o.phase_[i]) return false;  // comparação exata: é o mesmo double?
+    }
+    return true;
+}
+
 }  // namespace genese

@@ -37,6 +37,16 @@ inline OpenLoopController controllerFor(const Genome& g, const SimParams& sim) {
     return c;
 }
 
+struct Individual;
+
+/// Como a próxima geração é escolhida.
+///   NeatSpecies: AG com espécies do NEAT (Stanley 2002), torneio e elitismo por espécie.
+///   Afpo: Pareto entre "andar mais", "ser mais jovem" e "gastar menos energia de
+///         manutenção" (Schmidt & Lipson; evosoro), com a PROTEÇÃO DO ESTREANTE de
+///         Cheney et al. 2018 (a idade zera quando a mutação muda o corpo). Usa genomas
+///         separados em corpo e ritmo. Ver docs/PROPOSTA_PASSO5.md.
+enum class Selection : uint8_t { NeatSpecies = 0, Afpo = 1 };
+
 struct EvoConfig {
     // ----- Tamanho -----
     int populationSize = 120;
@@ -71,6 +81,35 @@ struct EvoConfig {
     bool genocide = true;
     int genocidePatience = 20;        ///< gerações sem melhora global antes do genocídio
     int genocideKeep = 5;
+
+    // ----- Seleção -----
+    Selection selection = Selection::NeatSpecies;
+    /// AFPO: a idade zera quando a mutação muda o CORPO (proteção do estreante, Cheney
+    /// 2018). false = AFPO comum (a idade conta gerações desde o ancestral aleatório).
+    bool afpoProtection = true;
+    /// AFPO: imigrantes aleatórios por geração (idade 0). É a "predação randômica" do
+    /// professor no AFPO: entra gente nova todo ciclo (desligada com predationRandom = false).
+    int afpoRandomPerGen = 1;
+
+    // ----- Custo de tamanho (Cheney et al. 2013) -----
+    /// nota = distância × (1 − sizeCost × voxels / células da grade). 0 = sem custo (padrão).
+    /// Com 1, é exatamente o custo de voxels de Cheney 2013: um corpo que ocupa a grade
+    /// inteira fica com nota ~0. Motivo (DIARIO, madrugada de 6/11): sem custo, o AG
+    /// converge para um CUBO MACIÇO de músculo (mais corpo = mais força, de graça).
+    /// A distância bruta continua em Individual::metrics.fitness.
+    double sizeCost = 0.0;
+    /// Custos POR MATERIAL (somam-se ao sizeCost): a fração de "energia de manutenção"
+    /// passa a ser Σ custo_m × voxels_m / células, e nota = distância × (1 − essa fração).
+    /// Ideia do Felipe: na natureza, manter músculo custa muito mais que manter osso.
+    /// Referência para a razão músculo:mole ≈ 3 (Elia 1992: músculo esquelético ~13
+    /// kcal/kg/dia, adiposo ~4,5). Sugerido: músculo 1,0; mole 0,35; osso 0,2.
+    double costMuscle = 0.0, costSoft = 0.0, costRigid = 0.0;
+
+    // ----- Avaliador em lote opcional (ex.: a GPU, gpu/gpu_eval.hpp) -----
+    /// Se definido, é chamado com os indivíduos ainda sem nota. Devolve true se avaliou
+    /// todos; false = falhou (os indivíduos são então avaliados na CPU, normalmente).
+    /// Vazio (padrão) = sempre a CPU.
+    std::function<bool(std::vector<Individual*>&, const EvoConfig&)> batchEvaluator;
 };
 
 struct Individual {
@@ -78,7 +117,9 @@ struct Individual {
     double fitness = 0.0;
     bool valid = false;
     std::string reason;          ///< motivo de invalidez (corpo vazio, sem músculo, trapaça...)
-    int voxels = 0, muscles = 0;
+    int voxels = 0, muscles = 0, rigid = 0;  ///< contagens do corpo (mole = voxels − músculos − rígidos)
+    int age = 0;                 ///< AFPO: idade (gerações; com proteção, desde a última mudança de corpo)
+    double energy = 0.0;         ///< AFPO: energia de manutenção = Σ custo_material × voxels / células
     int species = -1;
     int id = 0;
     std::string origin;          ///< "aleatório", "elite", "cruzamento", "mutação", "síntese", "predação", "genocídio"
@@ -90,12 +131,15 @@ struct Individual {
 /// Estatísticas de uma geração (uma linha do log CSV).
 struct GenerationStats {
     int generation;
-    double best, mean, median;
+    double best, mean, median;   ///< notas (já com custos, se houver)
+    double bestDistance = 0.0;   ///< distância bruta do melhor da geração [m]
     int species, bestVoxels, bestMuscles, bestHidden, bestConns;
     double mutationScale, compatThreshold;
     long long evaluations;       ///< total acumulado de simulações
     double seconds;              ///< tempo acumulado
     std::string event;           ///< "genocídio", etc.
+    int bestAge = 0;             ///< AFPO: idade do melhor
+    double bestEnergy = 0.0;     ///< AFPO: energia de manutenção do melhor
 };
 
 class Evolution {
@@ -111,10 +155,17 @@ public:
     const EvoConfig& config() const { return cfg_; }
 
     /// Avalia um genoma isoladamente (também usada pelos programas de replay).
+    /// Devolve a nota BRUTA (distância); os custos entram em applyCosts.
     static void evaluateOne(Individual& ind, const EvoConfig& cfg);
+
+    /// Aplica os custos da configuração (por enquanto, o de tamanho) à nota de um
+    /// indivíduo recém-avaliado. A distância bruta fica em ind.metrics.fitness.
+    static void applyCosts(Individual& ind, const EvoConfig& cfg);
 
 private:
     void evaluateAll(std::vector<Individual*>& todo);
+    void runAfpo(const std::function<void(const GenerationStats&, const Evolution&)>& onGeneration);
+    double energyOf(const Individual& ind) const;
     void applyOperators(GenerationStats& st);
     void speciate();
     void reproduce();

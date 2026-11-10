@@ -57,6 +57,9 @@ int main(int argc, char** argv) {
     }
     EvoConfig cfg;
     cfg.body.resolution = resolution;
+    // Reavalia arquivos ANTIGOS (feitos sem piso de tamanho): o piso não pode apagar
+    // elites que já existem. TODO: gravar o minFill no archive.json e lê-lo aqui.
+    cfg.body.minFill = 0.0;
     cfg.sim.muscleAmplitude = amp;
     if (rx >= 0) {  // modo replay: grava só a casa pedida
         for (const Row& row : rows) {

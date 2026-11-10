@@ -4,6 +4,7 @@
 // Uso: genese-zoo --name zoo1 --grid 6 --budget 20000 --batch 64 --world plains
 //                 --seed 1 --threads 4 --duration 6 [--amp 0.2] [--evolve-amp]
 //                 [--descriptors body|gait] [--viewer web/viewer/data]
+//                 [--mutation small|classic] [--min-fill 0.25]
 //
 // Saídas:
 //   runs/<name>/log.csv        cobertura, QD-score e melhor fitness por lote
@@ -20,6 +21,10 @@
 
 #include "evo/map_elites.hpp"
 #include "io/replay_writer.hpp"
+
+#ifdef GENESE_WITH_GPU
+#include "gpu_eval.hpp"
+#endif
 
 using namespace genese;
 
@@ -52,6 +57,31 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--batch")) cfg.batchSize = std::atoi(next());
         else if (!std::strcmp(a, "--init")) cfg.initialRandom = std::atoi(next());
         else if (!std::strcmp(a, "--world")) worldName = next();
+        else if (!std::strcmp(a, "--mutation")) {  // small (padrão, estilo evosoro) | classic (rodadas A e B)
+            const std::string m = next();
+            if (m == "classic") cfg.base.mutation.style = MutationStyle::Classic;
+            else if (m == "small") cfg.base.mutation.style = MutationStyle::Small;
+            else { std::fprintf(stderr, "--mutation deve ser small ou classic\n"); return 1; }
+        }
+        else if (!std::strcmp(a, "--gpu")) {  // simulação na GPU (só nos executáveis *-gpu)
+#ifdef GENESE_WITH_GPU
+            std::string info;
+            if (!gpu::available(&info)) { std::fprintf(stderr, "--gpu: nenhuma GPU CUDA disponível\n"); return 1; }
+            std::printf("GPU: %s (física em float; se falhar, cai para a CPU)\n", info.c_str());
+            cfg.base.batchEvaluator = gpu::evaluateIndividuals;
+#else
+            std::fprintf(stderr, "--gpu: este executável foi compilado sem GPU; use genese-*-gpu\n");
+            return 1;
+#endif
+        }
+        else if (!std::strcmp(a, "--size-cost")) cfg.base.sizeCost = std::atof(next());  // custo de tamanho (Cheney 2013)
+        else if (!std::strcmp(a, "--material-cost")) {  // custos por material: "músculo,mole,osso" (ex.: 1,0.35,0.2)
+            if (std::sscanf(next(), "%lf,%lf,%lf", &cfg.base.costMuscle, &cfg.base.costSoft, &cfg.base.costRigid) != 3) {
+                std::fprintf(stderr, "--material-cost espera músculo,mole,osso (ex.: 1,0.35,0.2)\n");
+                return 1;
+            }
+        }
+        else if (!std::strcmp(a, "--min-fill")) cfg.base.body.minFill = std::atof(next());  // piso de tamanho (fração da grade)
         else if (!std::strcmp(a, "--seed")) cfg.base.seed = std::strtoull(next(), nullptr, 10);
         else if (!std::strcmp(a, "--threads")) cfg.base.threads = std::atoi(next());
         else if (!std::strcmp(a, "--duration")) cfg.base.evalDuration = std::atof(next());
@@ -67,6 +97,10 @@ int main(int argc, char** argv) {
         else { std::fprintf(stderr, "argumento desconhecido: %s\n", a); return 1; }
     }
     cfg.base.world = worldByName(worldName);
+    // A GPU mede os pés com as mesmas regras da CPU (gpu/check_eval.cpp: diferença
+    // típica < 0,1 pé; até ~0,2 em criaturas que pulam muito). Avisamos mesmo assim.
+    if (cfg.base.batchEvaluator && cfg.descriptors == Descriptors::Gait)
+        std::printf("Aviso: eixo 'pés' medido na GPU (float); pode diferir ~0,1–0,2 pé da CPU.\n");
     const std::string outDir = runsDir + "/" + name;
     std::filesystem::create_directories(outDir);
     std::filesystem::create_directories(viewerDir);
@@ -75,10 +109,11 @@ int main(int argc, char** argv) {
     if (!log) return 1;
     std::fprintf(log, "evaluations,filled,coverage,qd_score,best,seconds\n");
     std::printf("Zoológico '%s': grade %d³, mapa %d×%d, orçamento %lld avaliações, mundo %s, %.0f s por avaliação, "
-                "músculo %s, eixos %s\n", name.c_str(), cfg.base.body.resolution, cfg.binsX, cfg.binsY, cfg.budget,
+                "músculo %s, eixos %s, mutação %s, piso %.0f%%\n", name.c_str(), cfg.base.body.resolution, cfg.binsX, cfg.binsY, cfg.budget,
                 cfg.base.world.name.c_str(), cfg.base.evalDuration,
-                cfg.base.evolveAmplitude ? "evoluído (5–25%)" : (std::to_string(static_cast<int>(100 * cfg.base.sim.muscleAmplitude)) + "% fixo").c_str(),
-                cfg.descriptors == Descriptors::Gait ? "força × pés" : "tamanho × músculo");
+                cfg.base.evolveAmplitude ? "evoluído (5–20%)" : (std::to_string(static_cast<int>(100 * cfg.base.sim.muscleAmplitude)) + "% fixo").c_str(),
+                cfg.descriptors == Descriptors::Gait ? "força × pés" : "tamanho × músculo",
+                cfg.base.mutation.style == MutationStyle::Classic ? "classic" : "small", 100 * cfg.base.body.minFill);
 
     long long nextCheckpoint = cfg.budget / 10;
     MapElites me(cfg);

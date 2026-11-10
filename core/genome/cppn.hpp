@@ -34,6 +34,11 @@
 
 namespace genese {
 
+/// Faixa do gene de FORÇA do músculo (fração do tamanho). Teto de 20% decidido em
+/// 2026-11-05 (era 25%); a literatura usa no máximo ±14% linear. O eixo "força" do
+/// MAP-Elites usa a mesma faixa.
+constexpr double kMinAmplitude = 0.05, kMaxAmplitude = 0.20;
+
 /// Funções de ativação dos nós (todas determinísticas, ver detmath.hpp).
 enum class Activation : uint8_t { Identity = 0, Sin, Gauss, Sigmoid, Tanh, Abs, Square, Count };
 const char* activationName(Activation a);
@@ -45,10 +50,16 @@ enum class NodeType : uint8_t { Input = 0, Output = 1, Hidden = 2 };
 constexpr int kNumInputs = 5;   ///< x, y, z, d, bias
 constexpr int kNumOutputs = 5;  ///< presença, mole, rígido, músculo, fase
 
+/// Partes de um genoma SEPARADO (passo 5, Cheney et al. 2018): a rede do CORPO
+/// (presença e materiais) e a rede do RITMO (fase dos músculos) não compartilham nós
+/// nem ligações; só as entradas (x, y, z, d, bias) são comuns. Equivale a duas CPPNs.
+enum Part : uint8_t { kBodyPart = 0, kRhythmPart = 1 };
+
 struct NodeGene {
     int id;
     NodeType type;
     Activation act;
+    uint8_t part = kBodyPart;  ///< só tem efeito em genomas separados (entradas: ignorado)
 };
 
 struct ConnGene {
@@ -78,8 +89,21 @@ private:
     std::map<int, int> split_;
 };
 
+/// Estilo de mutação (ver docs/DIARIO.md, "Passo 1", e docs/ESTUDO_EVOSORO.md §2.3).
+///   Small:   UMA mutação pequena por filho (um peso, uma ligação, um nó...), sorteada
+///            entre os tipos possíveis e REPETIDA até o corpo ou o ritmo mudar, como no
+///            evosoro. Mudança típica do corpo: ~3% (o filho parece com o pai).
+///   Classic: o estilo NEAT original (cada tipo com a sua chance, e 80% dos filhos têm
+///            TODOS os pesos perturbados). Medido: ~40% do corpo muda e 11% dos filhos
+///            saem clones. Mantido só para comparação (rodadas A e B usaram este).
+enum class MutationStyle : uint8_t { Small = 0, Classic = 1 };
+
 /// Taxas de mutação (por filho). Multiplicadas pelo fator da "mutação variável".
+/// No estilo Small, só weightSigma, freqSigma e ampSigma são usados; o fator da
+/// mutação variável vira o NÚMERO de mutações seguidas por filho (1 a 4).
 struct MutationRates {
+    MutationStyle style = MutationStyle::Small;
+    int maxTries = 1500;          ///< Small: tentativas até achar um filho diferente e válido (evosoro: 1500)
     double weightPerturb = 0.8;   ///< chance de perturbar os pesos
     double weightSigma = 0.5;     ///< desvio da perturbação gaussiana
     double weightReset = 0.1;     ///< dentro da perturbação: chance de sortear o peso do zero
@@ -97,16 +121,41 @@ public:
     std::vector<NodeGene> nodes;  ///< ordenados por id
     std::vector<ConnGene> conns;  ///< ordenados por inovação
     double frequency = 2.0;       ///< ritmo dos músculos [Hz], restrito a [0,5; 4]
-    /// FORÇA do músculo (amplitude da variação de tamanho), restrita a [0,05; 0,25].
+    /// FORÇA do músculo (amplitude da variação de tamanho), restrita a [0,05; 0,20].
     /// Negativo = "não evolui": usa o valor fixo de SimParams (genomas antigos e experimentos de controle).
     double amplitude = -1.0;
+    /// Genoma SEPARADO em corpo e ritmo (ver Part). Mutações e novas ligações respeitam
+    /// as partes. false = genomas antigos (uma rede só, sem restrições).
+    bool separated = false;
 
     /// Genoma mínimo: todas as entradas ligadas a todas as saídas, com pesos
     /// aleatórios, mais `extraNodes` divisões aleatórias (variedade inicial).
-    static Genome random(Rng& rng, InnovationTracker& tracker, int extraNodes, bool evolveAmplitude = false);
+    static Genome random(Rng& rng, InnovationTracker& tracker, int extraNodes, bool evolveAmplitude = false,
+                         bool separated = false);
 
-    /// Aplica as mutações com probabilidades `rates` × `scale`.
+    /// Estilo Classic: aplica cada tipo de mutação com a sua probabilidade (`rates` × `scale`).
     void mutate(Rng& rng, InnovationTracker& tracker, const MutationRates& rates, double scale);
+
+    /// Estilo Small: aplica UMA mutação, sorteada uniformemente entre os tipos que
+    /// fazem sentido neste genoma (mudar um peso, ligação nova, nó novo, trocar a
+    /// função de um nó oculto, ligar/desligar uma ligação, frequência, força).
+    /// Não garante que o corpo mude: quem garante é varyGenome().
+    /// `part`: -1 = qualquer (genomas antigos); kBodyPart / kRhythmPart = só aquela parte
+    /// (a do ritmo inclui frequência e força).
+    void mutateOne(Rng& rng, InnovationTracker& tracker, const MutationRates& rates, int part = -1);
+
+    /// Parte de um nó: -1 para entradas (compartilhadas), senão a parte guardada.
+    int partOf(int nodeId) const;
+
+    // ----- Operadores individuais (usados pelos dois estilos) -----
+    // (`part` = -1: qualquer parte; senão, só ligações/nós daquela parte)
+    bool opPerturbOneWeight(Rng& rng, double sigma, int part = -1);   ///< um peso habilitado + N(0, σ)
+    bool opAddConnection(Rng& rng, InnovationTracker& tracker, int part = -1);
+    bool opAddNode(Rng& rng, InnovationTracker& tracker, int part = -1);
+    bool opChangeActivation(Rng& rng, int part = -1);
+    bool opToggleConnection(Rng& rng, int part = -1);
+    bool opPerturbFrequency(Rng& rng, double sigma);
+    bool opPerturbAmplitude(Rng& rng, double sigma);
 
     /// Cruzamento NEAT: genes alinhados por inovação; os disjuntos e excedentes
     /// vêm do pai mais apto (`a` deve ser o mais apto).
@@ -154,6 +203,11 @@ private:
 struct BodySpec {
     int resolution = 6;      ///< grade N×N×N
     int minVoxels = 4;       ///< corpos menores que isso são inválidos
+    /// PISO DE TAMANHO: fração mínima da grade que o corpo precisa ocupar (depois de
+    /// ficar só com a maior componente). Abaixo disso, o corpo é inválido. O evosoro usa
+    /// 30% (exemplo básico) e os Xenobots, 25 a 50%. Sem piso, o mapa enche de
+    /// "migalhas" (medido: 9 a 14% dos corpos ficam abaixo de 25%). 0 = desligado.
+    double minFill = 0.25;
     /// Queda da presença perto das paredes: presença = saída − falloff·d², com d a
     /// distância normalizada ao centro (0 no centro, 1 nos cantos). 0 = desligado.
     /// Evita que o corpo seja "cortado" pelas paredes da grade (faces planas, cara de
@@ -164,5 +218,35 @@ struct BodySpec {
 /// Constrói o corpo: avalia a CPPN em cada célula da grade, mantém a maior
 /// componente conexa e apoia o corpo no chão.
 VoxelGrid expressBody(const Genome& g, const BodySpec& spec);
+
+/// true se o corpo pode ser simulado: não vazio (já passou pelo piso de tamanho
+/// em expressBody) e com pelo menos um músculo.
+bool viableBody(const VoxelGrid& body);
+
+/// Gera um FILHO a partir de `base` (cópia do pai ou resultado de um cruzamento).
+///   Small:   repete [copiar base → `nOps` mutações pequenas] até o filho ser viável
+///            E diferente da base no corpo (material de algum voxel, fase de algum
+///            músculo) ou nos genes globais. Como só a CPPN é recalculada (microssegundos),
+///            as tentativas são baratas; a simulação (segundos) só roda uma vez.
+///   Classic: uma chamada de Genome::mutate (comportamento antigo).
+/// `scale` = fator da mutação variável. No Small vira nOps = arredondar(scale), de 1 a 4.
+/// Se `tries` não for nulo, recebe o número de tentativas (Small).
+Genome varyGenome(const Genome& base, const BodySpec& spec, Rng& rng, InnovationTracker& tracker,
+                  const MutationRates& rates, double scale, int* tries = nullptr);
+
+/// Genoma aleatório com corpo VIÁVEL (sorteia de novo até conseguir, como o
+/// add_random_individual do evosoro). Até 1000 tentativas; depois devolve o último.
+Genome randomViableGenome(Rng& rng, InnovationTracker& tracker, int extraNodesMax, bool evolveAmplitude,
+                          const BodySpec& spec, bool separated = false);
+
+/// Variação de um genoma SEPARADO (passo 5): sorteia, com 50% de chance cada, mexer
+/// SÓ no corpo ou SÓ no ritmo (Cheney et al. 2018: "nunca nos dois"), e repete a
+/// mutação (estilo Small) até a parte escolhida mudar de fato e o corpo ser viável:
+///   corpo → algum voxel muda de material;  ritmo → muda a fase de algum músculo,
+///   a frequência ou a força.
+/// `bodyChanged` recebe true se foi uma mutação de corpo (é ela que zera a "idade
+/// morfológica" na proteção do estreante).
+Genome varyGenomeSeparated(const Genome& base, const BodySpec& spec, Rng& rng, InnovationTracker& tracker,
+                           const MutationRates& rates, double scale, bool* bodyChanged, int* tries = nullptr);
 
 }  // namespace genese

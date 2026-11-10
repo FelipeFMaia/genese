@@ -20,6 +20,7 @@ void Evolution::evaluateOne(Individual& ind, const EvoConfig& cfg) {
     const VoxelGrid grid = expressBody(ind.genome, cfg.body);
     ind.voxels = grid.countFilled();
     ind.muscles = grid.count(Material::Muscle);
+    ind.rigid = grid.count(Material::Rigid);
     ind.symmetry = grid.bilateralSymmetry();
     ind.evaluated = true;
     if (ind.voxels == 0) { ind.valid = false; ind.fitness = 0.0; ind.reason = "corpo inviável"; return; }
@@ -31,7 +32,27 @@ void Evolution::evaluateOne(Individual& ind, const EvoConfig& cfg) {
     ind.metrics = r;
 }
 
+void Evolution::applyCosts(Individual& ind, const EvoConfig& cfg) {
+    // No AFPO, a energia é um OBJETIVO separado (não desconta da nota): ver runAfpo.
+    if (cfg.selection == Selection::Afpo) return;
+    const bool anyCost = cfg.sizeCost > 0.0 || cfg.costMuscle > 0.0 || cfg.costSoft > 0.0 || cfg.costRigid > 0.0;
+    if (!ind.valid || !anyCost) return;
+    const int N = cfg.body.resolution;
+    const double cells = static_cast<double>(N) * N * N;
+    const int soft = ind.voxels - ind.muscles - ind.rigid;
+    // Custo de tamanho (igual para todo voxel) + custo de manutenção de cada material.
+    const double cost = (cfg.sizeCost * ind.voxels + cfg.costMuscle * ind.muscles + cfg.costSoft * soft +
+                         cfg.costRigid * ind.rigid) / cells;
+    ind.fitness = ind.metrics.fitness * std::max(0.0, 1.0 - cost);
+}
+
 void Evolution::evaluateAll(std::vector<Individual*>& todo) {
+    // Avaliador em lote (GPU), se houver. Se ele falhar, segue para a CPU abaixo.
+    if (cfg_.batchEvaluator && !todo.empty() && cfg_.batchEvaluator(todo, cfg_)) {
+        for (Individual* ind : todo) applyCosts(*ind, cfg_);
+        evaluations_ += static_cast<long long>(todo.size());
+        return;
+    }
     // Uma simulação por thread, sem estado compartilhado: o resultado não
     // depende do número de threads nem da ordem (determinístico).
     std::atomic<size_t> next{0};
@@ -42,6 +63,7 @@ void Evolution::evaluateAll(std::vector<Individual*>& todo) {
             for (size_t i = next++; i < todo.size(); i = next++) evaluateOne(*todo[i], cfg_);
         });
     for (auto& th : pool) th.join();
+    for (Individual* ind : todo) applyCosts(*ind, cfg_);
     evaluations_ += static_cast<long long>(todo.size());
 }
 
@@ -52,8 +74,10 @@ Evolution::Evolution(const EvoConfig& cfg) : cfg_(cfg), rng_(cfg.seed, 7u) {}
 
 Individual Evolution::makeRandom() {
     Individual ind;
-    ind.genome = Genome::random(rng_, tracker_, static_cast<int>(rng_.below(cfg_.initialExtraNodesMax + 1)),
-                                cfg_.evolveAmplitude);
+    // Sorteia até o corpo ser viável (piso de tamanho e pelo menos um músculo),
+    // como o add_random_individual do evosoro: nenhuma avaliação é gasta em "migalhas".
+    ind.genome = randomViableGenome(rng_, tracker_, cfg_.initialExtraNodesMax, cfg_.evolveAmplitude, cfg_.body,
+                                    cfg_.selection == Selection::Afpo);  // AFPO: corpo e ritmo separados
     ind.id = nextId_++;
     ind.origin = "aleatório";
     return ind;
@@ -81,7 +105,8 @@ Genome Evolution::synthesize() const {
     struct Tally { int in = 0, out = 0, count = 0, enabledVotes = 0; std::vector<double> weights; };
     std::map<int, Tally> genes;                              // inovação → contagem
     std::map<int, std::map<int, int>> actVotes;              // nó → (ativação → votos)
-    std::vector<double> freqs;
+    std::map<int, uint8_t> partOfNode;                       // nó → parte (corpo/ritmo), igual em todos
+    std::vector<double> freqs, amps;
     for (const Individual& ind : pop_) {
         for (const ConnGene& c : ind.genome.conns) {
             Tally& t = genes[c.innov];
@@ -90,8 +115,12 @@ Genome Evolution::synthesize() const {
             t.weights.push_back(c.weight);
         }
         for (const NodeGene& n : ind.genome.nodes)
-            if (n.type == NodeType::Hidden) ++actVotes[n.id][static_cast<int>(n.act)];
+            if (n.type == NodeType::Hidden) {
+                ++actVotes[n.id][static_cast<int>(n.act)];
+                partOfNode[n.id] = n.part;  // o mesmo nó (mesmo id) nasce sempre na mesma parte
+            }
         freqs.push_back(ind.genome.frequency);
+        if (ind.genome.amplitude >= 0.0) amps.push_back(ind.genome.amplitude);
     }
     auto median = [](std::vector<double> v) {
         std::sort(v.begin(), v.end());
@@ -100,9 +129,15 @@ Genome Evolution::synthesize() const {
     };
 
     Genome g;
+    g.separated = !pop_.empty() && pop_[0].genome.separated;
     for (int i = 0; i < kNumInputs; ++i) g.nodes.push_back({i, NodeType::Input, Activation::Identity});
-    for (int o = 0; o < kNumOutputs; ++o) g.nodes.push_back({kNumInputs + o, NodeType::Output, Activation::Identity});
+    for (int o = 0; o < kNumOutputs; ++o)
+        g.nodes.push_back({kNumInputs + o, NodeType::Output, Activation::Identity,
+                           static_cast<uint8_t>(o == kNumOutputs - 1 ? kRhythmPart : kBodyPart)});
     g.frequency = median(freqs);
+    // Força do músculo (se a população a evolui): mediana, como a frequência. Antes de
+    // 2026-11-06 este gene era esquecido e o consenso ficava com a força fixa padrão.
+    if (!amps.empty()) g.amplitude = median(amps);
 
     // Genes da maioria, do mais frequente ao menos frequente (empate: inovação menor primeiro).
     std::vector<std::pair<int, int>> order;  // (−contagem, inovação)
@@ -116,7 +151,7 @@ Genome Evolution::synthesize() const {
         int bestAct = 0, bestVotes = -1;
         for (auto [act, votes] : actVotes[id])
             if (votes > bestVotes) { bestVotes = votes; bestAct = act; }
-        NodeGene n{id, NodeType::Hidden, static_cast<Activation>(bestAct)};
+        NodeGene n{id, NodeType::Hidden, static_cast<Activation>(bestAct), partOfNode[id]};
         g.nodes.insert(std::upper_bound(g.nodes.begin(), g.nodes.end(), id,
                                         [](int v, const NodeGene& x) { return v < x.id; }),
                        n);
@@ -271,11 +306,16 @@ void Evolution::reproduce() {
                 const bool firstFitter = pop_[p1].fitness >= pop_[p2].fitness;
                 child.genome = Genome::crossover(pop_[firstFitter ? p1 : p2].genome, pop_[firstFitter ? p2 : p1].genome, rng_);
                 child.origin = "cruzamento";
-                if (rng_.chance(0.8)) child.genome.mutate(rng_, tracker_, cfg_.mutation, mutationScale_);
+                if (cfg_.mutation.style == MutationStyle::Classic) {
+                    if (rng_.chance(0.8)) child.genome.mutate(rng_, tracker_, cfg_.mutation, mutationScale_);
+                } else {
+                    // Estilo Small: o filho do cruzamento também recebe uma mutação pequena
+                    // garantida (viável e diferente do resultado do cruzamento).
+                    child.genome = varyGenome(child.genome, cfg_.body, rng_, tracker_, cfg_.mutation, mutationScale_);
+                }
             } else {
-                child.genome = pop_[p1].genome;
                 child.origin = "mutação";
-                child.genome.mutate(rng_, tracker_, cfg_.mutation, mutationScale_);
+                child.genome = varyGenome(pop_[p1].genome, cfg_.body, rng_, tracker_, cfg_.mutation, mutationScale_);
             }
             next.push_back(std::move(child));
         }
@@ -287,6 +327,7 @@ void Evolution::reproduce() {
 // Laço principal
 // -----------------------------------------------------------------------------
 void Evolution::run(const std::function<void(const GenerationStats&, const Evolution&)>& onGeneration) {
+    if (cfg_.selection == Selection::Afpo) { runAfpo(onGeneration); return; }
     const auto t0 = std::chrono::steady_clock::now();
     pop_.clear();
     for (int i = 0; i < cfg_.populationSize; ++i) pop_.push_back(makeRandom());
@@ -322,6 +363,7 @@ void Evolution::run(const std::function<void(const GenerationStats&, const Evolu
         st.mean = std::accumulate(fit.begin(), fit.end(), 0.0) / fit.size();
         st.median = fit[fit.size() / 2];
         st.species = static_cast<int>(species_.size());
+        st.bestDistance = b.metrics.fitness;
         st.bestVoxels = b.voxels;
         st.bestMuscles = b.muscles;
         st.bestHidden = b.genome.hiddenCount();
@@ -334,6 +376,204 @@ void Evolution::run(const std::function<void(const GenerationStats&, const Evolu
 
         // 4) Próxima geração.
         if (generation_ + 1 < cfg_.generations) reproduce();
+    }
+}
+
+// -----------------------------------------------------------------------------
+// AFPO com proteção do estreante (passo 5; Schmidt & Lipson 2011; Cheney et al. 2018)
+// -----------------------------------------------------------------------------
+// A cada geração:
+//   1. todos envelhecem 1;
+//   2. cada um dos μ pais (em ordem sorteada) gera UM filho, mexendo SÓ no corpo ou
+//      SÓ no ritmo (varyGenomeSeparated). O filho herda a idade do pai, mas, com a
+//      proteção ligada, uma mudança de CORPO zera a idade: o corpo novo concorre como
+//      "estreante" e tem algumas gerações para o ritmo se ajustar a ele;
+//   3. entra 1 imigrante aleatório (idade 0) — a predação randômica do professor;
+//   4. dos 2μ + 1 candidatos, ficam μ, escolhidos por PARETO entre três objetivos:
+//        andar mais (↑) · ser mais jovem (↓) · gastar menos energia de manutenção (↓).
+//      Alguém só é descartado se outro for pelo menos tão bom nos três. Por isso
+//      convivem um bicho rápido e caro (muito músculo) e um lento e barato (mais osso
+//      e tecido mole): nenhum vence o outro em tudo. Isso preserva VARIABILIDADE;
+//   5. operadores do professor: síntese (o pior vira o consenso) e genocídio
+//      (estagnação longa → só os melhores ficam); a mutação variável aumenta o
+//      número de mutações seguidas por filho.
+// -----------------------------------------------------------------------------
+double Evolution::energyOf(const Individual& ind) const {
+    const int N = cfg_.body.resolution;
+    const double cells = static_cast<double>(N) * N * N;
+    const int soft = ind.voxels - ind.muscles - ind.rigid;
+    const bool anyMat = cfg_.costMuscle > 0.0 || cfg_.costSoft > 0.0 || cfg_.costRigid > 0.0;
+    if (!anyMat) return ind.voxels / cells;  // sem custos definidos: "menos voxels" (evosoro)
+    return (cfg_.costMuscle * ind.muscles + cfg_.costSoft * soft + cfg_.costRigid * ind.rigid) / cells;
+}
+
+namespace {
+/// Objetivos do AFPO de um indivíduo: inválido = pior distância possível.
+struct Obj { double dist; int age; double energy; int id; };
+
+bool dominates(const Obj& a, const Obj& b) {
+    const bool geq = a.dist >= b.dist && a.age <= b.age && a.energy <= b.energy;
+    const bool better = a.dist > b.dist || a.age < b.age || a.energy < b.energy;
+    return geq && better;
+}
+
+/// Escolhe `mu` índices de `pool` por frentes de Pareto (como no NSGA). Na última
+/// frente que não cabe inteira, desempata por distância (↓), depois idade (↑) e id
+/// (mais novo primeiro). Tudo determinístico.
+std::vector<int> paretoSelect(const std::vector<Obj>& o, int mu, int* frontSize) {
+    const int n = static_cast<int>(o.size());
+    std::vector<int> dominatedBy(n, 0);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            if (i != j && dominates(o[j], o[i])) ++dominatedBy[i];
+    std::vector<bool> taken(n, false);
+    std::vector<int> chosen;
+    bool first = true;
+    while (static_cast<int>(chosen.size()) < mu) {
+        // Frente atual: os ainda não escolhidos que não são dominados por nenhum outro restante.
+        std::vector<int> front;
+        for (int i = 0; i < n; ++i) {
+            if (taken[i]) continue;
+            bool dom = false;
+            for (int j = 0; j < n && !dom; ++j)
+                if (!taken[j] && j != i && dominates(o[j], o[i])) dom = true;
+            if (!dom) front.push_back(i);
+        }
+        if (first && frontSize) *frontSize = static_cast<int>(front.size());
+        first = false;
+        std::sort(front.begin(), front.end(), [&](int a, int b) {
+            if (o[a].dist != o[b].dist) return o[a].dist > o[b].dist;
+            if (o[a].age != o[b].age) return o[a].age < o[b].age;
+            return o[a].id > o[b].id;
+        });
+        for (int i : front) {
+            if (static_cast<int>(chosen.size()) >= mu) break;
+            chosen.push_back(i);
+            taken[i] = true;
+        }
+    }
+    return chosen;
+}
+}  // namespace
+
+void Evolution::runAfpo(const std::function<void(const GenerationStats&, const Evolution&)>& onGeneration) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const int mu = cfg_.populationSize;
+    pop_.clear();
+    for (int i = 0; i < mu; ++i) pop_.push_back(makeRandom());
+    auto evaluateNew = [&](std::vector<Individual>& v) {
+        std::vector<Individual*> todo;
+        for (Individual& ind : v)
+            if (!ind.evaluated) todo.push_back(&ind);
+        evaluateAll(todo);
+        for (Individual* ind : todo) ind->energy = energyOf(*ind);
+    };
+    auto objOf = [](const Individual& ind) {
+        return Obj{ind.valid ? ind.metrics.fitness : -1.0, ind.age, ind.energy, ind.id};
+    };
+
+    for (generation_ = 0; generation_ < cfg_.generations; ++generation_) {
+        GenerationStats st{};
+        st.generation = generation_;
+        int frontSize = mu;
+        if (generation_ == 0) {
+            evaluateNew(pop_);
+        } else {
+            for (Individual& ind : pop_) ++ind.age;
+            // (2) Um filho por pai, em ordem sorteada (Fisher-Yates com o nosso RNG).
+            std::vector<int> order(pop_.size());
+            std::iota(order.begin(), order.end(), 0);
+            for (int i = static_cast<int>(order.size()) - 1; i > 0; --i)
+                std::swap(order[i], order[rng_.below(static_cast<uint32_t>(i + 1))]);
+            std::vector<Individual> kids;
+            for (int k : order) {
+                const Individual& parent = pop_[k];
+                Individual child;
+                bool bodyChanged = false;
+                child.genome = varyGenomeSeparated(parent.genome, cfg_.body, rng_, tracker_, cfg_.mutation,
+                                                   mutationScale_, &bodyChanged);
+                child.age = (cfg_.afpoProtection && bodyChanged) ? 0 : parent.age;
+                child.id = nextId_++;
+                child.origin = bodyChanged ? "mutação (corpo)" : "mutação (ritmo)";
+                kids.push_back(std::move(child));
+            }
+            // (3) Imigrantes aleatórios: a predação randômica do professor, no AFPO.
+            if (cfg_.predationRandom)
+                for (int r = 0; r < cfg_.afpoRandomPerGen; ++r) {
+                    Individual im = makeRandom();
+                    im.origin = "imigrante";
+                    kids.push_back(std::move(im));
+                }
+            evaluateNew(kids);
+            // (4) Pareto entre pais + filhos + imigrantes.
+            std::vector<Individual> pool = pop_;
+            pool.insert(pool.end(), kids.begin(), kids.end());
+            std::vector<Obj> o;
+            for (const Individual& ind : pool) o.push_back(objOf(ind));
+            const std::vector<int> keep = paretoSelect(o, mu, &frontSize);
+            std::vector<Individual> next;
+            for (int i : keep) next.push_back(pool[i]);
+            pop_ = std::move(next);
+            // (5) Operadores do professor.
+            std::vector<int> idx(pop_.size());
+            std::iota(idx.begin(), idx.end(), 0);
+            std::stable_sort(idx.begin(), idx.end(), [&](int a, int b) { return pop_[a].fitness < pop_[b].fitness; });
+            std::vector<Individual> fresh;
+            std::vector<int> slots;
+            if (cfg_.genocide && generation_ - lastGlobalImprovement_ >= cfg_.genocidePatience) {
+                const int keepN = std::min<int>(cfg_.genocideKeep, static_cast<int>(pop_.size()));
+                for (size_t r = 0; r + keepN < idx.size(); ++r) {
+                    Individual f = makeRandom();
+                    f.origin = "genocídio";
+                    fresh.push_back(std::move(f));
+                    slots.push_back(idx[r]);
+                }
+                lastGlobalImprovement_ = generation_;
+                mutationScale_ = 1.0;
+                st.event = "genocidio";
+            } else if (cfg_.predationSynthesis && !idx.empty()) {
+                Individual sy;
+                sy.genome = synthesize();
+                sy.id = nextId_++;
+                sy.origin = "síntese";
+                fresh.push_back(std::move(sy));
+                slots.push_back(idx[0]);
+            }
+            if (!fresh.empty()) {
+                evaluateNew(fresh);
+                for (size_t k = 0; k < fresh.size(); ++k) pop_[slots[k]] = fresh[k];
+            }
+        }
+        // Estatísticas, melhor de todos e mutação variável (como no AG de espécies).
+        std::vector<double> fit;
+        for (const Individual& ind : pop_) fit.push_back(ind.fitness);
+        std::sort(fit.begin(), fit.end());
+        const Individual& b = best();
+        if (b.fitness > bestSoFar_ + 1e-9) {
+            bestSoFar_ = b.fitness;
+            bestEver_ = b;
+            lastGlobalImprovement_ = generation_;
+            if (cfg_.variableMutation) mutationScale_ = 1.0;
+        } else if (cfg_.variableMutation && (generation_ - lastGlobalImprovement_) % cfg_.varMutPatience == 0 &&
+                   generation_ != lastGlobalImprovement_) {
+            mutationScale_ = std::min(cfg_.varMutMax, mutationScale_ * cfg_.varMutFactor);
+        }
+        st.best = fit.back();
+        st.mean = std::accumulate(fit.begin(), fit.end(), 0.0) / fit.size();
+        st.median = fit[fit.size() / 2];
+        st.species = frontSize;  // no AFPO: tamanho da frente de Pareto
+        st.bestDistance = b.metrics.fitness;
+        st.bestVoxels = b.voxels;
+        st.bestMuscles = b.muscles;
+        st.bestHidden = b.genome.hiddenCount();
+        st.bestConns = b.genome.enabledConnCount();
+        st.bestAge = b.age;
+        st.bestEnergy = b.energy;
+        st.mutationScale = mutationScale_;
+        st.compatThreshold = 0.0;
+        st.evaluations = evaluations_;
+        st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        onGeneration(st, *this);
     }
 }
 
