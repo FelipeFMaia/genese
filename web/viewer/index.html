@@ -68,6 +68,7 @@
       .legend { display: none; }
       .hud { left: 16px; }
     }
+    .livebox { display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: 0.85; cursor: pointer; white-space: nowrap; }
   </style>
   <script type="importmap">
     {
@@ -112,6 +113,7 @@
       <option value="2">2×</option>
     </select>
     <select id="pick"></select>
+    <label class="livebox" title="Re-simula a criatura no navegador com o núcleo C++ compilado para WebAssembly, em vez de tocar o replay gravado"><input id="live" type="checkbox" /> ao vivo (WASM)</label>
   </div>
 
   <script type="module" src="./main.js"></script>

@@ -70,7 +70,7 @@ Itens marcados com *(futuro)* ainda não existem.
 │   ├── replay/               # `genese-replay`: criaturas feitas à mão
 │   └── bench/                # `genese-bench`: custo por avaliação
 ├── gpu/                      # física em CUDA: physics_gpu.cuh (kernels), gpu_eval.* (avaliador), sim_batch.cu (validação)
-├── wasm/                     # (futuro) bindings Emscripten (embind) do núcleo
+├── wasm/                     # live.cpp: bindings embind (criatura ao vivo no navegador)
 ├── web/                      # viewer/ e gallery/ (Three.js); site completo na fase 4
 ├── experiments/              # configs (JSON) dos experimentos E1–E7 + scripts
 ├── analysis/                 # Python (matplotlib) apenas para gerar gráficos
@@ -324,6 +324,7 @@ Protocolo: mesmo orçamento de avaliações por braço; reportar mediana e inter
   - [ ] AFPO no zoológico (MAP-Elites) e população final gravada para medir variabilidade.
   - [x] Passada de confirmação na CPU (`experiments/confirmar_cpu.py`; erro GPU × CPU de 4% em média, até 28%).
   - [x] Build WASM (Emscripten 7.0.0) e teste de determinismo nativo × WASM (`tests/determinism_wasm.sh`): idênticos bit a bit.
+  - [x] Criatura ao vivo no navegador: `Evaluation` incremental, `wasm/live.cpp` (embind), chave "ao vivo (WASM)" no visualizador; nota do navegador = nota gravada.
   - [ ] Rodada longa B, 500 gerações, sementes 4 a 6 (`experiments/longo500.sh`, 10/11). Mais sementes para A × B depois.
   - [ ] Nota robusta (várias tentativas), capotado por "voltas por segundo", controle de simetria contra CPPNs aleatórias.
   - [ ] Experimentos E1–E4 com ≥ 5 sementes. *Entrega: trabalho apresentável.*

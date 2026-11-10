@@ -357,6 +357,15 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
 - **Passada de confirmação na CPU** (`experiments/confirmar_cpu.py`): tira os campeões repetidos de `best.jsonl`, junta a população final e reavalia tudo na CPU e na GPU (`genese-gpu-check --csv`, agora com fila de threads limitada aos núcleos). Validada no `p5B_s1`: 38 campeões distintos em 250 gerações; o campeão final dá **20,23 m na CPU** (o mesmo do DIARIO) contra 20,92 na GPU; nenhum inválido na CPU. Erro GPU × CPU: **4,1% em média**, 4 de 37 acima de 10%, o pior com 28% (um campeão que dava 17,9 m na GPU e 14,0 m na CPU). A reavaliação na GPU reproduz exatamente a nota gravada (a GPU é determinística consigo mesma). Custo: ~16 s de CPU por genoma; ~3 min por rodada com 4 threads.
 - **Primeiro build WASM** (Emscripten 7.0.0, em `~/emsdk`): `emcmake cmake -B build-wasm && cmake --build build-wasm`. Por enquanto só o `genese-detcheck` (impressão digital da simulação). **Teste de determinismo nativo × WASM** (`tests/determinism_wasm.sh`): hashes das posições da lagarta, do quadrúpede e do bloco, mais nota e métricas com 17 dígitos de 2 genomas evoluídos em 20 s: **idênticos bit a bit**. A decisão D7 está comprovada na prática, inclusive na dinâmica caótica.
 
+## 2026-11-10 — A criatura ao vivo no navegador (WASM + visualizador)
+
+- **Objetivo:** fechar o caminho treino → site. O site não deve tocar vídeos: deve receber o genoma e simular no navegador com o mesmo C++.
+- **Refatoração sem mudar resultado:** o laço de `evaluate()` virou a classe `Evaluation` (um quadro por `step()`, mesma ordem de operações). Conferido: hashes das criaturas feitas à mão e nota/métricas com 17 dígitos **idênticos** aos de antes.
+- **`wasm/live.cpp` (embind):** `LiveCreature(genoma ou preset, grade, duração)` com `header()` (o mesmo formato dos replays), `step(n)`, `positions()` e `result()`. Módulo de **94 KB** (`web/viewer/wasm/`). No node, o campeão do `p5B_s1` dá **20,23148218066861 m**, o mesmo número do nativo, simulando 20 s em 13 s (mais rápido que o tempo real, com a máquina ocupada).
+- **Visualizador:** chave "ao vivo (WASM)" (ou `?live=1`). Um Web Worker (`live_worker.js`) simula e manda lotes de quadros; a tela os anexa a um "replay que cresce", então pele, cores, rastro e câmera funcionam sem mudança. No fim, a nota do navegador é comparada com a gravada. **Teste no Chrome:** `p5B_s1_g249` deu 10,13 m "✓ igual ao gravado"; o modo normal continua funcionando.
+- **Teste automático do visualizador:** `tests/viewer_snap.mjs` (Chrome sem janela controlado pelo DevTools; espera a simulação ao vivo terminar e fotografa).
+- **Notado:** os replays das criaturas feitas à mão são da física antiga (a lagarta gravada faz 3,17 m; ao vivo, com a física atual, 3,53 m). Regerar com `genese-replay --world all`.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.

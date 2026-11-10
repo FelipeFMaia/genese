@@ -1,0 +1,153 @@
+// =============================================================================
+// live.cpp — Ponte (embind) entre o núcleo C++ e o navegador: criatura AO VIVO
+// -----------------------------------------------------------------------------
+// O site não toca vídeos nem replays gravados: ele recebe o GENOMA de uma
+// criatura e simula a física no próprio navegador, com este mesmo código C++
+// compilado para WebAssembly (decisão D1). Como o build WASM é idêntico bit a
+// bit ao nativo (tests/determinism_wasm.sh), o bicho anda exatamente como andou
+// durante a evolução, e a nota calculada aqui é a nota "oficial" da CPU.
+//
+// Caminho de um genoma até a tela (o mesmo de Evolution::evaluateOne):
+//   JSON → Genome → expressBody (CPPN avaliada em cada célula) → VoxelGrid
+//   → SoftBody (pontos, molas, volume) + controle (frequência, força, fases)
+//   → Evaluation::step() quadro a quadro → posições para o Three.js.
+//
+// Uso no JavaScript (ver web/viewer/live_worker.js):
+//   const c = new Module.LiveCreature(textoDoGenomaOuNomeDoPreset, 10, 20.0);
+//   if (!c.ok()) erro(c.error());
+//   const cabecalho = JSON.parse(c.header());   // voxels, nº de pontos, ritmo...
+//   while (c.step(2)) { const pos = c.positions().slice(); ... }
+//   const resultado = JSON.parse(c.result());  // nota, validade, métricas
+//   c.delete();                                // embind: liberar a memória do C++
+// =============================================================================
+#include <emscripten/bind.h>
+#include <emscripten/val.h>
+
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "body/presets.hpp"
+#include "eval/evaluate.hpp"
+#include "evo/neat.hpp"
+#include "genome/cppn.hpp"
+
+using namespace genese;
+
+class LiveCreature {
+public:
+    /// `source`: o texto JSON de um genoma (começa com '{') ou o nome de uma
+    /// criatura feita à mão ("lagarta", "quadrupede", "bloco").
+    /// `resolution`: a grade usada na evolução (10). `duration`: segundos simulados (20).
+    LiveCreature(const std::string& source, int resolution, double duration) : world_(worldByName("plains")) {
+        VoxelGrid grid;
+        OpenLoopController ctrl = defaultController(params_);
+        if (!source.empty() && source[0] == '{') {
+            Genome g;
+            if (!Genome::fromJson(source, g)) { error_ = "genoma ilegível"; return; }
+            BodySpec spec;
+            spec.resolution = resolution;
+            spec.minFill = 0.0;  // genoma vindo de arquivo: mostrar mesmo se for pequeno
+            grid = expressBody(g, spec);
+            ctrl = controllerFor(g, params_);
+        } else {
+            grid = presets::byName(source);
+        }
+        if (grid.countFilled() == 0) { error_ = "corpo vazio"; return; }
+        if (grid.count(Material::Muscle) == 0) { error_ = "sem músculo"; return; }
+        body_ = std::make_unique<SoftBody>(grid, params_, ctrl);
+        eval_ = std::make_unique<Evaluation>(*body_, params_, world_, duration);
+        positions_.resize(static_cast<size_t>(body_->numPoints()) * 3);
+        copyPositions();
+    }
+
+    bool ok() const { return body_ != nullptr; }
+    std::string error() const { return error_; }
+
+    /// Cabeçalho no mesmo formato dos replays (core/io/replay_writer.hpp), sem os
+    /// quadros: o visualizador reaproveita todo o código de desenho.
+    std::string header() const {
+        if (!body_) return "{}";
+        const OpenLoopController& c = body_->controller();
+        std::string s;
+        char buf[256];
+        std::snprintf(buf, sizeof buf,
+                      "{\"version\":1,\"world\":\"%s\",\"voxelSize\":%.6g,\"fps\":30,\"frequency\":%.17g,"
+                      "\"amplitude\":%.17g,\"settleTime\":%.6g,\"rampTime\":%.6g,\"numPoints\":%d,\"voxels\":[",
+                      world_.name.c_str(), params_.voxelSize, c.frequency, c.amplitude, c.settleTime, c.rampTime,
+                      body_->numPoints());
+        s += buf;
+        const auto& vox = body_->voxels();
+        for (size_t i = 0; i < vox.size(); ++i) {
+            const auto& v = vox[i];
+            std::snprintf(buf, sizeof buf, "%s[%d,%d,%d,%d,%d,%d,%d,%d,%d,%.5f,%d,%d,%d]", i ? "," : "", v.corner[0],
+                          v.corner[1], v.corner[2], v.corner[3], v.corner[4], v.corner[5], v.corner[6], v.corner[7],
+                          static_cast<int>(v.material), v.phase, v.gx, v.gy, v.gz);
+            s += buf;
+        }
+        s += "]}";
+        return s;
+    }
+
+    /// Avança até `frames` quadros (1 quadro = 1/60 s). Devolve false quando a
+    /// avaliação terminou (tempo esgotado ou criatura desclassificada).
+    bool step(int frames) {
+        if (!eval_) return false;
+        bool more = true;
+        for (int i = 0; i < frames && more; ++i) more = eval_->step();
+        copyPositions();
+        return more;
+    }
+
+    double time() const { return body_ ? body_->time() : 0.0; }
+
+    /// Posições x,y,z de todos os pontos (float, em metros). É uma VISTA da memória
+    /// do WASM: o JavaScript deve copiá-la (.slice()) antes do próximo step().
+    emscripten::val positions() const {
+        return emscripten::val(emscripten::typed_memory_view(positions_.size(), positions_.data()));
+    }
+
+    /// Nota e métricas (parciais até o fim; finais depois que step() devolver false).
+    std::string result() const {
+        if (!eval_) return "{\"valid\":false,\"reason\":\"" + error_ + "\"}";
+        const EvalResult r = eval_->finish();
+        char buf[512];
+        std::snprintf(buf, sizeof buf,
+                      "{\"done\":%s,\"valid\":%s,\"reason\":\"%s\",\"fitness\":%.17g,\"feet\":%.6g,"
+                      "\"straightness\":%.6g,\"path\":%.6g,\"airborne\":%.6g,\"tilted\":%.6g,\"time\":%.6g}",
+                      eval_->done() ? "true" : "false", r.valid ? "true" : "false", r.reason.c_str(), r.fitness,
+                      r.feet, r.straightness, r.pathLength, r.airborne, r.tilted, body_->time());
+        return buf;
+    }
+
+private:
+    void copyPositions() {
+        const auto& x = body_->positions();
+        for (size_t i = 0; i < x.size(); ++i) {
+            positions_[3 * i] = static_cast<float>(x[i].x);
+            positions_[3 * i + 1] = static_cast<float>(x[i].y);
+            positions_[3 * i + 2] = static_cast<float>(x[i].z);
+        }
+    }
+
+    // A ordem importa: body_ e eval_ guardam referências para params_ e world_.
+    SimParams params_;
+    WorldParams world_;
+    std::unique_ptr<SoftBody> body_;
+    std::unique_ptr<Evaluation> eval_;
+    std::vector<float> positions_;
+    std::string error_;
+};
+
+EMSCRIPTEN_BINDINGS(genese_live) {
+    emscripten::class_<LiveCreature>("LiveCreature")
+        .constructor<const std::string&, int, double>()
+        .function("ok", &LiveCreature::ok)
+        .function("error", &LiveCreature::error)
+        .function("header", &LiveCreature::header)
+        .function("step", &LiveCreature::step)
+        .function("time", &LiveCreature::time)
+        .function("positions", &LiveCreature::positions)
+        .function("result", &LiveCreature::result);
+}

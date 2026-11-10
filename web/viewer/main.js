@@ -145,6 +145,7 @@ let playing = params.get('auto') !== '0';
 let speed = 1;
 let comStart = null;
 let lastCom = null, velSmooth = 0;
+let live = null;        // modo ao vivo: { worker, base, header, replay, done, result } (ver startLive)
 
 const ui = {
   title: document.getElementById('title'), subtitle: document.getElementById('subtitle'),
@@ -152,6 +153,7 @@ const ui = {
   dist: document.getElementById('s-dist'), vel: document.getElementById('s-vel'), fit: document.getElementById('s-fit'),
   play: document.getElementById('play'), scrub: document.getElementById('scrub'), time: document.getElementById('time'),
   speed: document.getElementById('speed'), pick: document.getElementById('pick'),
+  live: document.getElementById('live'),
 };
 ui.play.onclick = () => { playing = !playing; updatePlayButton(); };
 ui.speed.onchange = () => { speed = parseFloat(ui.speed.value); };
@@ -161,6 +163,8 @@ ui.scrub.oninput = () => {
   resetTrailTo(simTime);
 };
 ui.pick.onchange = () => load(ui.pick.value);
+ui.live.checked = params.get('live') === '1';
+ui.live.onchange = () => load(ui.pick.value);
 function updatePlayButton() { ui.play.textContent = playing ? '❚❚ Pausar' : '▶︎ Tocar'; }
 
 // ----------------------------------------------------------------------------
@@ -306,13 +310,20 @@ function resetTrailTo(t) {
 // ----------------------------------------------------------------------------
 async function load(file) {
   const r = await (await fetch(`data/${file}`)).json();
+  if (ui.live.checked) { startLive(r); return; }
+  stopLive();
+  setupReplay(r);
+}
+
+/// Monta a cena para um replay (gravado, ou crescendo no modo ao vivo).
+function setupReplay(r) {
   replay = r;
   buildCreature(r);
   buildTrail(r);
   simTime = params.has('t') ? parseFloat(params.get('t')) : 0;
 
   const kSettle = Math.round(r.settleTime * r.fps);
-  comStart = frameCom(kSettle);
+  comStart = r.frames.length > kSettle ? frameCom(kSettle) : null;  // ao vivo: calculado quando chegar
   lastCom = null;
   resetTrailTo(simTime);
 
@@ -333,6 +344,65 @@ async function load(file) {
   camera.position.set(com.x + dist * 0.55, dist * 0.62, com.z + dist * 0.75);
   controls.update();
   updatePlayButton();
+}
+
+// ----------------------------------------------------------------------------
+// Modo ao vivo: a física roda no navegador (live_worker.js + wasm/live.cpp)
+// ----------------------------------------------------------------------------
+// Em vez de tocar os quadros gravados, mandamos o GENOMA do replay para um Web
+// Worker, que simula com o mesmo C++ da evolução (compilado para WASM) e devolve
+// lotes de quadros. Eles são anexados a um "replay que cresce", então todo o
+// resto (pele, cores, rastro, câmera) funciona igual. No fim, a nota calculada
+// no navegador é comparada com a gravada: devem ser idênticas (determinismo D7).
+function stopLive() {
+  if (live) { live.worker.terminate(); live = null; }
+}
+
+function startLive(base) {
+  stopLive();
+  // Genoma (criaturas evoluídas) ou nome da criatura feita à mão ("lagarta_plains" → "lagarta").
+  const source = base.genome ? JSON.stringify(base.genome) : (base.name || '').split('_')[0];
+  const resolution = base.grid ?? Number(params.get('grid') ?? 10);
+  const duration = base.times.at(-1);  // a mesma duração do replay, para comparar as notas
+  const worker = new Worker('./live_worker.js', { type: 'module' });
+  live = { worker, base, header: null, replay: null, done: false, result: null, pending: null };
+  ui.fit.textContent = 'simulando no navegador…';
+  worker.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'header') {
+      live.header = m.header;
+    } else if (m.type === 'frames') {
+      if (live.replay) {
+        live.replay.times.push(...m.times);
+        live.replay.frames.push(...m.frames);
+        return;
+      }
+      // Primeiros quadros: só monta a cena quando houver pelo menos 2 (interpolação).
+      const p = live.pending ?? { times: [], frames: [] };
+      p.times.push(...m.times);
+      p.frames.push(...m.frames);
+      live.pending = p;
+      if (p.times.length < 2) return;
+      live.replay = { ...live.header, name: base.name, title: base.title, subtitle: base.subtitle,
+                      genome: base.genome, valid: true, fitness: NaN, times: p.times, frames: p.frames };
+      setupReplay(live.replay);
+      ui.fit.textContent = 'simulando no navegador…';
+    } else if (m.type === 'done') {
+      live.done = true;
+      live.result = m.result;
+      const r = m.result;
+      let txt = r.valid ? `${r.fitness.toFixed(2)} m (ao vivo)` : `inválido (${r.reason})`;
+      if (base.genome && typeof base.fitness === 'number' && r.valid) {
+        txt += Math.abs(r.fitness - base.fitness) < 1e-4 ? ' ✓ igual ao gravado' : ` ≠ gravado ${base.fitness.toFixed(2)}`;
+      }
+      ui.fit.textContent = txt;
+      if (params.has('t')) { photoFrames = 3; requestAnimationFrame(tick); }  // modo foto: quadro final
+    } else if (m.type === 'error') {
+      ui.fit.textContent = `erro: ${m.message}`;
+    }
+  };
+  worker.onerror = (e) => { ui.fit.textContent = `erro no worker: ${e.message}`; };
+  worker.postMessage({ source, resolution, duration });
 }
 
 async function init() {
@@ -377,15 +447,18 @@ const clock = new THREE.Clock();
 // estáticas (README, testes visuais automáticos) sem gastar GPU à toa.
 let photoFrames = params.has('t') ? 3 : Infinity;
 function tick() {
-  if (photoFrames-- > 0) requestAnimationFrame(tick);
+  // (no modo foto ao vivo, continua até a simulação terminar)
+  if (photoFrames-- > 0 || (live && !live.done)) requestAnimationFrame(tick);
   const dt = Math.min(clock.getDelta(), 0.05);
   if (!replay) return;
 
   const tEnd = replay.times.at(-1);
+  const liveRunning = live && !live.done;  // ao vivo: os quadros ainda estão chegando
   if (playing) {
     simTime += dt * speed;
-    if (simTime > tEnd + 1.0) { simTime = 0; resetTrailTo(0); lastCom = null; }  // pausa de 1 s e recomeça
+    if (!liveRunning && simTime > tEnd + 1.0) { simTime = 0; resetTrailTo(0); lastCom = null; }  // pausa de 1 s e recomeça
   }
+  if (liveRunning && playing && simTime > tEnd) simTime = tEnd;  // a reprodução espera a simulação
   const t = Math.min(simTime, tEnd);
 
   // (1) Posições simuladas interpoladas → (2) pele subdividida.
@@ -427,7 +500,11 @@ function tick() {
     refreshTrail();
   }
 
-  const dist = t >= replay.settleTime ? Math.hypot(com.x - comStart.x, com.z - comStart.z) : 0;
+  if (!comStart) {
+    const kSettle = Math.round(replay.settleTime * replay.fps);
+    if (replay.frames.length > kSettle) comStart = frameCom(kSettle);
+  }
+  const dist = t >= replay.settleTime && comStart ? Math.hypot(com.x - comStart.x, com.z - comStart.z) : 0;
   if (lastCom && dt > 0 && playing) {
     const v = Math.hypot(com.x - lastCom.x, com.z - lastCom.z) / (dt * speed);
     velSmooth += (v - velSmooth) * 0.05;

@@ -29,6 +29,7 @@
 #include "../body/voxel_grid.hpp"
 #include "../control/open_loop.hpp"
 #include "../physics/params.hpp"
+#include "../math/rotation.hpp"
 #include "../physics/soft_body.hpp"
 
 namespace genese {
@@ -61,6 +62,41 @@ struct EvalResult {
     double muscleWork = 0.0;   ///< trabalho mecânico positivo dos músculos [J]
     double costOfTransport = 0.0; ///< trabalho ÷ (peso × deslocamento): eficiência (menor = melhor)
     double speed = 0.0;        ///< velocidade média = deslocamento ÷ tempo [m/s]
+};
+
+/// Avaliação incremental: um quadro por chamada de step(). É o que `evaluate()` usa
+/// por dentro e o que o site usa para mostrar a criatura AO VIVO (WASM), com a
+/// garantia de que a nota no navegador é exatamente a da evolução (mesmo código).
+/// Uso: Evaluation ev(body, p, w, T); while (ev.step()) { ... }; EvalResult r = ev.finish();
+class Evaluation {
+public:
+    Evaluation(SoftBody& body, const SimParams& params, const WorldParams& world, double duration,
+               Recorder* rec = nullptr);
+    /// Avança um quadro. Devolve false quando a avaliação acabou (tempo esgotado ou
+    /// criatura desclassificada pelo anti-trapaça).
+    bool step();
+    bool done() const { return done_; }
+    int frame() const { return frame_; }
+    /// Resultado final (pode ser chamado a qualquer momento; antes do fim, é parcial).
+    EvalResult finish() const;
+    /// Centro de massa no fim do assentamento (válido depois de settleFrames quadros).
+    const Vec3& comStart() const { return r_.comStart; }
+    bool settled() const { return frame_ >= settleFrames_; }
+
+private:
+    SoftBody& body_;
+    const SimParams& params_;
+    const WorldParams& world_;
+    Recorder* rec_;
+    EvalResult r_;
+    bool done_ = false, emptyBody_ = false;
+    int frame_ = 0, totalFrames_ = 0, settleFrames_ = 0;
+    // Estado das métricas de comportamento (eram variáveis locais do laço).
+    std::vector<Vec3> rest_;
+    Vec3 restCom_, lastCom_;
+    Quat q_, qWindow_, qStart_;  // orientação "média" do corpo (Müller et al. 2016)
+    int tiltedFrames_ = 0, tiltMeasured_ = 0, airborneFrames_ = 0, measuredFrames_ = 0;
+    double workAtStart_ = 0.0, feetSum_ = 0.0;
 };
 
 /// Simula `duration` segundos (incluindo o assentamento) e devolve a avaliação.

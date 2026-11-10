@@ -47,6 +47,18 @@ target_link_libraries(genese-detcheck PRIVATE genese_core)
 # (-fno-fast-math -ffp-contract=off, acima). Os bindings do site (embind) virão na fase 4.
 if(EMSCRIPTEN)
   target_link_options(genese-detcheck PRIVATE -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1)
+  # Módulo do site: criatura ao vivo (wasm/live.cpp). Sai como ES module
+  # (genese-live.mjs + .wasm), carregado por um Web Worker do visualizador.
+  add_executable(genese-live wasm/live.cpp)
+  target_link_libraries(genese-live PRIVATE genese_core)
+  set_target_properties(genese-live PROPERTIES SUFFIX ".mjs")
+  target_link_options(genese-live PRIVATE -lembind -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker,node
+                      -sALLOW_MEMORY_GROWTH=1)
+  # Copia para o visualizador depois de cada build.
+  add_custom_command(TARGET genese-live POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/web/viewer/wasm
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE_DIR:genese-live>/genese-live.mjs
+            $<TARGET_FILE_DIR:genese-live>/genese-live.wasm ${CMAKE_SOURCE_DIR}/web/viewer/wasm/)
   return()
 endif()
 
