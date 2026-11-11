@@ -416,6 +416,14 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
   Leitura: o falloff forte não cria estrutura, só arredonda o envelope (troca o cubo por uma bola). O cubo vem da combinação CPPN de baixa frequência + caixa pequena + piso de 25%.
 - **O Literato (revisão):** Lehman & Stanley 2011: com competição global, as criaturas convergem para uma morfologia; a diversidade veio de competição local / novidade morfológica. Medvet 2021: em VSRs, a representação pesa mais que o algoritmo. Nenhum trabalho mostra que mais gerações, sozinhas, tiram uma linhagem de uma forma travada. Métrica proposta: "branching index" = 1 − volume ÷ volume do casco convexo (Corucci et al. 2017).
 
+## 2026-11-11 — Triagem (força × piso de tamanho): resultado e leitura
+
+- **Distâncias (CPU, semente 6, 500 gerações):** T1 (6%, piso 25%) 21,17 m · T2 (20%, piso 10%) **29,19 m** (recorde, 139 voxels) · T3 (6%, piso 10%) 18,08 m · referência L500_s6 (20%, piso 25%) 26,32 m.
+- **Formas:** os quatro campeões têm **o mesmo motivo**: uma **cunha** (a caixa cortada por um plano) com a **sola serrilhada** ("pezinhos"). Medidas: ramificação (1 − volume ÷ casco convexo) de 0,14 a 0,28; 34 a 49% dos voxels na casca da grade. Com 6%, a evolução compensou fazendo o corpo quase todo de músculo (489 de 496 em T1).
+- **Ressalva do desenho:** com a mesma semente, os braços partem de populações iniciais quase iguais (o sorteio é o mesmo; só o piso filtra diferente). Parte da semelhança pode ser herança. Mas o mesmo motivo (cunha/tenda com sola) já apareceu em outras sementes (L500_s5, p5B_s3): é um **atrator** geral.
+- **Leitura:** nem a força do músculo nem o piso de tamanho tiraram a evolução do atrator. A cunha é a função mais simples da CPPN (um plano) recortada pela caixa, e a sola serrilhada funciona como uma **catraca** (dentes que agarram num sentido) — um jeito eficiente de andar **no plano**. Bate com Medvet 2021 (a representação pesa mais que o algoritmo) e com Lehman & Stanley 2011 (sem pressão por diversidade, converge para uma forma).
+- **Implicação:** no plano liso, a catraca é uma solução boa demais. Na literatura recente, pernas surgem quando o **terreno** as exige (Strgar 2024: terreno acidentado gera bípedes; EvoGym: estruturas de perna no Climber e no Carrier).
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
