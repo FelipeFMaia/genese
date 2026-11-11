@@ -366,6 +366,12 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
 - **Teste automático do visualizador:** `tests/viewer_snap.mjs` (Chrome sem janela controlado pelo DevTools; espera a simulação ao vivo terminar e fotografa).
 - **Notado:** os replays das criaturas feitas à mão são da física antiga (a lagarta gravada faz 3,17 m; ao vivo, com a física atual, 3,53 m). Regerar com `genese-replay --world all`.
 
+## 2026-11-10 — Rodada longa: resultado (B, 500 gerações, sementes 4 a 6)
+
+- **Distância final do campeão (20 s), na CPU:** s4 **18,25 m**, s5 **22,13 m**, s6 **26,32 m** (o melhor de todas as rodadas até hoje). Campeões distintos ao longo da rodada: 75, 31 e 40. Nenhum campeão final inválido; a s6 teve 1 campeão intermediário barrado pela CPU, e a s5 um caso caótico (13,8 m na GPU contra 2,75 m na CPU).
+- **A melhora continua depois da geração 250**, mas desacelera: a s6 foi de ~24,8 m (gen 160) a 26,3 m (gen 499); a s4 ficou parada em 14,7 m por ~3 h e saltou para 18 m nas últimas gerações.
+- **Formas (retratos na gen 499):** s4 = um bloco quase todo de **osso** com um "pé" de músculo embaixo; s5 = uma "asa"/tenda inclinada com um pezinho; s6 = uma "casinha" de músculo e osso com um pé. **Ainda sem pernas longas.** O dobro de gerações melhorou a distância e manteve a variedade de composição (de quase só osso a muito músculo), mas não criou membros.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.

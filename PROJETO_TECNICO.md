@@ -325,7 +325,7 @@ Protocolo: mesmo orçamento de avaliações por braço; reportar mediana e inter
   - [x] Passada de confirmação na CPU (`experiments/confirmar_cpu.py`; erro GPU × CPU de 4% em média, até 28%).
   - [x] Build WASM (Emscripten 7.0.0) e teste de determinismo nativo × WASM (`tests/determinism_wasm.sh`): idênticos bit a bit.
   - [x] Criatura ao vivo no navegador: `Evaluation` incremental, `wasm/live.cpp` (embind), chave "ao vivo (WASM)" no visualizador; nota do navegador = nota gravada.
-  - [ ] Rodada longa B, 500 gerações, sementes 4 a 6 (`experiments/longo500.sh`, 10/11). Mais sementes para A × B depois.
+  - [x] Rodada longa B, 500 gerações, sementes 4 a 6: 18,3 / 22,1 / 26,3 m na CPU; formas com "pé", ainda sem pernas longas.
   - [ ] Nota robusta (várias tentativas), capotado por "voltas por segundo", controle de simetria contra CPPNs aleatórias.
   - [ ] Experimentos E1–E4 com ≥ 5 sementes. *Entrega: trabalho apresentável.*
 - [x] **Fase 2,5:** física em CUDA (ver passo 3b). Pendente: métricas de comportamento (pés, retidão, rotação) na GPU, para o zoológico com eixos de marcha.
