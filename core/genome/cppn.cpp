@@ -362,8 +362,8 @@ double Genome::distance(const Genome& a, const Genome& b) {
 std::string Genome::toJson() const {
     std::string s;
     char buf[160];
-    std::snprintf(buf, sizeof buf, "{\"frequency\":%.17g,\"amplitude\":%.17g,\"ampFixed\":%d,\"separated\":%d,\"nodes\":[",
-                  frequency, amplitude, amplitudeFixed ? 1 : 0, separated ? 1 : 0);
+    std::snprintf(buf, sizeof buf, "{\"frequency\":%.17g,\"amplitude\":%.17g,\"ampFixed\":%d,\"bilateral\":%d,\"separated\":%d,\"nodes\":[",
+                  frequency, amplitude, amplitudeFixed ? 1 : 0, bilateral ? 1 : 0, separated ? 1 : 0);
     s += buf;
     for (size_t i = 0; i < nodes.size(); ++i) {
         std::snprintf(buf, sizeof buf, "%s[%d,%d,\"%s\",%d]", i ? "," : "", nodes[i].id, static_cast<int>(nodes[i].type),
@@ -393,6 +393,8 @@ bool Genome::fromJson(const std::string& js, Genome& out) {
         out.amplitude = std::strtod(js.c_str() + apos + 12, nullptr);  // ausente em genomas antigos: -1
     if (const size_t xpos = js.find("\"ampFixed\":"); xpos != std::string::npos && xpos < npos)
         out.amplitudeFixed = std::strtol(js.c_str() + xpos + 11, nullptr, 10) != 0;  // ausente: false
+    if (const size_t bpos = js.find("\"bilateral\":"); bpos != std::string::npos && bpos < npos)
+        out.bilateral = std::strtol(js.c_str() + bpos + 12, nullptr, 10) != 0;  // ausente: false
     if (const size_t spos = js.find("\"separated\":"); spos != std::string::npos && spos < npos)
         out.separated = std::strtol(js.c_str() + spos + 12, nullptr, 10) != 0;  // ausente: false
     // Nós
@@ -500,6 +502,18 @@ VoxelGrid expressBody(const Genome& g, const BodySpec& spec) {
                 in[3] = std::sqrt(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]) / std::sqrt(3.0);
                 in[4] = 1.0;
                 net.eval(in, out);
+                if (g.bilateral && in[0] < 0.0) {
+                    // Corpo simétrico: as saídas do CORPO (presença e materiais) vêm da
+                    // CPPN avaliada no ponto espelhado (|x|); a FASE (out[4], parte do
+                    // ritmo) fica a da avaliação com x de verdade. Com N par, as células
+                    // x e N−1−x têm coordenadas exatamente opostas, então o espelho é exato.
+                    // (d não muda com o sinal de x.)
+                    const double phaseOut = out[4];
+                    in[0] = -in[0];
+                    net.eval(in, out);
+                    in[0] = -in[0];
+                    out[4] = phaseOut;
+                }
                 if (!(out[0] - spec.centerFalloff * in[3] * in[3] > 0.0)) continue;  // presença (NaN também cai aqui)
                 Material m = Material::Soft;
                 if (out[2] > out[1] && out[2] >= out[3]) m = Material::Rigid;

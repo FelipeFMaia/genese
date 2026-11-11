@@ -38,10 +38,12 @@ inline OpenLoopController controllerFor(const Genome& g, const SimParams& sim) {
 }
 
 struct EvoConfig;
-/// Força fixa (não evoluída): grava no genoma o valor da rodada e o marca como não
-/// mutável. Não muda a física (é o mesmo valor que viria de sim.muscleAmplitude),
-/// mas torna o genoma autossuficiente para qualquer reavaliação posterior.
-void stampFixedAmplitude(Genome& g, const EvoConfig& cfg);
+/// Grava no genoma as escolhas da RODADA que mudam o corpo ou a física, para que ele
+/// seja autossuficiente em qualquer reavaliação posterior (replays, CPU, site):
+///  - força fixa (não evoluída): o valor da rodada, marcado como não mutável;
+///  - simetria bilateral (--bilateral).
+/// Chamado onde nascem genomas aleatórios (população inicial, imigrantes, genocídio).
+void stampRunGenes(Genome& g, const EvoConfig& cfg);
 
 struct Individual;
 
@@ -69,6 +71,7 @@ struct EvoConfig {
     // ----- NEAT -----
     MutationRates mutation;
     int initialExtraNodesMax = 3;     ///< nós ocultos aleatórios iniciais (0..max)
+    bool bilateral = false;           ///< corpo com simetria bilateral (ver Genome::bilateral)
     bool evolveAmplitude = false;     ///< força do músculo vira gene (senão: sim.muscleAmplitude fixo)
     int targetSpecies = 8;
     double compatThreshold = 1.0;     ///< ajustado automaticamente para manter ~targetSpecies

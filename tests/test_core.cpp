@@ -434,6 +434,47 @@ static void testAfpo() {
     CHECK(energyOk, "energia de manutenção fora de (0, 1]");
 }
 
+/// [16] Simetria bilateral (empurrão --bilateral): o CORPO sai espelhado pelo plano
+/// x = 0, mas o RITMO não é forçado a ser espelhado (as metades podem pulsar em tempos
+/// diferentes); a marca sobrevive ao JSON.
+static void testBilateral() {
+    std::printf("[16] Simetria bilateral do corpo (ritmo livre)\n");
+    Rng rng(2026);
+    InnovationTracker tr;
+    int bodies = 0, mirrored = 0, phaseDiffers = 0;
+    for (int t = 0; t < 200; ++t) {
+        Genome g = Genome::random(rng, tr, 3, false, true);
+        g.bilateral = true;
+        BodySpec sp;
+        sp.resolution = 10;
+        sp.minFill = 0.0;
+        const VoxelGrid b = expressBody(g, sp);
+        if (b.countFilled() == 0) continue;
+        ++bodies;
+        bool exact = true, anyPhase = false;
+        for (int z = 0; z < 10; ++z)
+            for (int y = 0; y < 10; ++y)
+                for (int x = 0; x < 5; ++x) {
+                    const Material a = b.material(x, y, z), c = b.material(9 - x, y, z);
+                    if (a != c) exact = false;
+                    if (a == Material::Muscle && c == Material::Muscle && b.phase(x, y, z) != b.phase(9 - x, y, z))
+                        anyPhase = true;
+                }
+        mirrored += exact ? 1 : 0;
+        phaseDiffers += anyPhase ? 1 : 0;
+    }
+    std::printf("    %d corpos: %d espelhados exatamente; %d com fases diferentes entre as metades\n", bodies,
+                mirrored, phaseDiffers);
+    // Só a "maior componente" pode quebrar o espelho (duas metades soltas e iguais).
+    CHECK(bodies > 50 && mirrored >= 0.9 * bodies, "corpos espelhados: %d de %d", mirrored, bodies);
+    CHECK(phaseDiffers > 0, "o ritmo nunca diferiu entre as metades (estaria espelhado à força)");
+    Genome g = Genome::random(rng, tr, 2, false, true), back;
+    g.bilateral = true;
+    CHECK(Genome::fromJson(g.toJson(), back) && back.bilateral, "a marca bilateral se perdeu no JSON");
+    g.bilateral = false;
+    CHECK(Genome::fromJson(g.toJson(), back) && !back.bilateral, "genoma comum virou bilateral no JSON");
+}
+
 int main() {
     testDetMath();
     testRng();
@@ -451,6 +492,7 @@ int main() {
     testSizeCost();
     testSeparatedGenome();
     testAfpo();
+    testBilateral();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

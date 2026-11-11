@@ -431,6 +431,12 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
 - **Resultado:** 9 campeões (L500, passo 5, triagem): de 0,27 a 0,97, **mediana 0,68**. 3.000 CPPNs aleatórias viáveis: **mediana 0,69** (10% a 90%: 0,45 a 0,90), iguais com piso de 25% ou 10%. O recorde (T2, 29,2 m) tem simetria **0,37**.
 - **Conclusão:** **a simetria não surgiu pela seleção**: os campeões são tão simétricos quanto o sorteio. A regularidade que aparece vem da CPPN, não da evolução. Isso justifica a simetria como "empurrão" explícito (o corpo recebe |x|; o ritmo continua com x, para não forçar as duas metades a pulsar juntas), sempre com um braço de controle sem ela.
 
+## 2026-11-11 — Simetria bilateral como empurrão (`--bilateral`), implementada e testada
+
+- **Como:** o genoma ganha a marca `bilateral`. As saídas do **corpo** vêm da CPPN avaliada em |x| (corpo espelhado pelo plano x = 0); a **fase** vem da avaliação com x de verdade (as metades podem pulsar em tempos diferentes: trote, passada alternada). A marca é gravada no genoma, como a força fixa (replays, confirmação na CPU e site desenham o mesmo corpo).
+- **Teste [16]:** 166 corpos aleatórios: 161 espelhados exatamente (os 5 restantes: duas metades soltas, das quais só a maior fica); 107 com fases diferentes entre as metades; a marca sobrevive ao JSON. O caminho sem simetria não mudou (AFPO do teste [15] idêntico). **58/58.**
+- **Ainda não rodada.** Plano: braço com simetria × controle sem, mesma semente e mesmo mundo, depois dos três mundos.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.

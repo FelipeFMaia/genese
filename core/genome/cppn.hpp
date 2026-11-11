@@ -128,6 +128,12 @@ public:
     /// varredura 20/14/10/6%). Assim cada genoma carrega a força com que foi avaliado,
     /// e replays, confirmação na CPU e o site não podem cair no padrão de 20% por engano.
     bool amplitudeFixed = false;
+    /// SIMETRIA BILATERAL (empurrão opcional): o CORPO é desenhado com |x| no lugar de x,
+    /// então sai espelhado pelo plano x = 0, como em quase todo animal. O RITMO continua
+    /// recebendo x com sinal: as duas metades podem pulsar em tempos diferentes (trote,
+    /// passada alternada), em vez de serem obrigadas a pulsar juntas. Fica gravado no
+    /// genoma para que replays, confirmação e o site desenhem o mesmo corpo.
+    bool bilateral = false;
     /// Genoma SEPARADO em corpo e ritmo (ver Part). Mutações e novas ligações respeitam
     /// as partes. false = genomas antigos (uma rede só, sem restrições).
     bool separated = false;

@@ -51,7 +51,7 @@ void MapElites::run(const std::function<void(const MapElitesStats&, const MapEli
             if (evaluations_ < cfg_.initialRandom || occupied.empty()) {
                 child.genome = randomViableGenome(rng_, tracker_, cfg_.base.initialExtraNodesMax, cfg_.base.evolveAmplitude,
                                                   cfg_.base.body);
-                stampFixedAmplitude(child.genome, cfg_.base);
+                stampRunGenes(child.genome, cfg_.base);
                 child.origin = "aleatório";
             } else {
                 const Elite& p1 = cells_[occupied[rng_.below(static_cast<uint32_t>(occupied.size()))]];

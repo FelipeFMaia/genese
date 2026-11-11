@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
+        else if (!std::strcmp(a, "--bilateral")) cfg.base.bilateral = true;  // corpo espelhado
         else if (!std::strcmp(a, "--falloff")) cfg.base.body.centerFalloff = std::atof(next());  // contra as paredes
         else if (!std::strcmp(a, "--muscle-amp")) cfg.base.sim.muscleAmplitude = std::atof(next());  // força fixa
         else if (!std::strcmp(a, "--min-fill")) cfg.base.body.minFill = std::atof(next());  // piso de tamanho (fração da grade)

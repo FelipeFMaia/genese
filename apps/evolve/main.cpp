@@ -5,7 +5,7 @@
 //   genese-evolve --name run1 --grid 6 --pop 120 --gens 60 --seed 1
 //                 --world plains --duration 6 --threads 4
 //                 [--no-varmut] [--no-synth] [--no-randpred] [--no-genocide]
-//                 [--mutation small|classic] [--min-fill 0.25] [--snapshot-every N] [--muscle-amp 0.20] [--falloff 0]
+//                 [--mutation small|classic] [--min-fill 0.25] [--snapshot-every N] [--muscle-amp 0.20] [--falloff 0] [--bilateral]
 //                 [--size-cost C]   (nota = distância × (1 − C·voxels/grade); Cheney 2013 usa C = 1)
 //                 [--material-cost M,S,R]  (custo por voxel de músculo, mole e osso; ex.: 1,0.35,0.2)
 //                 [--selection neat|afpo] [--no-protection]  (passo 5: AFPO + proteção do estreante)
@@ -92,6 +92,7 @@ int main(int argc, char** argv) {
             else { std::fprintf(stderr, "--selection deve ser neat ou afpo\n"); return 1; }
         }
         else if (!std::strcmp(a, "--no-protection")) cfg.afpoProtection = false;  // AFPO sem a proteção (braço de controle)
+        else if (!std::strcmp(a, "--bilateral")) cfg.bilateral = true;  // corpo espelhado (empurrão)
         else if (!std::strcmp(a, "--falloff")) cfg.body.centerFalloff = std::atof(next());  // presença − k·d² (contra as paredes)
         else if (!std::strcmp(a, "--muscle-amp")) cfg.sim.muscleAmplitude = std::atof(next());  // força fixa (fração linear)
         else if (!std::strcmp(a, "--min-fill")) cfg.body.minFill = std::atof(next());  // piso de tamanho (fração da grade)
@@ -117,14 +118,14 @@ int main(int argc, char** argv) {
         std::fprintf(c, "name=%s\nseed=%llu\ngrid=%d\npop=%d\ngens=%d\nworld=%s\nduration=%.2f\n"
                         "variableMutation=%d\npredationSynthesis=%d\npredationRandom=%d\ngenocide=%d\n"
                         "mutation=%s\nminFill=%.3f\nsizeCost=%.3f\ncostMuscle=%.3f\ncostSoft=%.3f\ncostRigid=%.3f\n"
-                        "selection=%s\nafpoProtection=%d\nmuscleAmp=%.3f\ncenterFalloff=%.3f\n",
+                        "selection=%s\nafpoProtection=%d\nmuscleAmp=%.3f\ncenterFalloff=%.3f\nbilateral=%d\n",
                      name.c_str(), static_cast<unsigned long long>(cfg.seed), cfg.body.resolution, cfg.populationSize,
                      cfg.generations, cfg.world.name.c_str(), cfg.evalDuration, cfg.variableMutation,
                      cfg.predationSynthesis, cfg.predationRandom, cfg.genocide,
                      cfg.mutation.style == MutationStyle::Classic ? "classic" : "small", cfg.body.minFill, cfg.sizeCost,
                      cfg.costMuscle, cfg.costSoft, cfg.costRigid,
                      cfg.selection == Selection::Afpo ? "afpo" : "neat", cfg.afpoProtection ? 1 : 0, cfg.sim.muscleAmplitude,
-                     cfg.body.centerFalloff);
+                     cfg.body.centerFalloff, cfg.bilateral ? 1 : 0);
         std::fclose(c);
     }
     std::FILE* log = std::fopen((outDir + "/log.csv").c_str(), "w");
