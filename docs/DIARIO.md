@@ -372,6 +372,21 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
 - **A melhora continua depois da geração 250**, mas desacelera: a s6 foi de ~24,8 m (gen 160) a 26,3 m (gen 499); a s4 ficou parada em 14,7 m por ~3 h e saltou para 18 m nas últimas gerações.
 - **Formas (retratos na gen 499):** s4 = um bloco quase todo de **osso** com um "pé" de músculo embaixo; s5 = uma "asa"/tenda inclinada com um pezinho; s6 = uma "casinha" de músculo e osso com um pé. **Ainda sem pernas longas.** O dobro de gerações melhorou a distância e manteve a variedade de composição (de quase só osso a muito músculo), mas não criou membros.
 
+## 2026-11-10 — Discussão: varredura da força do músculo e o que a fase 3 reaproveita
+
+- **Pergunta do Felipe:** faz sentido comparar músculo de 20%, 14%, 10% e 6%, mesmo levando vários dias de GPU?
+- **Resposta:** sim, e é o desenho certo. Os artigos não isolam essa variável: Cheney 2013 (~±6% linear, com membros) e os Xenobots (±14%) diferem também em grade (10³ × 8×8×7), restrições de construção, física e orçamento. Por isso, "14% não dá membros" **não é uma conclusão da literatura**: os Xenobots tinham restrições próprias, e Cheney 2018 (±14%) não descreve as formas. Uma curva dose-resposta com tudo o mais fixo (mesmas sementes 4 a 6, AFPO com proteção, 500 gerações) é uma comparação que os artigos **não** fazem, e vale como resultado próprio do trabalho.
+- **Custo:** cada nível ≈ 1 noite de GPU (3 sementes × 500 gerações, ~11 a 13 h). O nível de 20% já está feito (L500). Faltam 3 noites.
+- **Ordem proposta:** primeiro o extremo (**6%**). Se nem com 6% aparecerem membros, a força não é a causa e economizamos duas noites; se aparecerem, 14% e 10% localizam o limiar.
+- **Medir a forma com número, não só no olho:** "pés" (regiões de contato, já existe) e uma medida de protuberância (ex.: voxels ÷ casco convexo; membros deixam o corpo "não convexo"). A implementar antes da comparação.
+- **Tensão importante para a fase 3:** músculo fraco favorece pernas, mas pode não ter força para pular cercas ou subir degraus. Saída possível: a força como gene, com custo de energia proporcional (a evolução escolhe). Decidir depois da varredura.
+- **Reaproveitamento na fase 3 (trilhas com cercas e buracos, corrida, Arena):**
+  - **Reaproveitado inteiro:** física, CPPN e genoma separado, AFPO e operadores do professor, GPU, WASM ao vivo, visualizador, confirmação na CPU.
+  - **Novo, risco moderado:** terreno como **mapa de altura** (degraus, cercas baixas, buracos). Muda só o contato com o chão, em três lugares (CPU, GPU e WASM, que é a CPU). Atrito em parede vertical precisa de cuidado.
+  - **Novo, risco alto:** **Arena** (sumô). Exige colisão entre dois corpos moles, que hoje não existe; pode ser simplificada (pontos de um contra as caixas dos voxels do outro).
+  - **As criaturas da planície não vão, necessariamente, saber passar obstáculos:** é preciso evoluir **nas trilhas** (e talvez com sentidos, o controle de nível 2). A forma (pernas) ajuda; por isso a varredura vem antes.
+- **Plano:** GPU de noite com a varredura (não consome tempo de desenvolvimento); de dia, a física do terreno (mapa de altura) e o editor de trilha no visualizador.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
