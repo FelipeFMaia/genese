@@ -16,6 +16,12 @@ namespace genese {
 // -----------------------------------------------------------------------------
 // Avaliação
 // -----------------------------------------------------------------------------
+void stampFixedAmplitude(Genome& g, const EvoConfig& cfg) {
+    if (cfg.evolveAmplitude) return;
+    g.amplitude = cfg.sim.muscleAmplitude;
+    g.amplitudeFixed = true;
+}
+
 void Evolution::evaluateOne(Individual& ind, const EvoConfig& cfg) {
     const VoxelGrid grid = expressBody(ind.genome, cfg.body);
     ind.voxels = grid.countFilled();
@@ -78,6 +84,7 @@ Individual Evolution::makeRandom() {
     // como o add_random_individual do evosoro: nenhuma avaliação é gasta em "migalhas".
     ind.genome = randomViableGenome(rng_, tracker_, cfg_.initialExtraNodesMax, cfg_.evolveAmplitude, cfg_.body,
                                     cfg_.selection == Selection::Afpo);  // AFPO: corpo e ritmo separados
+    stampFixedAmplitude(ind.genome, cfg_);
     ind.id = nextId_++;
     ind.origin = "aleatório";
     return ind;
@@ -138,6 +145,7 @@ Genome Evolution::synthesize() const {
     // Força do músculo (se a população a evolui): mediana, como a frequência. Antes de
     // 2026-11-06 este gene era esquecido e o consenso ficava com a força fixa padrão.
     if (!amps.empty()) g.amplitude = median(amps);
+    g.amplitudeFixed = !pop_.empty() && pop_[0].genome.amplitudeFixed;  // força fixa: continua fixa
 
     // Genes da maioria, do mais frequente ao menos frequente (empate: inovação menor primeiro).
     std::vector<std::pair<int, int>> order;  // (−contagem, inovação)

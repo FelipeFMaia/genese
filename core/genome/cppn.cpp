@@ -261,7 +261,7 @@ bool Genome::opPerturbFrequency(Rng& rng, double sigma) {
 }
 
 bool Genome::opPerturbAmplitude(Rng& rng, double sigma) {
-    if (amplitude < 0.0) return false;  // este genoma não evolui a força
+    if (amplitude < 0.0 || amplitudeFixed) return false;  // este genoma não evolui a força
     amplitude = std::max(kMinAmp, std::min(kMaxAmp, amplitude + rng.normal(0.0, sigma)));
     return true;
 }
@@ -279,7 +279,7 @@ void Genome::mutate(Rng& rng, InnovationTracker& tracker, const MutationRates& r
     if (rng.chance(p(r.changeAct))) opChangeActivation(rng);             // (4) função de um nó
     if (rng.chance(p(r.toggleEnable))) opToggleConnection(rng);          // (5) liga/desliga
     if (rng.chance(p(r.freqPerturb))) opPerturbFrequency(rng, r.freqSigma);  // (6) ritmo
-    if (amplitude >= 0.0 && rng.chance(p(r.freqPerturb))) opPerturbAmplitude(rng, r.ampSigma);  // (7) força
+    if (amplitude >= 0.0 && !amplitudeFixed && rng.chance(p(r.freqPerturb))) opPerturbAmplitude(rng, r.ampSigma);  // (7) força
 }
 
 // ----- Estilo Small (evosoro): UMA mutação, tipo sorteado uniformemente -----
@@ -296,7 +296,7 @@ void Genome::mutateOne(Rng& rng, InnovationTracker& tracker, const MutationRates
     for (Op o : {Weight, AddConn, AddNode, ChangeAct, Toggle}) ops[n++] = o;
     if (part != kBodyPart) {
         ops[n++] = Freq;
-        if (amplitude >= 0.0) ops[n++] = Amp;
+        if (amplitude >= 0.0 && !amplitudeFixed) ops[n++] = Amp;
     }
     switch (ops[rng.below(static_cast<uint32_t>(n))]) {
         case Weight: opPerturbOneWeight(rng, r.weightSigma, part); break;
@@ -362,8 +362,8 @@ double Genome::distance(const Genome& a, const Genome& b) {
 std::string Genome::toJson() const {
     std::string s;
     char buf[160];
-    std::snprintf(buf, sizeof buf, "{\"frequency\":%.17g,\"amplitude\":%.17g,\"separated\":%d,\"nodes\":[", frequency,
-                  amplitude, separated ? 1 : 0);
+    std::snprintf(buf, sizeof buf, "{\"frequency\":%.17g,\"amplitude\":%.17g,\"ampFixed\":%d,\"separated\":%d,\"nodes\":[",
+                  frequency, amplitude, amplitudeFixed ? 1 : 0, separated ? 1 : 0);
     s += buf;
     for (size_t i = 0; i < nodes.size(); ++i) {
         std::snprintf(buf, sizeof buf, "%s[%d,%d,\"%s\",%d]", i ? "," : "", nodes[i].id, static_cast<int>(nodes[i].type),
@@ -391,6 +391,8 @@ bool Genome::fromJson(const std::string& js, Genome& out) {
     out.frequency = std::strtod(js.c_str() + fpos + 12, nullptr);
     if (const size_t apos = js.find("\"amplitude\":"); apos != std::string::npos && apos < npos)
         out.amplitude = std::strtod(js.c_str() + apos + 12, nullptr);  // ausente em genomas antigos: -1
+    if (const size_t xpos = js.find("\"ampFixed\":"); xpos != std::string::npos && xpos < npos)
+        out.amplitudeFixed = std::strtol(js.c_str() + xpos + 11, nullptr, 10) != 0;  // ausente: false
     if (const size_t spos = js.find("\"separated\":"); spos != std::string::npos && spos < npos)
         out.separated = std::strtol(js.c_str() + spos + 12, nullptr, 10) != 0;  // ausente: false
     // Nós

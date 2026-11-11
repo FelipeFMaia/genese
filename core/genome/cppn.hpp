@@ -124,6 +124,10 @@ public:
     /// FORÇA do músculo (amplitude da variação de tamanho), restrita a [0,05; 0,20].
     /// Negativo = "não evolui": usa o valor fixo de SimParams (genomas antigos e experimentos de controle).
     double amplitude = -1.0;
+    /// Força GRAVADA mas não mutável: usada quando a força é fixa na rodada (ex.: a
+    /// varredura 20/14/10/6%). Assim cada genoma carrega a força com que foi avaliado,
+    /// e replays, confirmação na CPU e o site não podem cair no padrão de 20% por engano.
+    bool amplitudeFixed = false;
     /// Genoma SEPARADO em corpo e ritmo (ver Part). Mutações e novas ligações respeitam
     /// as partes. false = genomas antigos (uma rede só, sem restrições).
     bool separated = false;

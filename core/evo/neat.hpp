@@ -37,6 +37,12 @@ inline OpenLoopController controllerFor(const Genome& g, const SimParams& sim) {
     return c;
 }
 
+struct EvoConfig;
+/// Força fixa (não evoluída): grava no genoma o valor da rodada e o marca como não
+/// mutável. Não muda a física (é o mesmo valor que viria de sim.muscleAmplitude),
+/// mas torna o genoma autossuficiente para qualquer reavaliação posterior.
+void stampFixedAmplitude(Genome& g, const EvoConfig& cfg);
+
 struct Individual;
 
 /// Como a próxima geração é escolhida.

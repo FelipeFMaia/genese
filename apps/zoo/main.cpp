@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
+        else if (!std::strcmp(a, "--muscle-amp")) cfg.base.sim.muscleAmplitude = std::atof(next());  // força fixa
         else if (!std::strcmp(a, "--min-fill")) cfg.base.body.minFill = std::atof(next());  // piso de tamanho (fração da grade)
         else if (!std::strcmp(a, "--seed")) cfg.base.seed = std::strtoull(next(), nullptr, 10);
         else if (!std::strcmp(a, "--threads")) cfg.base.threads = std::atoi(next());
