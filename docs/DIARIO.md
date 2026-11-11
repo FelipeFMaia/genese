@@ -398,6 +398,24 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
 - **Para a fase 3 (obstáculos):** os trabalhos com terreno usam controle em **malha fechada** (EvoGym, Strgar). Reforça o controle de nível 2 (sentidos) planejado.
 - **Mudança de código feita antes da varredura:** com força fixa, o genoma agora **grava** a força e a marca como não mutável (`amplitudeFixed`). Antes, um genoma de uma rodada de 6% seria reavaliado com 20% na confirmação, nos replays e no site, sem aviso. Opção nova `--muscle-amp`. A física das rodadas antigas não muda (o mesmo 0,20); 54/54 testes.
 
+## 2026-11-10 — Por que os bichos são "cubos cortados"? (olho do Felipe + medição)
+
+- **Observação do Felipe:** muitos bichos ainda são cubos ou pedaços de cubo; o melhor é "um cubo cortado na diagonal com pezinhos na face cortada".
+- **Medição nos campeões (gen 499 e passo 5):** 34 a 50% dos voxels estão na **casca externa da grade** (a camada encostada nas paredes); o campeão da s4 preenche duas paredes inteiras (100 de 100 células). 2 a 5 faces planas por corpo.
+- **Conta geométrica:** uma esfera de 422 voxels (o campeão da s6) tem raio ~4,7 voxels; a grade tem raio 5. Com o piso de 25% (≥ 250 voxels), o corpo mal cabe sem encostar nas paredes; não sobra espaço para "tronco + pernas".
+- **Achado:** a correção contra o fatiamento pelas paredes (`centerFalloff`, galeria de 4/11) **nunca foi ligada na evolução**. Agora existe `--falloff k` no `evolve` e no `zoo`.
+- **Calibração (3.000 CPPNs aleatórias, sem física):** um corpo aleatório viável ocupa em média **66% da grade**. O falloff só reduz a casca de forma relevante quando é forte, e aí também inviabiliza a maioria dos corpos:
+
+| k | viáveis (≥ 25%) | preenchimento médio | na casca | faces planas |
+|---|---|---|---|---|
+| 0 | 58% | 0,66 | 48% | 4,7 |
+| 4 | 36% | 0,55 | 38% | 3,5 |
+| 8 | 19% | 0,46 | 27% | 2,2 |
+| 12 | 8% | 0,38 | 18% | 1,1 |
+
+  Leitura: o falloff forte não cria estrutura, só arredonda o envelope (troca o cubo por uma bola). O cubo vem da combinação CPPN de baixa frequência + caixa pequena + piso de 25%.
+- **O Literato (revisão):** Lehman & Stanley 2011: com competição global, as criaturas convergem para uma morfologia; a diversidade veio de competição local / novidade morfológica. Medvet 2021: em VSRs, a representação pesa mais que o algoritmo. Nenhum trabalho mostra que mais gerações, sozinhas, tiram uma linhagem de uma forma travada. Métrica proposta: "branching index" = 1 − volume ÷ volume do casco convexo (Corucci et al. 2017).
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
