@@ -65,9 +65,9 @@ def main():
     threads = sys.argv[sys.argv.index("--threads") + 1] if "--threads" in sys.argv else "4"
     cfg = ler_config(pasta)
     # O verificador assume 10³ e o mundo plains; avisar se a rodada for outra coisa.
-    if cfg.get("grid", "10") != "10" or cfg.get("world", "plains") != "plains":
-        print("AVISO: o genese-gpu-check assume grade 10 e mundo plains; esta rodada usa",
-              cfg.get("grid"), cfg.get("world"))
+    # O verificador assume grade 10; o mundo é passado (antes de 11/11 ele assumia sempre plains).
+    if cfg.get("grid", "10") != "10":
+        print("AVISO: o genese-gpu-check assume grade 10; esta rodada usa", cfg.get("grid"))
 
     # (origem, geração inicial, geração final, nota GPU registrada, linha)
     itens, vistos = [], {}
@@ -97,7 +97,7 @@ def main():
     print("%s: %d campeões distintos + %d da população final; avaliando na CPU e na GPU..."
           % (pasta, n_campeoes, len(itens) - n_campeoes), flush=True)
     saida = subprocess.run([BIN, tmp, "--csv", "--max", str(len(itens)), "--threads", threads,
-                            "--duration", cfg.get("duration", "20")],
+                            "--duration", cfg.get("duration", "20"), "--world", cfg.get("world", "plains")],
                            capture_output=True, text=True)
     os.remove(tmp)
     if saida.returncode != 0:

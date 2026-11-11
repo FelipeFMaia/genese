@@ -424,6 +424,13 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
 - **Leitura:** nem a força do músculo nem o piso de tamanho tiraram a evolução do atrator. A cunha é a função mais simples da CPPN (um plano) recortada pela caixa, e a sola serrilhada funciona como uma **catraca** (dentes que agarram num sentido) — um jeito eficiente de andar **no plano**. Bate com Medvet 2021 (a representação pesa mais que o algoritmo) e com Lehman & Stanley 2011 (sem pressão por diversidade, converge para uma forma).
 - **Implicação:** no plano liso, a catraca é uma solução boa demais. Na literatura recente, pernas surgem quando o **terreno** as exige (Strgar 2024: terreno acidentado gera bípedes; EvoGym: estruturas de perna no Climber e no Carrier).
 
+## 2026-11-11 — A simetria surgiu sozinha? (medição; questão aberta desde a fase 2)
+
+- **Pergunta:** os campeões são mais simétricos (esquerda × direita) do que a CPPN já desenha por acaso? Só nesse caso dá para dizer que a seleção "escolheu" a simetria.
+- **Medida:** `bilateralSymmetry` (espelha o corpo pelo meio, no melhor de dois planos verticais, e conta os voxels que encontram o mesmo material do outro lado; 1 = espelho perfeito).
+- **Resultado:** 9 campeões (L500, passo 5, triagem): de 0,27 a 0,97, **mediana 0,68**. 3.000 CPPNs aleatórias viáveis: **mediana 0,69** (10% a 90%: 0,45 a 0,90), iguais com piso de 25% ou 10%. O recorde (T2, 29,2 m) tem simetria **0,37**.
+- **Conclusão:** **a simetria não surgiu pela seleção**: os campeões são tão simétricos quanto o sorteio. A regularidade que aparece vem da CPPN, não da evolução. Isso justifica a simetria como "empurrão" explícito (o corpo recebe |x|; o ritmo continua com x, para não forçar as duas metades a pulsar juntas), sempre com um braço de controle sem ela.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.

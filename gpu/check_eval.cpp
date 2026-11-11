@@ -10,6 +10,7 @@
 //   --csv:      CPU e GPU, mas a saída é CSV (usado por experiments/confirmar_cpu.py, a
 //               "passada de confirmação" no fim de cada rodada feita na GPU).
 //   --threads N: quantas avaliações de CPU ao mesmo tempo (padrão: nº de núcleos).
+//   --world W:   mundo da rodada (plains, ice, moon). Padrão: plains.
 // =============================================================================
 #include <atomic>
 #include <cmath>
@@ -40,6 +41,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--duration") && i + 1 < argc) cfg.evalDuration = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "--gpu-only")) gpuOnly = true;
         else if (!std::strcmp(argv[i], "--csv")) csv = true;
+        else if (!std::strcmp(argv[i], "--world") && i + 1 < argc) cfg.world = worldByName(argv[++i]);  // mundo da rodada
         else if (!std::strcmp(argv[i], "--threads") && i + 1 < argc) threads = std::atoi(argv[++i]);
     }
     std::vector<Individual> cpu, gpu;

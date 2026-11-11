@@ -338,7 +338,7 @@ Protocolo: mesmo orçamento de avaliações por braço; reportar mediana e inter
 - **Força do músculo e membros (varredura planejada, 10/11):** 20% (feito, L500), 6%, 10% e 14%, mesmas sementes 4 a 6, 500 gerações, AFPO com proteção. Começar por 6%. Medir a forma com números (pés, protuberância). Tensão com a fase 3: músculo fraco pode não pular obstáculos.
 - **Arena:** exige colisão entre corpos moles (não existe). Maior risco técnico da fase 3.
 - **Sensibilidade caótica do fitness:** medida na rodada A. Com músculo ±20%, depois de arredondar os pesos em 10⁻⁶ só 36% das elites dão o mesmo resultado, e 96 de 394 mudam mais de 25% (com ±10%: 65% iguais, 23 mudam mais de 25%). Considerar fitness = pior ou média de 2 ou 3 variações.
-- **Simetria emergente:** a mediana das elites (0,7–0,8) ainda precisa ser comparada com a de CPPNs aleatórias antes de se afirmar que "a simetria surgiu".
+- **Simetria emergente (medido em 11/11):** campeões com mediana 0,68 contra 0,69 de CPPNs aleatórias: a simetria **não** surgiu pela seleção. Candidata a empurrão explícito (corpo com |x|, ritmo com x), com controle.
 - Contraste rígido/mole fraco no Jacobi (§4.1).
 - Replays antigos (`proto1`, `zoo1`) não são reproduzíveis com o código atual (ativações mudaram).
 - Data da apresentação (o README da disciplina diz "SEMANA xxx de dezembro").

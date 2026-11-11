@@ -10,4 +10,4 @@ for n in "$@"; do
   grep -iE 'erro|error|nan|abort|fallback' runs/$n.out 2>/dev/null | tail -2
   tail -1 runs/$n.confirmacao.txt 2>/dev/null | grep -v gravado
 done
-tail -2 runs/triagem.log 2>/dev/null
+tail -2 runs/${LOG_NAME:-mundos}.log 2>/dev/null
