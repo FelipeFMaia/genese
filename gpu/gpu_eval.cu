@@ -73,7 +73,13 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
     // detector de velocidade. Motivo (DIARIO, 6/11): um campeão "chicoteava" com picos
     // de 13 a 26 m/s; na CPU passou de 25 m/s e foi desclassificado, na GPU ficou logo
     // abaixo e venceu. Com a margem, quem passa na GPU passa com folga na CPU.
-    P.maxSpeed = cfg.sim.maxSpeed * kGpuSpeedMargin;
+    // EXCEÇÃO nas pistas com obstáculos (12/11): as batidas em parede dão picos de 17 a
+    // 24 m/s mesmo na CPU, e a margem de 85% desclassificava ~20% dos bichos válidos —
+    // justamente os que enfrentam os obstáculos (medido pelo Coder: 41 × 51 válidos de
+    // 52; com margem 1,0, as discordâncias ficam simétricas, 5 × 4). Na pista, a GPU usa
+    // o mesmo limite da CPU; quem passar aqui e falhar lá é pego na confirmação na CPU
+    // (experiments/confirmar_cpu.py), obrigatória no fim de toda rodada.
+    P.maxSpeed = cfg.sim.maxSpeed * (cfg.world.terrain ? 1.0 : kGpuSpeedMargin);
     P.minVolumeRatio = cfg.sim.minVolumeRatio;
 
     const int totalFrames = static_cast<int>(std::lround(cfg.evalDuration / cfg.sim.frameDt));
