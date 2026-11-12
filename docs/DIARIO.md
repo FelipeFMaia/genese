@@ -487,6 +487,20 @@ Fontes lidas em texto completo: EvoGym (Bhatia 2021), Pigozzi et al. 2022 (GECCO
 - **Distância do campeão (CPU):** 33,09 · 30,99 · 30,16 m (mediana 30,99). **Controles sem simetria** com a mesma configuração (n = 2, ver auditoria): 31,53 (semente 7) e 29,19 m (semente 6).
 - **Leitura:** a simetria **não piorou** a locomoção e deu o recorde (33,09 m), mas com n = 3 contra n = 2 **não há diferença demonstrada**. Pela auditoria, faltam os controles das sementes 8 e 9 sem simetria (plano de consenso, item 1). Formas e medidas de forma: a analisar com o Felipe.
 
+## 2026-11-12 — Simetria: 4 pares completos (sementes 6 a 9)
+
+| Semente | Sem simetria | Com simetria | Diferença |
+|---|---|---|---|
+| 6 | 29,19 m (139 voxels) | 22,63 m (828) | −6,56 |
+| 7 | 31,53 m (277) | 33,09 m (194) | +1,56 |
+| 8 | 32,85 m (462) | 30,99 m (110) | −1,85 |
+| 9 | 20,21 m (228) | 30,16 m (500) | +9,94 |
+
+- **Distância:** média das diferenças +0,77 m, sinais divididos (2 a 2): **nenhum efeito demonstrado**, com n = 4 pares (um teste de Wilcoxon com 4 pares não chega a p < 0,05 em caso algum).
+- **Forma (medidas na geração 499; simetria só da forma, sem material):** os simétricos têm simetria 1,00 (como esperado); dois dos quatro controles também têm 1,00 de forma (os das sementes 8 e 9) — a forma pode sair simétrica sozinha, mesmo sem a imposição (a medida de 11/11, com material, dava mediana 0,68). Ramificação de 0,04 a 0,32 nos dois grupos; 38 a 61% na casca da grade.
+- **Retratos:** sem simetria: cunhas e cúpula. Com simetria: dois "zigurates" (pirâmides em degraus, sementes 7 e 8) e dois blocos/cunhas de osso (6 e 9). **Nenhum com pernas.**
+- **Leitura:** a simetria muda o estilo das formas (degraus simétricos), mas não tira a evolução do atrator "bloco/cunha" nem muda a distância. Isso reforça o diagnóstico da auditoria: o gargalo mais provável é o algoritmo (síntese e genocídio depois do Pareto; proteção sem limiar), a testar no E2-AFPO.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
