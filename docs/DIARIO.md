@@ -481,6 +481,12 @@ Fontes lidas em texto completo: EvoGym (Bhatia 2021), Pigozzi et al. 2022 (GECCO
 - **Achado do Coder:** os campeões da planície andam no eixo z e nem tocam a pista (o perfil é igual em toda a largura). Para semear a pista com eles, é preciso girá-los para +x.
 - **Auditoria:** `docs/AUDITORIA_ESTRATEGIA_2026-11-12.md` (Auditor 1), `docs/AUDITORIA_ESTRATEGIA_REPLICA_2026-11-12.md` (Auditor 2), `docs/AUDITORIA_CONSENSO_2026-11-12.md` (consenso e plano), `docs/AUDITORIA_COMPLETA_2026-11-12.md` e `docs/MAPA_PARA_AGENTES.md`. Principais pontos: síntese e genocídio agem depois do Pareto e apagam primeiro a novidade (ALTO); a proteção sem limiar rejuvenesce quase-clones; a nota é caótica (até 29,0 m na GPU contra 2,27 m na CPU); a conclusão "a Lua descobriu o pulo" estava errada (a geração 0 já ficava 86,5% no ar); o amortecimento global de 0,8 s⁻¹ não estava documentado e afeta o gelo e a Lua; erros de citação (Nadizar: 24 a 3.521 parâmetros, não "até 625"). Plano de consenso: controles da simetria → E2-AFPO (4 braços × 5 sementes) → radiação a partir de um ancestral comum (com a pista cega) → E5 sobre corpo fixo; site a partir de 24/11.
 
+## 2026-11-12 — Simetria bilateral imposta: resultado
+
+- **Configuração:** planície, T2 (músculo 20%, piso 10%), AFPO com proteção, 500 gerações, corpo espelhado (`--bilateral`), sementes 7, 8 e 9.
+- **Distância do campeão (CPU):** 33,09 · 30,99 · 30,16 m (mediana 30,99). **Controles sem simetria** com a mesma configuração (n = 2, ver auditoria): 31,53 (semente 7) e 29,19 m (semente 6).
+- **Leitura:** a simetria **não piorou** a locomoção e deu o recorde (33,09 m), mas com n = 3 contra n = 2 **não há diferença demonstrada**. Pela auditoria, faltam os controles das sementes 8 e 9 sem simetria (plano de consenso, item 1). Formas e medidas de forma: a analisar com o Felipe.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
