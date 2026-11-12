@@ -437,6 +437,24 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
 - **Teste [16]:** 166 corpos aleatórios: 161 espelhados exatamente (os 5 restantes: duas metades soltas, das quais só a maior fica); 107 com fases diferentes entre as metades; a marca sobrevive ao JSON. O caminho sem simetria não mudou (AFPO do teste [15] idêntico). **58/58.**
 - **Ainda não rodada.** Plano: braço com simetria × controle sem, mesma semente e mesmo mundo, depois dos três mundos.
 
+## 2026-11-11 — Três mundos: o ambiente muda o bicho (planície × gelo × Lua)
+
+- **Configuração:** T2 (músculo 20%, piso 10%), AFPO com proteção, 500 gerações, **mesma semente 7** nos três (mesma população inicial).
+- **Resultado (CPU):**
+
+| Mundo | Distância do campeão | Corpo | Pés no chão | Tempo no ar | Forma |
+|---|---|---|---|---|---|
+| planície (μ = 1) | **31,53 m** (recorde) | 277 voxels, quase só músculo | **7,1** | 3% | "cúpula"/chapéu com a borda serrilhada: muitos pés |
+| gelo (μ = 0,05) | 7,20 m | 100 voxels (o mínimo do piso) | 2,0 | 0% | placa pequena e chata, deslizando |
+| Lua (g = 1,62) | 9,79 m (melhor campeão na CPU: 12,37) | 118 voxels | 0,5 | **55%** | placa que **pula** mais da metade do tempo |
+
+- **Leitura:**
+  1. **Na Lua, a evolução descobriu o pulo:** 55% do tempo no ar, contra 3% na planície. É o que os astronautas da Apollo descobriram (na Lua, pular rende mais que andar).
+  2. **No gelo, sem atrito, a catraca não funciona:** o corpo encolhe até o mínimo permitido e desliza (0% no ar, 2 regiões de contato), com 1/4 da distância da planície.
+  3. **Na planície, a catraca evoluiu para "muitos pés"** (7 regiões de contato, uma borda serrilhada), como um molusco ou uma lesma.
+- **Discordância GPU × CPU na Lua:** o campeão final dá 13,48 m na GPU e 9,79 m na CPU (−27%). O pulo é caótico (cada aterrissagem amplifica diferenças de arredondamento). Os números da Lua precisam de cautela; candidata a nota robusta (média de várias variações).
+- **Ressalva:** n = 1 por mundo.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
