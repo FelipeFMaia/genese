@@ -123,6 +123,13 @@ if(GENESE_CUDA)
   target_compile_options(genese-gpu-proto PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>)
   target_link_libraries(genese-gpu-proto PRIVATE genese_gpu)
 
+  # Contato com o terreno, ponto a ponto: float com coordenadas locais × double (sem o caos
+  # das simulações inteiras). Ver o cabeçalho de gpu/terrain_contact_test.cu.
+  add_executable(genese-gpu-terrain-test gpu/terrain_contact_test.cu)
+  set_target_properties(genese-gpu-terrain-test PROPERTIES CUDA_ARCHITECTURES 61)
+  target_compile_options(genese-gpu-terrain-test PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>)
+  target_link_libraries(genese-gpu-terrain-test PRIVATE genese_gpu)
+
   # Confere o avaliador da GPU (nota, pés, tempo no ar, retidão) contra a CPU.
   add_executable(genese-gpu-check gpu/check_eval.cpp)
   target_link_libraries(genese-gpu-check PRIVATE genese_gpu Threads::Threads)

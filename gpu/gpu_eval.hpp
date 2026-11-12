@@ -13,6 +13,8 @@
 // Diferenças em relação à CPU (medidas em docs/NOITE_2026-11-05.md):
 //   • float em vez de double: a distância difere tipicamente < 0,5% (até ~4% nas
 //     criaturas mais sensíveis); os replays do visualizador continuam saindo da CPU;
+//   • terreno com obstáculos (perfil de altura H(x)): suportado, com a mesma lógica de contato
+//     da CPU (physics_gpu.cuh, groundContact); em float a folga da parede é 10 µm (CPU: 0,1 µm);
 //   • métricas de comportamento: caminho, retidão, pés no chão e tempo no ar SÃO
 //     calculados (mesmas regras de evaluate.cpp); rotação, "capotado" e trabalho
 //     muscular NÃO (ficam 0). Validação em gpu/check_eval.cpp.
@@ -34,6 +36,15 @@ bool available(std::string* info = nullptr);
 /// Avalia na GPU os indivíduos de `todo` (preenche fitness, valid, reason, voxels,
 /// muscles, symmetry, evaluated e as métricas básicas). Devolve false se a GPU falhou
 /// (nesse caso, nenhum indivíduo foi marcado como avaliado).
+///
+/// Terreno: por padrão todos usam `cfg.world.terrain` (nullptr = chão plano y = 0). Para um
+/// terreno POR INDIVÍDUO (ex.: uma pista sorteada por avaliação, protocolo de Pigozzi 2022),
+/// use evaluateIndividualsOnTracks, com `terrains` do mesmo tamanho de `todo` (terrains[k] = pista do indivíduo k, ou
+/// nullptr para chão plano); ponteiros iguais compartilham o mesmo perfil na GPU. Os
+/// terrenos precisam continuar vivos durante a chamada. Com terreno, a nota é max(0, Δx) e
+/// há maxComX e obstaclesPassed, como em Evaluation::finish.
 bool evaluateIndividuals(std::vector<Individual*>& todo, const EvoConfig& cfg);
+bool evaluateIndividualsOnTracks(std::vector<Individual*>& todo, const EvoConfig& cfg,
+                                 const std::vector<const Terrain*>& terrains);
 
 }  // namespace genese::gpu

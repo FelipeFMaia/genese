@@ -49,7 +49,9 @@ constexpr int kVolumeCheckEvery = 6;  ///< como em evaluate.cpp
 constexpr double kGpuSpeedMargin = 0.85;  ///< limite de velocidade na GPU = 85% do da CPU (ver simulateChunk)
 
 /// Simula um lote (já com corpos viáveis) e preenche os resultados.
-void simulateChunk(const std::vector<Individual*>& inds, const std::vector<VoxelGrid>& grids, const EvoConfig& cfg) {
+/// `terrains[k]` é o terreno do indivíduo k (nullptr = chão plano y = 0).
+void simulateChunk(const std::vector<Individual*>& inds, const std::vector<VoxelGrid>& grids, const EvoConfig& cfg,
+                   const std::vector<const Terrain*>& terrains) {
     static bool tableUploaded = false;
     if (!tableUploaded) {
         genese_gpu::uploadPairTable(cfg.sim.voxelSize);
@@ -64,6 +66,7 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
     }
     DeviceBatch<float> db;
     db.build(tops, ctrls);
+    db.uploadTerrains(terrains);  // um perfil por criatura (nenhum = chão plano, caminho antigo)
     db.b.recenter = 1;
     Common P = genese_gpu::commonFrom(cfg.sim, cfg.world, ctrls[0]);
     // Margem de segurança: a GPU (float) é 15% MAIS rigorosa que a CPU (double) no
@@ -109,9 +112,10 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
     const std::vector<Vec3> pos = db.positions();
     std::vector<unsigned int> flags(inds.size());
     CUDA_OK(cudaMemcpy(flags.data(), db.b.flags, flags.size() * sizeof(unsigned int), cudaMemcpyDeviceToHost));
-    std::vector<double> pathLen(inds.size()), feetSum(inds.size());
+    std::vector<double> pathLen(inds.size()), feetSum(inds.size()), maxComX(inds.size());
     std::vector<int> airF(inds.size()), measF(inds.size());
     CUDA_OK(cudaMemcpy(pathLen.data(), db.b.pathLen, pathLen.size() * sizeof(double), cudaMemcpyDeviceToHost));
+    CUDA_OK(cudaMemcpy(maxComX.data(), db.b.maxComX, maxComX.size() * sizeof(double), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(feetSum.data(), db.b.feetSum, feetSum.size() * sizeof(double), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(airF.data(), db.b.airFrames, airF.size() * sizeof(int), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(measF.data(), db.b.measFrames, measF.size() * sizeof(int), cudaMemcpyDeviceToHost));
@@ -130,6 +134,15 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
             const double dx = r.comEnd.x - r.comStart.x, dz = r.comEnd.z - r.comStart.z;
             r.distanceX = dx;
             r.fitness = std::sqrt(dx * dx + dz * dz);
+            r.maxComX = maxComX[k];
+            if (terrains[k]) {
+                // Pista com obstáculos (como Evaluation::finish): a direção é fixa (+x), a nota é
+                // o avanço em x (recuar vale 0) e a ficha conta os obstáculos cujo fim o centro
+                // de massa ultrapassou em algum momento.
+                r.fitness = dx > 0.0 ? dx : 0.0;
+                for (const Obstacle& o : terrains[k]->obstacles)
+                    if (o.xEnd < r.maxComX) ++r.obstaclesPassed;
+            }
             const double measured = cfg.evalDuration - cfg.sim.settleTime;
             r.speed = measured > 0 ? r.fitness / measured : 0.0;
             r.pathLength = pathLen[k];
@@ -147,20 +160,20 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
 
 }  // namespace
 
-bool evaluateIndividuals(std::vector<Individual*>& todo, const EvoConfig& cfg) {
-    // O kernel ainda só conhece o chão plano y = 0. Com terreno, recusar (a evolução
-    // cai para a CPU) em vez de simular em silêncio a física errada.
-    if (cfg.world.terrain) {
-        static bool warned = false;
-        if (!warned) std::fprintf(stderr, "[gpu] mundo com terreno ainda não suportado na GPU: usando a CPU\n");
-        warned = true;
+namespace {
+/// Implementação comum: `terrains` == nullptr → todos no terreno de cfg.world.
+bool evaluateImpl(std::vector<Individual*>& todo, const EvoConfig& cfg, const std::vector<const Terrain*>* terrains) {
+    if (terrains && terrains->size() != todo.size()) {
+        std::fprintf(stderr, "[gpu] o vetor de terrenos tem tamanho diferente do de indivíduos: usando a CPU\n");
         return false;
     }
     // 1) Corpo e pré-requisitos na CPU (exatamente como Evolution::evaluateOne).
     std::vector<Individual*> sim;
     std::vector<VoxelGrid> grids;
+    std::vector<const Terrain*> simTerrain;  // terreno de cada indivíduo de `sim`
     std::vector<Individual*> simple;  // inviáveis: resolvidos sem simular
-    for (Individual* ind : todo) {
+    for (size_t ti = 0; ti < todo.size(); ++ti) {
+        Individual* ind = todo[ti];
         VoxelGrid g = expressBody(ind->genome, cfg.body);
         ind->voxels = g.countFilled();
         ind->muscles = g.count(Material::Muscle);
@@ -171,6 +184,7 @@ bool evaluateIndividuals(std::vector<Individual*>& todo, const EvoConfig& cfg) {
             continue;
         }
         sim.push_back(ind);
+        simTerrain.push_back(terrains ? (*terrains)[ti] : cfg.world.terrain.get());
         grids.push_back(std::move(g));
     }
     // 2) Simulação na GPU, em lotes. Qualquer falha → false (quem chamou usa a CPU).
@@ -178,7 +192,8 @@ bool evaluateIndividuals(std::vector<Individual*>& todo, const EvoConfig& cfg) {
         for (size_t i = 0; i < sim.size(); i += kMaxBatch) {
             const size_t j = std::min(sim.size(), i + kMaxBatch);
             simulateChunk(std::vector<Individual*>(sim.begin() + i, sim.begin() + j),
-                          std::vector<VoxelGrid>(grids.begin() + i, grids.begin() + j), cfg);
+                          std::vector<VoxelGrid>(grids.begin() + i, grids.begin() + j), cfg,
+                          std::vector<const Terrain*>(simTerrain.begin() + i, simTerrain.begin() + j));
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "[GPU] falhou (%s); avaliando este lote na CPU.\n", e.what());
@@ -193,6 +208,16 @@ bool evaluateIndividuals(std::vector<Individual*>& todo, const EvoConfig& cfg) {
         ind->reason = ind->voxels == 0 ? "corpo inviável" : "sem músculo";
     }
     return true;
+}
+}  // namespace
+
+bool evaluateIndividuals(std::vector<Individual*>& todo, const EvoConfig& cfg) {
+    return evaluateImpl(todo, cfg, nullptr);
+}
+
+bool evaluateIndividualsOnTracks(std::vector<Individual*>& todo, const EvoConfig& cfg,
+                                 const std::vector<const Terrain*>& terrains) {
+    return evaluateImpl(todo, cfg, &terrains);
 }
 
 }  // namespace genese::gpu

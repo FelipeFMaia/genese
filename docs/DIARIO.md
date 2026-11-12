@@ -474,6 +474,13 @@ Fontes lidas em texto completo: EvoGym (Bhatia 2021), Pigozzi et al. 2022 (GECCO
 - **Visualizador:** desenha a pista a partir do perfil gravado no replay (`genese-replay --world track`).
 - **Falta:** o contato com terreno na GPU (com as coordenadas locais da lição 3), no WASM (o modo ao vivo usa só a planície), o sorteio de pista por avaliação com reavaliação dos sobreviventes, a calibração dos tamanhos dos obstáculos e a revisão do Auditor.
 
+## 2026-11-12 (madrugada) — Terreno na GPU (O Coder) e auditoria (Auditores 1 e 2)
+
+- **Terreno na GPU** (O Coder; revisado pelo orquestrador): o contato com o perfil de altura está nos 3 kernels, espelhando `solveTerrain`; pode haver **um terreno por criatura** (`evaluateIndividualsOnTracks`), pronto para a pista sorteada por avaliação. Em float, o x global é calculado em double e a folga da parede é 1e-5 m (com 1e-7, 413 de 200 mil cenários caíam na célula errada). **Validação:** em double, 4 de 4 criaturas idênticas à CPU bit a bit numa pista; a planície ficou idêntica à de antes; um lote misto de pistas diferentes deu o mesmo resultado das avaliações isoladas (0 diferenças em 20); 64/64 testes. A trava foi removida.
+- **Decisão pendente:** a margem de 85% do limite de velocidade na GPU invalida ~20% das criaturas que a CPU aceita na pista (choques contra parede dão picos de 17 a 24 m/s mesmo na CPU). Com margem 1,0, as discordâncias ficam simétricas (5 × 4, compatíveis com caos).
+- **Achado do Coder:** os campeões da planície andam no eixo z e nem tocam a pista (o perfil é igual em toda a largura). Para semear a pista com eles, é preciso girá-los para +x.
+- **Auditoria:** `docs/AUDITORIA_ESTRATEGIA_2026-11-12.md` (Auditor 1), `docs/AUDITORIA_ESTRATEGIA_REPLICA_2026-11-12.md` (Auditor 2), `docs/AUDITORIA_CONSENSO_2026-11-12.md` (consenso e plano), `docs/AUDITORIA_COMPLETA_2026-11-12.md` e `docs/MAPA_PARA_AGENTES.md`. Principais pontos: síntese e genocídio agem depois do Pareto e apagam primeiro a novidade (ALTO); a proteção sem limiar rejuvenesce quase-clones; a nota é caótica (até 29,0 m na GPU contra 2,27 m na CPU); a conclusão "a Lua descobriu o pulo" estava errada (a geração 0 já ficava 86,5% no ar); o amortecimento global de 0,8 s⁻¹ não estava documentado e afeta o gelo e a Lua; erros de citação (Nadizar: 24 a 3.521 parâmetros, não "até 625"). Plano de consenso: controles da simetria → E2-AFPO (4 braços × 5 sementes) → radiação a partir de um ancestral comum (com a pista cega) → E5 sobre corpo fixo; site a partir de 24/11.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.

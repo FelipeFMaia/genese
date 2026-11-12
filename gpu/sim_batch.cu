@@ -132,6 +132,7 @@ int main(int argc, char** argv) {
     double seconds = 20.0;
     bool skipDouble = false;
     std::string genomesFile;  // --genomes arquivo.jsonl: criaturas EVOLUÍDAS (campo "genome") em vez de aleatórias
+    uint64_t trackSeed = 0;   // --track-seed N: chão = pista com obstáculos gerada pela semente N (0 = planície)
     bool cppnBodies = false;  // --cppn: corpos de CPPNs aleatórias viáveis (como a geração 0 da evolução)
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--batch") && i + 1 < argc) batch = std::atoi(argv[++i]);
@@ -140,13 +141,18 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--no-double")) skipDouble = true;
         else if (!std::strcmp(argv[i], "--genomes") && i + 1 < argc) genomesFile = argv[++i];
         else if (!std::strcmp(argv[i], "--cppn")) cppnBodies = true;
+        else if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc) trackSeed = std::strtoull(argv[++i], nullptr, 10);
     }
     cudaDeviceProp prop{};
     CUDA_OK(cudaGetDeviceProperties(&prop, 0));
     std::printf("GPU: %s, %d SMs, %.1f GB\n", prop.name, prop.multiProcessorCount, prop.totalGlobalMem / 1e9);
 
     const SimParams sp;  // a física padrão atual (40 sub-passos × 2 iterações, ω = 1,0)
-    const WorldParams w = worldByName("plains");
+    const WorldParams w = trackSeed ? trackWorld(trackSeed) : worldByName("plains");
+    if (trackSeed) std::printf("Terreno: pista com obstáculos, semente %llu (%zu obstáculos)\n",
+                               static_cast<unsigned long long>(trackSeed), w.terrain->obstacles.size());
+    // Sobe o terreno do mundo para o lote (todas as criaturas na mesma pista); sem terreno, não faz nada.
+    auto terr = [&](auto& db) { db.uploadTerrains(std::vector<const Terrain*>(db.b.n, w.terrain.get())); };
     const int frames = static_cast<int>(std::lround(seconds / sp.frameDt));
     const int settleFrames = static_cast<int>(std::lround(sp.settleTime / sp.frameDt));
 
@@ -244,6 +250,7 @@ int main(int argc, char** argv) {
         std::vector<SoftBody::Topology> sub(tops.begin(), tops.begin() + nCpu);
         std::vector<OpenLoopController> subc(ctrls.begin(), ctrls.begin() + nCpu);
         dbd.build(sub, subc);
+        terr(dbd);
         std::vector<double> dist;
         std::vector<Vec3> pos;
         const double gs = runGpu(dbd, P, frames, settleFrames, threads, &dist, &pos);
@@ -260,6 +267,7 @@ int main(int argc, char** argv) {
     // ---- 3) GPU float: velocidade e quanto a distância muda ----
     DeviceBatch<float> dbf;
     dbf.build(tops, ctrls);
+    terr(dbf);
     std::vector<double> distF;
     const double gsF = runGpu(dbf, P, frames, settleFrames, threads, &distF, nullptr);
     for (int c = 0; c < nCpu; ++c)
@@ -269,6 +277,7 @@ int main(int argc, char** argv) {
     uploadPairTable(sp.voxelSize);
     DeviceBatch<float> dbe;
     dbe.build(tops, ctrls);
+    terr(dbe);
     std::vector<double> distE;
     const double gsE = runGpu(dbe, P, frames, settleFrames, threads, &distE, nullptr, 1);
     {
@@ -276,6 +285,7 @@ int main(int argc, char** argv) {
         std::vector<SoftBody::Topology> sub(tops.begin(), tops.begin() + nCpu);
         std::vector<OpenLoopController> subc(ctrls.begin(), ctrls.begin() + nCpu);
         dbed.build(sub, subc);
+        terr(dbed);
         std::vector<double> distED;
         runGpu(dbed, P, frames, settleFrames, threads, &distED, nullptr, 1);
         for (int c = 0; c < nCpu; ++c)
@@ -290,10 +300,12 @@ int main(int argc, char** argv) {
     // ---- 5) "Cada ponto calcula a sua força": float (velocidade) e double (confere) ----
     DeviceBatch<float> dbg;
     dbg.build(tops, ctrls);
+    terr(dbg);
     std::vector<double> distG;
     const double gsG = runGpu(dbg, P, frames, settleFrames, threads, &distG, nullptr, 2);
     DeviceBatch<float> dbgr;  // o mesmo, com coordenadas locais
     dbgr.build(tops, ctrls);
+    terr(dbgr);
     dbgr.b.recenter = 1;
     std::vector<double> distGR;
     const double gsGR = runGpu(dbgr, P, frames, settleFrames, threads, &distGR, nullptr, 2);
@@ -308,6 +320,7 @@ int main(int argc, char** argv) {
         std::vector<SoftBody::Topology> sub(tops.begin(), tops.begin() + nCpu);
         std::vector<OpenLoopController> subc(ctrls.begin(), ctrls.begin() + nCpu);
         dbgd.build(sub, subc);
+        terr(dbgd);
         runGpu(dbgd, P, frames, settleFrames, threads, &distGD, nullptr, 2);
     }
     for (int c = 0; c < nCpu; ++c) {

@@ -141,6 +141,15 @@ struct Batch {
     const double* totalMass;   // por criatura
     double *lastComX, *lastComZ, *pathLen, *feetSum;  // por criatura
     int *airFrames, *measFrames;                      // por criatura
+    double* maxComX;                                  // por criatura: maior x global do centro de massa (pista)
+    // TERRENO (perfil de altura H(x), ver core/physics/terrain.hpp). Um perfil por CRIATURA:
+    // terrOf[c] = índice do perfil (-1 = chão plano y = 0); os perfis ficam concatenados em
+    // terrH, com terrOff/terrN/terrX0/terrCell por perfil. terrOf == nullptr = lote todo plano
+    // (o caminho antigo, sem nenhuma conta nova).
+    const int* terrOf;
+    const int *terrOff, *terrN;
+    const double *terrX0, *terrCell;
+    const T* terrH;
 };
 
 /// Parâmetros comuns a todas as criaturas (os mesmos de SimParams/WorldParams).
@@ -154,6 +163,127 @@ struct Common {
     int startPath = 0;           ///< 1 = este é o quadro do fim do assentamento (início do caminho)
     int doFeet = 0;              ///< 1 = contar os pés neste quadro (a CPU conta a cada 2)
 };
+
+// -----------------------------------------------------------------------------
+// CONTATO COM O CHÃO: plano y = 0 (como sempre) ou perfil de altura H(x) (terreno).
+// O contato com terreno é uma cópia fiel de SoftBody::solveTerrain (core/physics/
+// soft_body.cpp, mesma ordem de operações); em double e sem coordenadas locais
+// (stepFrameKernel) bate bit a bit com a CPU. Ver docs/ESPEC_TERRENO.md §3.
+// -----------------------------------------------------------------------------
+
+/// Visão de um perfil na GPU (h == nullptr: criatura em chão plano).
+template <typename T>
+struct TerrView {
+    const T* h;
+    int n;
+    double x0, cell;
+};
+
+template <typename T>
+__device__ __forceinline__ TerrView<T> terrainOf(const Batch<T>& B, int b) {
+    TerrView<T> tv{nullptr, 0, 0.0, 0.0};
+    const int k = B.terrOf ? B.terrOf[b] : -1;
+    if (k >= 0) {
+        tv.h = B.terrH + B.terrOff[k];
+        tv.n = B.terrN[k];
+        tv.x0 = B.terrX0[k];
+        tv.cell = B.terrCell[k];
+    }
+    return tv;
+}
+
+/// Índice da célula que contém o x GLOBAL (Terrain::cellOf). A conta é sempre em double.
+template <typename T>
+__device__ __forceinline__ long long tCellOf(const TerrView<T>& t, double xg) {
+    return static_cast<long long>(floor((xg - t.x0) / t.cell));
+}
+/// Altura da célula i (0 fora do perfil, como Terrain::heightOfCell).
+template <typename T>
+__device__ __forceinline__ T tHeight(const TerrView<T>& t, long long i) {
+    return (i >= 0 && i < t.n) ? t.h[i] : T(0.0);
+}
+/// x global da borda esquerda da célula i (Terrain::cellLeft).
+template <typename T>
+__device__ __forceinline__ double tCellLeft(const TerrView<T>& t, long long i) {
+    return t.x0 + static_cast<double>(i) * t.cell;
+}
+/// Folga para deixar o ponto do lado certo da parede (a borda exata pertence à célula da
+/// direita, pela convenção do floor). Em double é a mesma da CPU (kEps = 1e-7 m). Em float
+/// NÃO pode ser tão pequena: o x local é arredondado para float (meio ulp de ~1,2e-7 m para
+/// |x| entre 2 e 4 m, que é a faixa das coordenadas locais; ~4e-6 m se não houver
+/// recentralização e x chegar a 100 m), e uma folga menor que isso deixaria o ponto cair na
+/// célula errada depois do arredondamento. 10 µm cobre os dois casos com folga e é
+/// desprezível fisicamente (1e-4 do voxel); o ponto encostado na parede é reposto no mesmo
+/// lugar a cada sub-passo, então a folga não gera velocidade.
+__device__ __forceinline__ double wallEps(float) { return 1e-5; }
+__device__ __forceinline__ double wallEps(double) { return 1e-7; }
+
+/// Atrito de Coulomb estilo PBD num plano (cópia de coulomb() em soft_body.cpp):
+/// (a, b) = posição tangencial atual, (pa, pb) = a do sub-passo anterior, d = profundidade.
+template <typename T>
+__device__ __forceinline__ void coulombT(T& a, T& b, T pa, T pb, T d, const Common& P) {
+    const T ta = a - pa, tb = b - pb;
+    const T tlen = sqrt(ta * ta + tb * tb);
+    if (tlen < T(P.muS) * d) {
+        a = pa;
+        b = pb;
+    } else if (tlen > T(0.0)) {
+        const T f = min(T(P.muK) * d / tlen, T(1.0));
+        a -= ta * f;
+        b -= tb * f;
+    }
+}
+
+/// Contato de UM ponto com o chão. q = posição depois das restrições (entra e sai),
+/// p = posição do início do sub-passo, off = deslocamento x acumulado (x global = off + x local).
+template <typename T>
+__device__ __forceinline__ void groundContact(V3<T>& q, const V3<T>& p, const TerrView<T>& tv, double off,
+                                              const Common& P) {
+    if (tv.h == nullptr) {
+        // Chão plano y = 0: o código de sempre (planície, gelo, lua), sem terreno.
+        if (q.y < T(0.0)) {
+            const T d = -q.y;
+            q.y = T(0.0);
+            const T tx = q.x - p.x, tz = q.z - p.z;
+            const T tlen = sqrt(tx * tx + tz * tz);
+            if (tlen < T(P.muS) * d) {
+                q.x = p.x;
+                q.z = p.z;
+            } else if (tlen > T(0.0)) {
+                const T f = min(T(P.muK) * d / tlen, T(1.0));
+                q.x -= tx * f;
+                q.z -= tz * f;
+            }
+        }
+        return;
+    }
+    // Segurança que a CPU não tem: posição não finita (a criatura já está marcada como
+    // inválida pelo detector de NaN) não deve fazer o laço da parede andar por 10^18 células.
+    if (!(isfinite(q.x) && isfinite(q.y) && isfinite(p.x))) return;
+    long long c = tCellOf(tv, off + static_cast<double>(q.x));
+    T h = tHeight(tv, c);
+    if (q.y >= h) return;
+    const long long cp = tCellOf(tv, off + static_cast<double>(p.x));
+    if (cp != c && p.y < h) {
+        // Entrou de lado: a primeira célula, de cp até c, cujo topo está acima do ponto é a
+        // parede. (O limite de 64 passos só protege de velocidades absurdas, já invalidadas.)
+        const long long dir = c > cp ? 1 : -1;
+        long long wall = cp + dir;
+        for (int guard = 0; wall != c && tHeight(tv, wall) <= q.y && guard < 64; ++guard) wall += dir;
+        const double wallG = dir > 0 ? tCellLeft(tv, wall) - wallEps(q.x) : tCellLeft(tv, wall + 1) + wallEps(q.x);
+        const T wallX = static_cast<T>(wallG - off);  // de volta para coordenadas locais
+        const T d = fabs(q.x - wallX);
+        q.x = wallX;
+        coulombT(q.y, q.z, p.y, p.z, d, P);  // atrito no plano da parede (y e z)
+        c = wall - dir;                      // célula onde o ponto ficou, encostado na parede
+        h = tHeight(tv, c);
+        if (q.y >= h) return;
+    }
+    // Contato de cima (ou o ponto já estava abaixo do topo: empurra para cima).
+    const T d = h - q.y;
+    q.y = h;
+    coulombT(q.x, q.z, p.x, p.z, d, P);
+}
 
 // Volume por integração reduzida e o seu gradiente: cópia exata de centerVolume (soft_body.cpp).
 template <typename T>
@@ -195,6 +325,10 @@ __global__ void stepFrameKernel(Batch<T> B, Common P) {
     V3<T>* xPrev = B.xPrev + p0;
     V3<T>* xPred = B.xPred + p0;
     V3<T>* vel = B.v + p0;
+    // Terreno desta criatura (h == nullptr = chão plano y = 0) e o deslocamento acumulado
+    // em x (coordenadas locais): o contato consulta o x GLOBAL = offX + x local.
+    const TerrView<T> tv = terrainOf(B, b);
+    const double offX = B.offX[b];
     const T h = T(P.h);
     const T dampOverH = T(P.dampOverH);
     const V3<T> gh = V3<T>{T(0.0), T(-P.gravity), T(0.0)} * h;  // gravity * h, como na CPU
@@ -268,21 +402,8 @@ __global__ void stepFrameKernel(Batch<T> B, Common P) {
         // (4) Chão e atrito de Coulomb, (5) velocidade com amortecimento. Só o próprio ponto.
         for (int i = tid; i < np; i += nt) {
             V3<T> q = x[i];
-            if (q.y < T(0.0)) {
-                const T d = -q.y;
-                q.y = T(0.0);
-                const T tx = q.x - xPrev[i].x, tz = q.z - xPrev[i].z;
-                const T tlen = sqrt(tx * tx + tz * tz);
-                if (tlen < T(P.muS) * d) {
-                    q.x = xPrev[i].x;
-                    q.z = xPrev[i].z;
-                } else if (tlen > T(0.0)) {
-                    const T f = min(T(P.muK) * d / tlen, T(1.0));
-                    q.x -= tx * f;
-                    q.z -= tz * f;
-                }
-                x[i] = q;
-            }
+            groundContact(q, xPrev[i], tv, offX, P);
+            x[i] = q;
             vel[i] = (x[i] - xPrev[i]) * dampOverH;
         }
         __syncthreads();
@@ -329,6 +450,10 @@ __global__ void stepFrameElementKernel(Batch<T> B, Common P) {
     V3<T>* xPrev = B.xPrev + p0;
     V3<T>* xPred = B.xPred + p0;
     V3<T>* vel = B.v + p0;
+    // Terreno desta criatura (h == nullptr = chão plano y = 0) e o deslocamento acumulado
+    // em x (coordenadas locais): o contato consulta o x GLOBAL = offX + x local.
+    const TerrView<T> tv = terrainOf(B, b);
+    const double offX = B.offX[b];
     const T h = T(P.h);
     const T dampOverH = T(P.dampOverH);
     const V3<T> gh = V3<T>{T(0.0), T(-P.gravity), T(0.0)} * h;
@@ -385,21 +510,8 @@ __global__ void stepFrameElementKernel(Batch<T> B, Common P) {
         }
         for (int i = tid; i < np; i += nt) {
             V3<T> q = x[i];
-            if (q.y < T(0.0)) {
-                const T d = -q.y;
-                q.y = T(0.0);
-                const T tx = q.x - xPrev[i].x, tz = q.z - xPrev[i].z;
-                const T tlen = sqrt(tx * tx + tz * tz);
-                if (tlen < T(P.muS) * d) {
-                    q.x = xPrev[i].x;
-                    q.z = xPrev[i].z;
-                } else if (tlen > T(0.0)) {
-                    const T f = min(T(P.muK) * d / tlen, T(1.0));
-                    q.x -= tx * f;
-                    q.z -= tz * f;
-                }
-                x[i] = q;
-            }
+            groundContact(q, xPrev[i], tv, offX, P);
+            x[i] = q;
             vel[i] = (x[i] - xPrev[i]) * dampOverH;
         }
         __syncthreads();
@@ -497,6 +609,10 @@ __global__ void __launch_bounds__(256) stepFrameGatherKernel(Batch<T> B, Common 
     V3<T>* xPrev = B.xPrev + p0;
     V3<T>* xPred = B.xPred + p0;
     V3<T>* vel = B.v + p0;
+    // Terreno desta criatura (h == nullptr = chão plano y = 0) e o deslocamento acumulado
+    // em x (coordenadas locais): o contato consulta o x GLOBAL = offX + x local.
+    const TerrView<T> tv = terrainOf(B, b);
+    const double offX = B.offX[b];
     const T h = T(P.h);
     const T dampOverH = T(P.dampOverH);
     const T kVol = T(P.stiffVolume);
@@ -537,21 +653,8 @@ __global__ void __launch_bounds__(256) stepFrameGatherKernel(Batch<T> B, Common 
         }
         for (int i = tid; i < np; i += nt) {
             V3<T> q = x[i];
-            if (q.y < T(0.0)) {
-                const T d = -q.y;
-                q.y = T(0.0);
-                const T tx = q.x - xPrev[i].x, tz = q.z - xPrev[i].z;
-                const T tlen = sqrt(tx * tx + tz * tz);
-                if (tlen < T(P.muS) * d) {
-                    q.x = xPrev[i].x;
-                    q.z = xPrev[i].z;
-                } else if (tlen > T(0.0)) {
-                    const T f = min(T(P.muK) * d / tlen, T(1.0));
-                    q.x -= tx * f;
-                    q.z -= tz * f;
-                }
-                x[i] = q;
-            }
+            groundContact(q, xPrev[i], tv, offX, P);
+            x[i] = q;
             vel[i] = (x[i] - xPrev[i]) * dampOverH;
         }
         __syncthreads();
@@ -599,6 +702,7 @@ __global__ void __launch_bounds__(256) stepFrameGatherKernel(Batch<T> B, Common 
                 const double dx = cx - B.lastComX[b], dz = cz - B.lastComZ[b];
                 B.pathLen[b] += sqrt(dx * dx + dz * dz);
             }
+            if (!P.startPath && cx > B.maxComX[b]) B.maxComX[b] = cx;  // pista: o mais longe que chegou
             B.lastComX[b] = cx;
             B.lastComZ[b] = cz;
         }
@@ -615,7 +719,12 @@ __global__ void __launch_bounds__(256) stepFrameGatherKernel(Batch<T> B, Common 
         short* label = reinterpret_cast<short*>(reinterpret_cast<T*>(xn) + 512);  // depois da área da redução
         __shared__ int changed, regions;
         const T contactH = T(1e-4);
-        for (int i = tid; i < np; i += nt) label[i] = x[i].y < contactH ? short(i) : short(-1);
+        // Com terreno, "tocar o chão" é estar a menos de 0,1 mm de H(x) do próprio ponto
+        // (como countContactRegions com terrain != nullptr); sem terreno, y < 0,1 mm.
+        for (int i = tid; i < np; i += nt) {
+            const T above = tv.h ? x[i].y - tHeight(tv, tCellOf(tv, offX + static_cast<double>(x[i].x))) : x[i].y;
+            label[i] = above < contactH ? short(i) : short(-1);
+        }
         if (tid == 0) regions = 0;
         __syncthreads();
         for (int round = 0; round < np; ++round) {
@@ -778,6 +887,38 @@ struct DeviceBatch {
         b.feetSum = upload(std::vector<double>(n, 0.0));
         b.airFrames = upload(std::vector<int>(n, 0));
         b.measFrames = upload(std::vector<int>(n, 0));
+        b.maxComX = upload(std::vector<double>(n, -1e300));  // como EvalResult::maxComX
+    }
+
+    /// Sobe os perfis de terreno: perCreature[c] = terreno da criatura c (nullptr = chão
+    /// plano). Perfis repetidos (mesmo ponteiro) são enviados uma vez só. Chamar depois de
+    /// build(). Se nenhuma criatura tiver terreno, o lote segue o caminho plano de sempre.
+    void uploadTerrains(const std::vector<const Terrain*>& perCreature) {
+        std::vector<const Terrain*> uniq;  // ordem da primeira aparição: determinística
+        std::vector<int> of(perCreature.size(), -1);
+        for (size_t c = 0; c < perCreature.size(); ++c) {
+            if (!perCreature[c]) continue;
+            size_t k = 0;
+            while (k < uniq.size() && uniq[k] != perCreature[c]) ++k;
+            if (k == uniq.size()) uniq.push_back(perCreature[c]);
+            of[c] = static_cast<int>(k);
+        }
+        if (uniq.empty()) { b.terrOf = nullptr; return; }
+        std::vector<int> off{0}, cnt;
+        std::vector<double> x0, cell;
+        std::vector<T> hs;
+        for (const Terrain* t : uniq) {
+            for (double h : t->height) hs.push_back(T(h));
+            cnt.push_back(static_cast<int>(t->height.size()));
+            off.push_back(off.back() + cnt.back());
+            x0.push_back(t->x0);
+            cell.push_back(t->cell);
+        }
+        off.pop_back();
+        b.terrOf = upload(of);
+        b.terrOff = upload(off); b.terrN = upload(cnt);
+        b.terrX0 = upload(x0); b.terrCell = upload(cell);
+        b.terrH = upload(hs);
     }
 
     /// Posições de volta para o host (em double).
