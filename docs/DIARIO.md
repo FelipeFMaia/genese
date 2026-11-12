@@ -455,6 +455,16 @@ Pergunta do Felipe: como medir a marcha sem enviesar demais o ecossistema? E se 
 - **Discordância GPU × CPU na Lua:** o campeão final dá 13,48 m na GPU e 9,79 m na CPU (−27%). O pulo é caótico (cada aterrissagem amplifica diferenças de arredondamento). Os números da Lua precisam de cautela; candidata a nota robusta (média de várias variações).
 - **Ressalva:** n = 1 por mundo.
 
+## 2026-11-11 — Pesquisa (O Literato): terreno com obstáculos e sentidos, antes de implementar
+
+Fontes lidas em texto completo: EvoGym (Bhatia 2021), Pigozzi et al. 2022 (GECCO, arXiv 2204.06481), Nadizar et al. 2023 (Appl. Soft Comput. 145), Sims 1994; Strgar 2024 (HTML). Talamini 2019 e Medvet 2020 só por resumo.
+- **Sensores usados:** EvoGym dá ao robô posições dos cantos relativas ao centro de massa, velocidade, orientação e, nas tarefas com terreno, **a altura do chão em 11 colunas ao redor do centro de massa**. Pigozzi 2022: 4 sensores por voxel (área = deformação, toque, velocidade x e y), com ruído. Nadizar 2023: configurações "toque", "visão" (sensores de proximidade) e "rica". Sims 1994: ângulo de junta, contato e fotossensores. **Nenhum trabalho lido tem ablação sensor a sensor.**
+- **Controlador (o achado mais importante para o nosso "nível 2"):** em Pigozzi 2022, uma MLP **idêntica em todos os voxels e sem comunicação falha** em terreno ondulado (41 a 45 parâmetros); com **comunicação entre vizinhos** (~400 parâmetros) ou atenção local (~75) funciona. Nosso nível 2 já previa a média das ativações vizinhas como entrada: a literatura confirma que essa parte é essencial.
+- **Treino:** terreno sorteado **a cada avaliação**, e indivíduos que sobrevivem são **reavaliados** (senão a evolução favorece quem pegou terreno fácil); teste final em 10 a 16 terrenos nunca vistos (Pigozzi; Nadizar). Generalização = desempenho nos terrenos novos ÷ no treino.
+- **Métricas:** velocidade média em x (descartando o começo), média nos terrenos inéditos, razão de generalização; EvoGym soma o avanço em x, dá bônus ao chegar ao fim e penaliza tombar.
+- **Malha aberta basta?** EvoGym afirma que controle periódico em malha aberta impede tarefas não periódicas em terreno irregular, mas **sem experimento**. Nenhum artigo lido compara diretamente corpo cego × com sentidos contra obstáculos, nem mostra o terreno causando pernas. **Nosso E5 (cego × com reflexos) cobre uma lacuna.**
+- **Decisões propostas:** (1) sentidos = toque + deformação do voxel + média dos vizinhos + 2 ou 3 alturas do chão à frente (+x do mundo, como o EvoGym); (2) a MLP só **corrige** o seno (força e fase), começando com pesos zero = comportamento idêntico ao atual; (3) pista sorteada por avaliação, reavaliação dos pais, dificuldade crescente, teste em ≥ 10 pistas inéditas. **Custo:** reavaliar os pais dobra as simulações por geração.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
