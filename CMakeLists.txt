@@ -28,6 +28,7 @@ find_package(Threads REQUIRED)
 add_library(genese_core STATIC
   core/body/voxel_grid.cpp
   core/physics/soft_body.cpp
+  core/physics/terrain.cpp
   core/eval/evaluate.cpp
   core/io/replay_writer.cpp
   core/genome/cppn.cpp

@@ -10,7 +10,10 @@
 // =============================================================================
 #pragma once
 
+#include <memory>
 #include <string>
+
+#include "terrain.hpp"
 
 namespace genese {
 
@@ -78,6 +81,9 @@ struct WorldParams {
     double gravity = 9.81;        ///< [m/s²]
     double frictionStatic = 1.0;  ///< coeficiente de atrito estático μs
     double frictionDynamic = 0.8; ///< coeficiente de atrito dinâmico μk
+    /// Terreno com obstáculos (fase 3). Vazio = o plano y = 0 de sempre, com o código
+    /// antigo de contato (resultados idênticos bit a bit aos das fases 1 e 2).
+    std::shared_ptr<const Terrain> terrain;
 };
 
 /// Mundos disponíveis na fase 1. Devolve "plains" para nomes desconhecidos.
@@ -86,7 +92,16 @@ inline WorldParams worldByName(const std::string& name) {
     w.name = name;
     if (name == "ice") { w.frictionStatic = 0.08; w.frictionDynamic = 0.05; }
     else if (name == "moon") { w.gravity = 1.62; }
+    else if (name == "track") { w.terrain = std::make_shared<Terrain>(makeTrack(1)); }  // pista da semente 1
     else w.name = "plains";
+    return w;
+}
+
+/// Pista com obstáculos gerada pela semente dada (gravidade e atrito da planície).
+inline WorldParams trackWorld(uint64_t seed, const TrackSpec& spec = TrackSpec()) {
+    WorldParams w;
+    w.name = "track";
+    w.terrain = std::make_shared<Terrain>(makeTrack(seed, spec));
     return w;
 }
 

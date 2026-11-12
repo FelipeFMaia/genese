@@ -1,0 +1,135 @@
+// =============================================================================
+// terrain.cpp — Gerador de pistas e utilitários do perfil de altura (ver terrain.hpp)
+// =============================================================================
+#include "terrain.hpp"
+
+#include <cmath>
+#include <cstdio>
+
+#include "../math/rng.hpp"
+
+namespace genese {
+
+const char* obstacleName(Obstacle::Kind k) {
+    switch (k) {
+        case Obstacle::Kind::Step: return "degrau";
+        case Obstacle::Kind::Fence: return "cerca";
+        case Obstacle::Kind::Gap: return "buraco";
+        case Obstacle::Kind::Bumps: return "lombadas";
+    }
+    return "?";
+}
+
+long Terrain::cellOf(double x) const {
+    // floor é uma operação exata (não depende da libm; ver core/math/detmath.hpp).
+    return static_cast<long>(std::floor((x - x0) / cell));
+}
+
+namespace {
+
+/// Converte um comprimento em número inteiro de células (pelo menos 1).
+long cellsFor(double len, double cell) {
+    const long n = static_cast<long>(std::lround(len / cell));
+    return n < 1 ? 1 : n;
+}
+
+}  // namespace
+
+Terrain makeFlat(const TrackSpec& spec) {
+    Terrain t;
+    t.x0 = -spec.behind;
+    t.height.assign(static_cast<size_t>(cellsFor(spec.behind + spec.startFlat + spec.length + 2.0, t.cell)), 0.0);
+    return t;
+}
+
+Terrain makeTrack(uint64_t seed, const TrackSpec& spec) {
+    Terrain t = makeFlat(spec);
+    t.seed = seed;
+    Rng rng(seed, 1013u);  // fluxo próprio: a pista não consome o sorteio da evolução
+    const double c = t.cell;
+    const long n = static_cast<long>(t.height.size());
+    const long first = t.cellOf(spec.startFlat);                 // primeira célula com obstáculo
+    const long last = t.cellOf(spec.startFlat + spec.length);    // depois daqui, só chão plano
+    double level = 0.0;  // altura do chão "de base" no trecho atual (muda nos degraus)
+    long i = first;
+
+    auto fill = [&](long a, long b, double h) {  // células [a, b)
+        for (long k = a; k < b && k < n; ++k)
+            if (k >= 0) t.height[static_cast<size_t>(k)] = h;
+    };
+    // Tamanho sorteado em [lo, lo + (hi − lo)·dificuldade], com a dificuldade
+    // crescendo de spec.easy (início da pista) até 1 (fim).
+    auto sized = [&](double lo, double hi, long at) {
+        const double prog = static_cast<double>(at - first) / static_cast<double>(last - first);
+        const double diff = spec.easy + (1.0 - spec.easy) * (prog < 0 ? 0 : prog > 1 ? 1 : prog);
+        return lo + (hi - lo) * diff * rng.uniform();
+    };
+
+    while (i < last) {
+        const int kind = static_cast<int>(rng.nextU32() % 4u);
+        Obstacle ob;
+        ob.xStart = t.cellLeft(i);
+        if (kind == 0) {  // degrau: sobe ou desce e permanece
+            double d = sized(spec.stepMin, spec.stepMax, i);
+            if (rng.uniform() < 0.5) d = -d;
+            if (std::fabs(level + d) > spec.maxLevel) d = -d;  // não deixa o chão subir ou descer demais
+            level += d;
+            ob.kind = Obstacle::Kind::Step;
+            ob.size = d;
+            ob.xEnd = t.cellLeft(i + 1);
+        } else if (kind == 1) {  // cerca: trecho curto mais alto
+            const double h = sized(spec.fenceMin, spec.fenceMax, i);
+            const long w = cellsFor(spec.fenceThickMin + (spec.fenceThickMax - spec.fenceThickMin) * rng.uniform(), c);
+            fill(i, i + w, level + h);
+            ob.kind = Obstacle::Kind::Fence;
+            ob.size = h;
+            i += w;
+            ob.xEnd = t.cellLeft(i);
+        } else if (kind == 2) {  // buraco: fundo a holeDepth abaixo do chão
+            const long w = cellsFor(sized(spec.holeMin, spec.holeMax, i), c);
+            fill(i, i + w, level - spec.holeDepth);
+            ob.kind = Obstacle::Kind::Gap;
+            ob.size = static_cast<double>(w) * c;
+            i += w;
+            ob.xEnd = t.cellLeft(i);
+        } else {  // lombadas: alturas aleatórias a cada 10 cm, por 0,6 a 1,0 m
+            const double hmax = sized(spec.bumpMin, spec.bumpMax, i);
+            const long len = cellsFor(0.6 + 0.4 * rng.uniform(), c);
+            for (long k = 0; k < len; k += 2) fill(i + k, i + k + 2, level + hmax * rng.uniform());
+            ob.kind = Obstacle::Kind::Bumps;
+            ob.size = hmax;
+            i += len;
+            ob.xEnd = t.cellLeft(i);
+        }
+        t.obstacles.push_back(ob);
+        // Chão plano até o próximo obstáculo, na altura de base atual.
+        const long g = cellsFor(spec.gapMin + (spec.gapMax - spec.gapMin) * rng.uniform(), c);
+        fill(i, i + g, level);
+        i += g;
+    }
+    fill(i, n, level);  // o resto da pista fica na última altura de base
+    return t;
+}
+
+std::string terrainToJson(const Terrain& t) {
+    std::string s;
+    char buf[160];
+    std::snprintf(buf, sizeof buf, "{\"x0\":%.6g,\"cell\":%.6g,\"seed\":%llu,\"height\":[", t.x0, t.cell,
+                  static_cast<unsigned long long>(t.seed));
+    s += buf;
+    for (size_t i = 0; i < t.height.size(); ++i) {
+        std::snprintf(buf, sizeof buf, "%s%.4f", i ? "," : "", t.height[i]);
+        s += buf;
+    }
+    s += "],\"obstacles\":[";
+    for (size_t i = 0; i < t.obstacles.size(); ++i) {
+        const Obstacle& o = t.obstacles[i];
+        std::snprintf(buf, sizeof buf, "%s{\"kind\":\"%s\",\"x0\":%.4f,\"x1\":%.4f,\"size\":%.4f}", i ? "," : "",
+                      obstacleName(o.kind), o.xStart, o.xEnd, o.size);
+        s += buf;
+    }
+    s += "]}";
+    return s;
+}
+
+}  // namespace genese

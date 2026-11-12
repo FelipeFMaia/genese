@@ -62,6 +62,9 @@ struct EvalResult {
     double muscleWork = 0.0;   ///< trabalho mecânico positivo dos músculos [J]
     double costOfTransport = 0.0; ///< trabalho ÷ (peso × deslocamento): eficiência (menor = melhor)
     double speed = 0.0;        ///< velocidade média = deslocamento ÷ tempo [m/s]
+    // ----- Pista com obstáculos (só quando o mundo tem terreno) -----
+    double maxComX = -1e300;   ///< maior x alcançado pelo centro de massa após o assentamento [m]
+    int obstaclesPassed = 0;   ///< obstáculos cujo fim o centro de massa ultrapassou
 };
 
 /// Avaliação incremental: um quadro por chamada de step(). É o que `evaluate()` usa

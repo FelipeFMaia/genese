@@ -148,6 +148,14 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
 }  // namespace
 
 bool evaluateIndividuals(std::vector<Individual*>& todo, const EvoConfig& cfg) {
+    // O kernel ainda só conhece o chão plano y = 0. Com terreno, recusar (a evolução
+    // cai para a CPU) em vez de simular em silêncio a física errada.
+    if (cfg.world.terrain) {
+        static bool warned = false;
+        if (!warned) std::fprintf(stderr, "[gpu] mundo com terreno ainda não suportado na GPU: usando a CPU\n");
+        warned = true;
+        return false;
+    }
     // 1) Corpo e pré-requisitos na CPU (exatamente como Evolution::evaluateOne).
     std::vector<Individual*> sim;
     std::vector<VoxelGrid> grids;

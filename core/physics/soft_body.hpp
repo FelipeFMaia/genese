@@ -96,7 +96,7 @@ public:
     /// Dois pontos de contato pertencem ao mesmo pé se estão ligados por uma mola
     /// (fazem parte de um mesmo voxel). Adaptação do "duty factor" de Cully et al.
     /// (2015) para corpos sem patas pré-definidas.
-    int countContactRegions(double contactHeight) const;
+    int countContactRegions(double contactHeight, const Terrain* terrain = nullptr) const;
     /// Trabalho mecânico positivo acumulado pelos músculos desde o início [J].
     double muscleWork() const { return muscleWork_; }
     double totalMass() const { return totalMass_; }
@@ -108,6 +108,7 @@ private:
     void jacobiIteration(bool withInertia);  ///< uma iteração (ver solveJacobi)
     void solveGaussSeidel(double h, bool reverse);
     void solveGround(const WorldParams& world);
+    void solveTerrain(const WorldParams& world, const Terrain& t);
     double voxelVolume(const Voxel& v) const;
 
     SimParams p_;

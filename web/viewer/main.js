@@ -115,6 +115,46 @@ ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
+// ----------------------------------------------------------------------------
+// Pista com obstáculos (fase 3): o replay traz o perfil de altura H(x) da física
+// (core/physics/terrain.hpp). Cada trecho de células com a mesma altura vira um
+// bloco que atravessa a pista; o topo usa o chão com grade e as laterais, um
+// material de "pedra" mais claro, para os degraus, cercas e buracos se destacarem.
+// O plano do chão desce para o fundo dos buracos (−1 m), para eles aparecerem.
+// ----------------------------------------------------------------------------
+const TRACK_HALF_WIDTH = 3.0;  // metade da largura desenhada da pista [m] (a física é infinita em z)
+const sideMat = new THREE.MeshStandardMaterial({ color: '#2a3350', roughness: 0.8, metalness: 0.05 });
+let terrainGroup = null;
+function buildTerrain(r) {
+  if (terrainGroup) {
+    scene.remove(terrainGroup);
+    terrainGroup.traverse((o) => o.geometry && o.geometry.dispose());
+    terrainGroup = null;
+  }
+  const t = r.terrain;
+  ground.position.y = t ? -1.0 : 0.0;
+  if (!t) return;
+  terrainGroup = new THREE.Group();
+  const mats = [sideMat, sideMat, groundMat, sideMat, sideMat, sideMat];  // +x −x +y −y +z −z
+  const bottom = -1.0;
+  const h = t.height;
+  for (let i = 0; i < h.length; ) {
+    let j = i + 1;
+    while (j < h.length && h[j] === h[i]) j++;
+    const top = h[i];
+    if (top > bottom + 1e-6) {
+      const w = (j - i) * t.cell;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(w, top - bottom, 2 * TRACK_HALF_WIDTH), mats);
+      box.position.set(t.x0 + i * t.cell + w / 2, (top + bottom) / 2, 0);
+      box.receiveShadow = true;
+      box.castShadow = top > 0.005;
+      terrainGroup.add(box);
+    }
+    i = j;
+  }
+  scene.add(terrainGroup);
+}
+
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 // Limiar 1,6: só o brilho HDR dos músculos contraindo "vaza"; reflexos do verniz não.
@@ -318,6 +358,7 @@ async function load(file) {
 /// Monta a cena para um replay (gravado, ou crescendo no modo ao vivo).
 function setupReplay(r) {
   replay = r;
+  buildTerrain(r);
   buildCreature(r);
   buildTrail(r);
   simTime = params.has('t') ? parseFloat(params.get('t')) : 0;

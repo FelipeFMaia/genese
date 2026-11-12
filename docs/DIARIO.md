@@ -465,6 +465,15 @@ Fontes lidas em texto completo: EvoGym (Bhatia 2021), Pigozzi et al. 2022 (GECCO
 - **Malha aberta basta?** EvoGym afirma que controle periódico em malha aberta impede tarefas não periódicas em terreno irregular, mas **sem experimento**. Nenhum artigo lido compara diretamente corpo cego × com sentidos contra obstáculos, nem mostra o terreno causando pernas. **Nosso E5 (cego × com reflexos) cobre uma lacuna.**
 - **Decisões propostas:** (1) sentidos = toque + deformação do voxel + média dos vizinhos + 2 ou 3 alturas do chão à frente (+x do mundo, como o EvoGym); (2) a MLP só **corrige** o seno (força e fase), começando com pesos zero = comportamento idêntico ao atual; (3) pista sorteada por avaliação, reavaliação dos pais, dificuldade crescente, teste em ≥ 10 pistas inéditas. **Custo:** reavaliar os pais dobra as simulações por geração.
 
+## 2026-11-11/12 — Terreno com obstáculos, parte 1: física na CPU, gerador de pistas e visualizador
+
+- **Especificação:** `docs/ESPEC_TERRENO.md` (escrita antes do código, com rótulos verificado/inferência/aberto, para o Auditor).
+- **Implementado:** `core/physics/terrain.*`: perfil de altura H(x) em células de 5 cm, igual em toda a largura (versão 1); gerador de pistas por semente (degraus 2–15 cm, cercas 3–20 cm, buracos 10–40 cm com fundo a −1 m, lombadas 2–8 cm; dificuldade crescente ao longo de 40 m). Contato: "de cima" (igual ao chão antigo) ou "de lado" (parede vertical, com atrito no plano da parede); cada ponto sozinho (independente de ordem). Mundo `track` e `trackWorld(semente)`. Nota na pista = avanço em +x; novas métricas: maior x alcançado e obstáculos vencidos. Pés no chão medidos em relação ao terreno.
+- **Trava de segurança:** a GPU ainda não conhece o terreno; com terreno, ela recusa e a evolução cai para a CPU, com aviso (em vez de simular em silêncio no chão plano).
+- **Testes [17]** (64/64): terreno todo plano = chão antigo **bit a bit**; pista determinística (semente 5: 29 obstáculos); parede de 40 cm: nenhum ponto atravessa (o mais à frente para em x = 0,700, a face da parede); bloco sobre um buraco cai e fica no fundo (y = −1,000); lagarta na pista 5: 5,62 m, 4 obstáculos vencidos. As criaturas feitas à mão no chão plano mantêm os hashes de antes.
+- **Visualizador:** desenha a pista a partir do perfil gravado no replay (`genese-replay --world track`).
+- **Falta:** o contato com terreno na GPU (com as coordenadas locais da lição 3), no WASM (o modo ao vivo usa só a planície), o sorteio de pista por avaliação com reavaliação dos sobreviventes, a calibração dos tamanhos dos obstáculos e a revisão do Auditor.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.

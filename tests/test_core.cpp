@@ -17,7 +17,9 @@
 //  11. EVOLUÇÃO reproduzível: mesma semente → mesmo resultado (com 1 ou 4 threads).
 // Mini framework próprio: nenhum pacote para instalar.
 // =============================================================================
+#include <algorithm>
 #include <cmath>
+#include <memory>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -475,6 +477,67 @@ static void testBilateral() {
     CHECK(Genome::fromJson(g.toJson(), back) && !back.bilateral, "genoma comum virou bilateral no JSON");
 }
 
+/// [17] Terreno com obstáculos (core/physics/terrain.*, docs/ESPEC_TERRENO.md):
+/// (a) terreno todo plano = chão antigo, bit a bit; (b) a pista é determinística;
+/// (c) parede alta: nenhum ponto atravessa; (d) buraco: quem cai fica no fundo;
+/// (e) avaliação numa pista gerada termina com números finitos.
+static void testTerrain() {
+    std::printf("[17] Terreno: plano idêntico, pista determinística, parede e buraco\n");
+    SimParams p;
+    // (a) Mesmo corpo, mesmo tempo: chão plano antigo × terreno com H ≡ 0.
+    WorldParams plain = worldByName("plains");
+    WorldParams flat = plain;
+    flat.terrain = std::make_shared<Terrain>(makeFlat());
+    SoftBody a(presets::lagarta(), p, defaultController(p)), b(presets::lagarta(), p, defaultController(p));
+    evaluate(a, p, plain, 4.0);
+    evaluate(b, p, flat, 4.0);
+    CHECK(hashPositions(a) == hashPositions(b), "terreno plano difere do chão antigo");
+    // (b) Mesma semente → mesma pista; sementes diferentes → pistas diferentes.
+    const Terrain t1 = makeTrack(5), t2 = makeTrack(5), t3 = makeTrack(6);
+    CHECK(t1.height == t2.height && !t1.obstacles.empty(), "pista não determinística ou vazia");
+    CHECK(t1.height != t3.height, "sementes diferentes deram a mesma pista");
+    std::printf("    pista 5: %zu obstáculos em %.0f m\n", t1.obstacles.size(), t1.cell * t1.height.size());
+    // (c) Parede de 40 cm (mais alta que a lagarta) logo à frente, em x ∈ [0,7; 0,9].
+    {
+        Terrain wall = makeFlat();
+        for (long i = wall.cellOf(0.7); i < wall.cellOf(0.9); ++i) wall.height[static_cast<size_t>(i)] = 0.40;
+        WorldParams w = plain;
+        w.terrain = std::make_shared<Terrain>(wall);
+        SoftBody c(presets::lagarta(), p, defaultController(p));
+        const double right0 = [&] { double m = -1e9; for (const Vec3& q : c.positions()) m = std::max(m, q.x); return m; }();
+        double maxInside = -1.0;  // maior x de um ponto ABAIXO do topo da parede
+        for (int f = 0; f < 600; ++f) {  // 10 s
+            c.stepFrame(w);
+            for (const Vec3& q : c.positions())
+                if (q.y < 0.40 && q.x > maxInside) maxInside = q.x;
+        }
+        std::printf("    parede: começo da lagarta em x=%.2f; ponto mais à frente abaixo do topo: x=%.3f\n", right0, maxInside);
+        CHECK(c.allFinite() && maxInside < 0.9, "um ponto atravessou a parede (x=%.3f)", maxInside);
+    }
+    // (d) Buraco de 1,2 m de largura e 1 m de fundo bem embaixo do bloco.
+    {
+        Terrain hole = makeFlat();
+        for (long i = hole.cellOf(-0.6); i < hole.cellOf(0.6); ++i) hole.height[static_cast<size_t>(i)] = -1.0;
+        WorldParams w = plain;
+        w.terrain = std::make_shared<Terrain>(hole);
+        SoftBody c(presets::bloco(), p, defaultController(p));
+        for (int f = 0; f < 180; ++f) c.stepFrame(w);  // 3 s
+        double minY = 1e9;
+        for (const Vec3& q : c.positions()) minY = std::min(minY, q.y);
+        std::printf("    buraco: ponto mais baixo do bloco em y=%.3f (fundo em -1)\n", minY);
+        CHECK(c.allFinite() && minY > -1.0 - 1e-6 && minY < -0.9, "bloco não caiu até o fundo do buraco (y=%.3f)", minY);
+    }
+    // (e) Avaliação completa numa pista sorteada.
+    {
+        WorldParams w = trackWorld(5);
+        SoftBody c(presets::lagarta(), p, defaultController(p));
+        const EvalResult r = evaluate(c, p, w, 20.0);
+        std::printf("    lagarta na pista 5: válida=%d, avanço=%.2f m, obstáculos vencidos=%d, pés=%.2f\n", r.valid ? 1 : 0,
+                    r.fitness, r.obstaclesPassed, r.feet);
+        CHECK(std::isfinite(r.fitness) && r.fitness >= 0.0, "nota inválida na pista");
+    }
+}
+
 int main() {
     testDetMath();
     testRng();
@@ -493,6 +556,7 @@ int main() {
     testSeparatedGenome();
     testAfpo();
     testBilateral();
+    testTerrain();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -2,7 +2,7 @@
 // genese-replay — Simula criaturas pré-definidas e grava replays JSON
 // -----------------------------------------------------------------------------
 // Uso:
-//   genese-replay [--preset NOME|all] [--world plains|ice|moon] [--seconds T]
+//   genese-replay [--preset NOME|all] [--world plains|ice|moon|track|all] [--seconds T]
 //                 [--outdir web/viewer/data]
 //
 // Para cada preset, gera <outdir>/<preset>_<world>.json e atualiza
@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
     }
 
     const std::vector<std::string> worlds =
-        worldName == "all" ? std::vector<std::string>{"plains", "ice", "moon"} : std::vector<std::string>{worldName};
+        worldName == "all" ? std::vector<std::string>{"plains", "ice", "moon", "track"} : std::vector<std::string>{worldName};
     const std::vector<std::string> names = preset == "all" ? presets::names() : std::vector<std::string>{preset};
 
     SimParams params;

@@ -73,11 +73,12 @@ bool Evaluation::step() {
     if (f > settleFrames_) {
         // Caminho: soma dos passos horizontais do centro de massa.
         const double sx = com.x - lastCom_.x, sz = com.z - lastCom_.z;
+        if (com.x > r_.maxComX) r_.maxComX = com.x;  // pista: o mais longe que o centro de massa chegou
         r_.pathLength += std::sqrt(sx * sx + sz * sz);
         lastCom_ = com;
         // Pés no chão (regiões de contato separadas); 0 = no ar. A cada 2 quadros (30 Hz) basta.
         if ((f - settleFrames_) % 2 == 0) {
-            const int feetNow = body_.countContactRegions(kContactHeight);
+            const int feetNow = body_.countContactRegions(kContactHeight, world_.terrain.get());
             feetSum_ += feetNow;
             airborneFrames_ += feetNow == 0 ? 1 : 0;
             ++measuredFrames_;
@@ -136,6 +137,14 @@ EvalResult Evaluation::finish() const {
     const double dz = r.comEnd.z - r.comStart.z;
     r.distanceX = dx;
     r.fitness = std::sqrt(dx * dx + dz * dz);
+    if (world_.terrain) {
+        // Pista com obstáculos: a direção é fixa (+x, PROJETO_TECNICO §8.1). A nota é o
+        // avanço em x (recuar vale 0), e a ficha conta os obstáculos vencidos: aqueles
+        // cujo fim o centro de massa ultrapassou em algum momento.
+        r.fitness = dx > 0.0 ? dx : 0.0;
+        for (const Obstacle& o : world_.terrain->obstacles)
+            if (o.xEnd < r.maxComX) ++r.obstaclesPassed;
+    }
     r.straightness = r.pathLength > 1e-9 ? r.fitness / r.pathLength : 0.0;
     r.airborne = measuredFrames_ ? static_cast<double>(airborneFrames_) / measuredFrames_ : 0.0;
     r.feet = measuredFrames_ ? feetSum_ / measuredFrames_ : 0.0;

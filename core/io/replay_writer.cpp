@@ -40,6 +40,8 @@ bool writeReplayJson(const std::string& path, const ReplayMeta& meta, const Worl
                  jsonEscape(meta.name).c_str(), jsonEscape(meta.title).c_str(), jsonEscape(meta.subtitle).c_str(),
                  jsonEscape(world.name).c_str());
     if (!meta.genomeJson.empty()) std::fprintf(f, "\"genome\":%s,\n", meta.genomeJson.c_str());
+    // Pista com obstáculos: o perfil de altura vai junto, para o visualizador desenhá-la.
+    if (world.terrain) std::fprintf(f, "\"terrain\":%s,\n", terrainToJson(*world.terrain).c_str());
     std::fprintf(f, "\"voxelSize\":%.6g,\n\"fps\":%.6g,\n", params.voxelSize, fps);
     std::fprintf(f, "\"frequency\":%.6g,\n\"amplitude\":%.6g,\n\"settleTime\":%.6g,\n\"rampTime\":%.6g,\n",
                  c.frequency, c.amplitude, c.settleTime, c.rampTime);

@@ -506,6 +506,7 @@ void SoftBody::solveGaussSeidel(double h, bool reverse) {
 //     de μk·d). O atrito é proporcional à força normal, representada por d.
 // -----------------------------------------------------------------------------
 void SoftBody::solveGround(const WorldParams& world) {
+    if (world.terrain) { solveTerrain(world, *world.terrain); return; }
     for (size_t i = 0; i < x_.size(); ++i) {
         Vec3& q = x_[i];
         if (q.y >= 0.0) continue;
@@ -521,6 +522,72 @@ void SoftBody::solveGround(const WorldParams& world) {
             q.x -= tx * f;
             q.z -= tz * f;
         }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Contato com o TERRENO (perfil de altura H(x), ver core/physics/terrain.hpp e
+// docs/ESPEC_TERRENO.md §3). Cada ponto é resolvido sozinho, sem depender dos
+// outros (preserva a independência de ordem do Jacobi e funciona igual na GPU):
+//   • contato DE CIMA: o ponto desceu sobre a célula (estava acima dela no
+//     sub-passo anterior). Igual ao chão plano: volta para y = H, com o mesmo
+//     atrito de Coulomb no plano horizontal (proporcional à profundidade d).
+//   • contato DE LADO: o ponto entrou na célula vindo de uma célula mais baixa,
+//     abaixo do topo desta: bateu numa PAREDE vertical (degrau, cerca, borda de
+//     buraco). Volta na horizontal até o plano da parede; o atrito age no plano
+//     da parede (y e z), proporcional à profundidade horizontal.
+// Depois de uma parede, o ponto ainda pode estar abaixo do chão da célula onde
+// ficou (a de onde veio): aí vale o contato de cima nela.
+// -----------------------------------------------------------------------------
+namespace {
+
+/// Atrito de Coulomb estilo PBD num plano: (a, b) é a posição tangencial atual,
+/// (pa, pb) a do sub-passo anterior; d é a profundidade (representa a força normal).
+inline void coulomb(double& a, double& b, double pa, double pb, double d, const WorldParams& w) {
+    const double ta = a - pa, tb = b - pb;
+    const double tlen = std::sqrt(ta * ta + tb * tb);
+    if (tlen < w.frictionStatic * d) {
+        a = pa;
+        b = pb;
+    } else if (tlen > 0.0) {
+        const double f = std::min(w.frictionDynamic * d / tlen, 1.0);
+        a -= ta * f;
+        b -= tb * f;
+    }
+}
+
+}  // namespace
+
+void SoftBody::solveTerrain(const WorldParams& world, const Terrain& t) {
+    // Folga de 0,1 µm para deixar o ponto do lado certo da parede (a borda exata
+    // pertence à célula da direita, pela convenção do floor).
+    constexpr double kEps = 1e-7;
+    for (size_t i = 0; i < x_.size(); ++i) {
+        Vec3& q = x_[i];
+        const Vec3& p = xPrev_[i];
+        long c = t.cellOf(q.x);
+        double h = t.heightOfCell(c);
+        if (q.y >= h) continue;
+        const long cp = t.cellOf(p.x);
+        if (cp != c && p.y < h) {
+            // Entrou de lado. A primeira célula, andando de cp até c, cujo topo
+            // está acima do ponto é a parede (a ~25 m/s no máximo, um ponto anda
+            // ~1 cm por sub-passo, menos que uma célula; o laço é só segurança).
+            const long dir = c > cp ? 1 : -1;
+            long wall = cp + dir;
+            while (wall != c && t.heightOfCell(wall) <= q.y) wall += dir;
+            const double wallX = dir > 0 ? t.cellLeft(wall) - kEps : t.cellLeft(wall + 1) + kEps;
+            const double d = std::fabs(q.x - wallX);
+            q.x = wallX;
+            coulomb(q.y, q.z, p.y, p.z, d, world);
+            c = wall - dir;  // célula onde o ponto ficou, encostado na parede
+            h = t.heightOfCell(c);
+            if (q.y >= h) continue;
+        }
+        // Contato de cima (ou o ponto já estava abaixo do topo: empurra para cima).
+        const double d = h - q.y;
+        q.y = h;
+        coulomb(q.x, q.z, p.x, p.z, d, world);
     }
 }
 
@@ -642,13 +709,15 @@ double SoftBody::minVolumeRatio() const {
     return voxels_.empty() ? 1.0 : r;
 }
 
-int SoftBody::countContactRegions(double contactHeight) const {
+int SoftBody::countContactRegions(double contactHeight, const Terrain* terrain) const {
+    // Altura acima do chão: com terreno, mede-se em relação a H(x) do próprio ponto.
+    auto above = [&](size_t k) { return terrain ? x_[k].y - terrain->heightAt(x_[k].x) : x_[k].y; };
     // Busca em largura só entre os pontos encostados no chão, andando pelas molas.
     std::vector<int> label(x_.size(), -1);  // -1 = não visitado
     std::vector<int> queue;
     int regions = 0;
     for (size_t start = 0; start < x_.size(); ++start) {
-        if (x_[start].y >= contactHeight || label[start] != -1) continue;
+        if (above(start) >= contactHeight || label[start] != -1) continue;
         ++regions;
         label[start] = regions;
         queue.assign(1, static_cast<int>(start));
@@ -657,7 +726,7 @@ int SoftBody::countContactRegions(double contactHeight) const {
             for (int r = pointSpringBegin_[p]; r < pointSpringBegin_[p + 1]; ++r) {
                 const Spring& sp = springs_[pointSprings_[r] >> 1];
                 const int other = sp.a == p ? sp.b : sp.a;
-                if (label[other] == -1 && x_[other].y < contactHeight) {
+                if (label[other] == -1 && above(static_cast<size_t>(other)) < contactHeight) {
                     label[other] = regions;
                     queue.push_back(other);
                 }
