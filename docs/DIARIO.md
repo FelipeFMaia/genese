@@ -501,6 +501,14 @@ Fontes lidas em texto completo: EvoGym (Bhatia 2021), Pigozzi et al. 2022 (GECCO
 - **Retratos:** sem simetria: cunhas e cúpula. Com simetria: dois "zigurates" (pirâmides em degraus, sementes 7 e 8) e dois blocos/cunhas de osso (6 e 9). **Nenhum com pernas.**
 - **Leitura:** a simetria muda o estilo das formas (degraus simétricos), mas não tira a evolução do atrator "bloco/cunha" nem muda a distância. Isso reforça o diagnóstico da auditoria: o gargalo mais provável é o algoritmo (síntese e genocídio depois do Pareto; proteção sem limiar), a testar no E2-AFPO.
 
+## 2026-11-12 — Braços alternativos para o E2 (Auditor) e correção de citação
+
+- **Pergunta do Felipe:** existe um braço bem diferente, fora do professor e do AFPO, que outros trabalhos usam para diversidade de forma? Relatório: `docs/AUDITORIA_BRACOS_ALTERNATIVOS_2026-11-12.md`.
+- **Recomendação:** acrescentar **1 braço, "ME-forma"**: MAP-Elites (o `genese-zoo`) com eixos de FORMA (ramificação e "vão debaixo do corpo"), com o mesmo orçamento (~13,7 mil avaliações) e o mesmo genoma; grade de 12 × 12 (~95 avaliações por casa, como em Mouret & Clune 2015). Custo: 0,5 a 1 dia de código (em `map_elites.cpp`) e ~0,7 dia de GPU. Funciona também como diagnóstico: se as casas "com pernas" ficarem vazias, o gargalo é a CPPN.
+- **Descartados:** novidade com competição local (Lehman & Stanley 2011; fica para o artigo: exige mexer no `neat.cpp` e não funciona com população de 25); ALPS (redundante com o AFPO); diversidade como objetivo extra (perdeu para o MAP-Elites); especiação por forma (sem ganho em Medvet); novidade de comportamento (explorou menos formas, Gravina 2018).
+- **Ressalvas:** ninguém mostra pernas do zero com o nosso orçamento (Mouret: ~1,44 milhão de avaliações). A régua do E2 tem de ser definida ANTES e incluir medidas que não sejam eixo do mapa.
+- **Correção de citação:** a frase "a representação pesa mais que o algoritmo" (Medvet 2021, usada nas entradas de 11/11) vem só do resumo do artigo; a conclusão e a tabela do artigo, e a versão de 2023, dizem que **o algoritmo pesa mais** [segundo o Auditor, conferido no texto]. As leituras de 11/11 que se apoiaram nisso ficam com ressalva.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
