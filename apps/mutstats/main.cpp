@@ -31,6 +31,16 @@
 //
 // Uso: genese-mutstats [--grid 10] [--parents 200] [--children 20] [--seed 1]
 //                      [--archive runs/zooB/archive.json] [--floor 0.25]
+//
+// Modo --occupancy (calibração do limiar da proteção do estreante do AFPO, `--protect-threshold`;
+// docs/AUDITORIA_CONSENSO_2026-11-12.md §3): usa a mutação ATUAL do AFPO (varyGenomeSeparated:
+// estilo small, genoma separado em corpo e ritmo, piso de tamanho --floor, padrão 0,10) e mede,
+// em cada MUTAÇÃO DE CORPO, a fração de células da grade cuja OCUPAÇÃO mudou (voxel que
+// apareceu ou sumiu; troca de material NÃO conta), igual ao que o AFPO usa para decidir se a
+// idade zera. Imprime p50, p75 e p90 (o limiar sugerido é o p75). Pais: genomas separados
+// aleatórios e, com --pop-file runs/X/population.jsonl, os de uma população final evoluída.
+//   genese-mutstats --occupancy [--grid 10] [--parents 200] [--children 40] [--floor 0.10]
+//                   [--pop-file runs/M_plains_s7/population.jsonl]
 // =============================================================================
 #include <algorithm>
 #include <cmath>
@@ -123,13 +133,74 @@ void advanceTracker(InnovationTracker& tr, const std::vector<Genome>& gs) {
     for (int k = 1; tr.connInnov(-k, -k) < maxInnov; ++k) {}
 }
 
+/// Calibração da ocupação mudada nas mutações de corpo do AFPO (ver cabeçalho, --occupancy).
+void occupancyStudy(int grid, int parents, int children, uint64_t seed, double floorFrac, const std::string& popFile) {
+    BodySpec spec;
+    spec.resolution = grid;
+    spec.minFill = floorFrac;
+    const MutationRates rates;  // a mutação atual: estilo Small
+    Rng rng(seed, 13u);
+    InnovationTracker tracker;
+    std::vector<Genome> evolved;
+    if (!popFile.empty()) evolved = loadArchive(popFile);
+    advanceTracker(tracker, evolved);
+    std::vector<Genome> randomParents;
+    for (int p = 0; p < parents; ++p)
+        randomParents.push_back(randomViableGenome(rng, tracker, 3, false, spec, true));  // separado, como no AFPO
+
+    std::printf("Grade %d³ (%d células), mutação atual (small, separada), piso de tamanho %.0f%%, escala 1,0.\n"
+                "Medida: fração das %d células cuja OCUPAÇÃO mudou, nas mutações de CORPO.\n\n", grid, grid * grid * grid,
+                100 * floorFrac, grid * grid * grid);
+    struct Pool { const char* name; std::vector<Genome>* g; };
+    std::vector<double> allOcc;
+    for (Pool pool : {Pool{"PAIS ALEATÓRIOS (separados)", &randomParents}, Pool{"PAIS = POPULAÇÃO EVOLUÍDA", &evolved}}) {
+        if (pool.g->empty()) continue;
+        std::vector<double> occ;
+        int bodyMut = 0, total = 0;
+        for (const Genome& pg : *pool.g) {
+            if (!viableBody(expressBody(pg, spec))) continue;
+            for (int c = 0; c < children; ++c) {
+                bool bodyChanged = false;
+                double o = 0.0;
+                varyGenomeSeparated(pg, spec, rng, tracker, rates, 1.0, &bodyChanged, nullptr, &o);
+                ++total;
+                if (bodyChanged) { ++bodyMut; occ.push_back(o); allOcc.push_back(o); }
+            }
+        }
+        int zero = 0, above[3] = {0, 0, 0};
+        const double lim[3] = {0.02, 0.05, 0.20};
+        for (double o : occ) {
+            if (o == 0.0) ++zero;
+            for (int k = 0; k < 3; ++k) if (o > lim[k]) ++above[k];
+        }
+        const double nb = std::max<size_t>(1, occ.size());
+        std::printf("%s: %zu pais, %d filhos, %d mutações de corpo\n", pool.name, pool.g->size(), total, bodyMut);
+        std::printf("  ocupação mudada: p50 = %.4f  p75 = %.4f  p90 = %.4f  (max %.4f)\n", percentile(occ, 0.5),
+                    percentile(occ, 0.75), percentile(occ, 0.9), percentile(occ, 1.0));
+        std::printf("  só troca de material (ocupação igual): %.1f%%; > 2%%: %.1f%%; > 5%%: %.1f%%; > 20%%: %.1f%%\n",
+                    100.0 * zero / nb, 100.0 * above[0] / nb, 100.0 * above[1] / nb, 100.0 * above[2] / nb);
+        std::vector<double> changed;  // só as que mudaram a silhueta (ocupação > 0)
+        for (double o : occ) if (o > 0.0) changed.push_back(o);
+        std::printf("  entre as que mudaram a silhueta (%zu): p50 = %.4f  p75 = %.4f  p90 = %.4f\n\n", changed.size(),
+                    percentile(changed, 0.5), percentile(changed, 0.75), percentile(changed, 0.9));
+    }
+    std::printf("TODAS as mutações de corpo juntas (%zu): p50 = %.4f  p75 = %.4f  p90 = %.4f\n", allOcc.size(),
+                percentile(allOcc, 0.5), percentile(allOcc, 0.75), percentile(allOcc, 0.9));
+    std::vector<double> allChanged;
+    for (double o : allOcc) if (o > 0.0) allChanged.push_back(o);
+    std::printf("Só as que mudaram a silhueta (%zu): p50 = %.4f  p75 = %.4f  p90 = %.4f\n", allChanged.size(),
+                percentile(allChanged, 0.5), percentile(allChanged, 0.75), percentile(allChanged, 0.9));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     int grid = 10, parents = 200, children = 20;
     uint64_t seed = 1;
     double floorFrac = 0.25;
-    std::string archive = "runs/zooB/archive.json";
+    std::string archive = "runs/zooB/archive.json", popFile;
+    bool occupancy = false;
+    bool floorGiven = false;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         auto next = [&]() { return i + 1 < argc ? argv[++i] : ""; };
@@ -138,8 +209,14 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--children")) children = std::atoi(next());
         else if (!std::strcmp(a, "--seed")) seed = std::strtoull(next(), nullptr, 10);
         else if (!std::strcmp(a, "--archive")) archive = next();
-        else if (!std::strcmp(a, "--floor")) floorFrac = std::atof(next());
+        else if (!std::strcmp(a, "--floor")) { floorFrac = std::atof(next()); floorGiven = true; }
+        else if (!std::strcmp(a, "--occupancy")) occupancy = true;
+        else if (!std::strcmp(a, "--pop-file")) popFile = next();
         else { std::fprintf(stderr, "opção desconhecida: %s\n", a); return 1; }
+    }
+    if (occupancy) {  // calibração do limiar de proteção: piso de 10% (o das rodadas atuais) por padrão
+        occupancyStudy(grid, parents, children, seed, floorGiven ? floorFrac : 0.10, popFile);
+        return 0;
     }
     // Corpos comparados SEM piso (para medir também os que ficariam abaixo dele).
     // A mutação nova (varyGenome) recebe a versão COM piso, como na evolução.

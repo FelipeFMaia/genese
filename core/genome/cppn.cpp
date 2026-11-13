@@ -585,18 +585,21 @@ bool sameMaterials(const VoxelGrid& a, const VoxelGrid& b) {
 }  // namespace
 
 Genome varyGenomeSeparated(const Genome& base, const BodySpec& spec, Rng& rng, InnovationTracker& tracker,
-                           const MutationRates& rates, double scale, bool* bodyChanged, int* tries) {
+                           const MutationRates& rates, double scale, bool* bodyChanged, int* tries,
+                           double* occupancyChanged) {
     const bool body = rng.chance(0.5);
     const int part = body ? kBodyPart : kRhythmPart;
     const int nOps = std::max(1, std::min(4, static_cast<int>(scale + 0.5)));  // mutação variável
     const VoxelGrid baseBody = expressBody(base, spec);
     Genome cand = base;
     int t = 0;
+    double occupancy = 0.0;  // fração de ocupação mudada do candidato mais recente (só medição)
     while (t < rates.maxTries) {
         ++t;
         cand = base;
         for (int k = 0; k < nOps; ++k) cand.mutateOne(rng, tracker, rates, part);
         const VoxelGrid b = expressBody(cand, spec);
+        occupancy = VoxelGrid::occupancyChangedFraction(baseBody, b);
         if (!viableBody(b)) continue;
         if (body) {
             if (!sameMaterials(b, baseBody)) break;  // o corpo mudou de verdade
@@ -607,6 +610,7 @@ Genome varyGenomeSeparated(const Genome& base, const BodySpec& spec, Rng& rng, I
     }
     if (bodyChanged) *bodyChanged = body;
     if (tries) *tries = t;
+    if (occupancyChanged) *occupancyChanged = occupancy;
     return cand;
 }
 

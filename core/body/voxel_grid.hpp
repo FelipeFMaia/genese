@@ -88,6 +88,20 @@ public:
     /// tem efeito e é ignorada). Usado para descartar filhos que são clones do pai.
     bool sameAs(const VoxelGrid& o) const;
 
+    /// Hash de 64 bits (FNV-1a) da SILHUETA: só a ocupação (célula vazia ou não) e o
+    /// tamanho da grade. Dois corpos com a mesma forma e materiais diferentes têm a mesma
+    /// silhueta. Serve para contar "inovações de forma" nas rodadas (ver lineage.csv).
+    uint64_t silhouetteHash() const;
+    /// Hash de 64 bits (FNV-1a) do corpo COMPLETO: ocupação, material de cada voxel e,
+    /// nos músculos, a fase (os bits exatos do double; a fase de voxels não musculares
+    /// não tem efeito e é ignorada, como em sameAs). Mesmo corpo ⇔ mesmo hash.
+    uint64_t bodyHash() const;
+    /// Fração das células da grade cuja OCUPAÇÃO difere entre as duas grades (vazia ×
+    /// cheia; a troca de material não conta). Denominador = células da grade (N³), e não
+    /// as ocupadas. Grades de tamanhos diferentes: 1,0. Usada no limiar da proteção do
+    /// estreante do AFPO (`--protect-threshold`).
+    static double occupancyChangedFraction(const VoxelGrid& a, const VoxelGrid& b);
+
 private:
     int nx_ = 0, ny_ = 0, nz_ = 0;
     std::vector<Material> mat_;

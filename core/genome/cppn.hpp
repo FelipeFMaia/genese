@@ -256,7 +256,13 @@ Genome randomViableGenome(Rng& rng, InnovationTracker& tracker, int extraNodesMa
 ///   a frequência ou a força.
 /// `bodyChanged` recebe true se foi uma mutação de corpo (é ela que zera a "idade
 /// morfológica" na proteção do estreante).
+/// `occupancyChanged` (opcional) recebe a fração de células da grade cuja OCUPAÇÃO (vazia ×
+/// cheia, ignorando o material) difere entre o pai e o filho devolvido
+/// (VoxelGrid::occupancyChangedFraction): é a medida do limiar `--protect-threshold`
+/// (Cheney et al. 2018: a idade só zera se uma fração mínima do corpo mudou). Medir não
+/// consome números aleatórios nem altera o resultado da mutação.
 Genome varyGenomeSeparated(const Genome& base, const BodySpec& spec, Rng& rng, InnovationTracker& tracker,
-                           const MutationRates& rates, double scale, bool* bodyChanged, int* tries = nullptr);
+                           const MutationRates& rates, double scale, bool* bodyChanged, int* tries = nullptr,
+                           double* occupancyChanged = nullptr);
 
 }  // namespace genese

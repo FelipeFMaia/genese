@@ -4,6 +4,7 @@
 #include "voxel_grid.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 namespace genese {
 
@@ -127,6 +128,41 @@ bool VoxelGrid::sameAs(const VoxelGrid& o) const {
         if (mat_[i] == Material::Muscle && phase_[i] != o.phase_[i]) return false;  // comparação exata: é o mesmo double?
     }
     return true;
+}
+
+namespace {
+/// FNV-1a de 64 bits: passo de mistura de um byte. Simples, determinístico e sem libm.
+inline void fnvByte(uint64_t& h, uint8_t b) { h ^= b; h *= 1099511628211ULL; }
+inline void fnvWord(uint64_t& h, uint64_t w) { for (int k = 0; k < 8; ++k) fnvByte(h, static_cast<uint8_t>(w >> (8 * k))); }
+}  // namespace
+
+uint64_t VoxelGrid::silhouetteHash() const {
+    uint64_t h = 14695981039346656037ULL;
+    fnvWord(h, static_cast<uint64_t>(nx_)); fnvWord(h, static_cast<uint64_t>(ny_)); fnvWord(h, static_cast<uint64_t>(nz_));
+    for (size_t i = 0; i < mat_.size(); ++i) fnvByte(h, mat_[i] == Material::Empty ? 0 : 1);
+    return h;
+}
+
+uint64_t VoxelGrid::bodyHash() const {
+    uint64_t h = 14695981039346656037ULL;
+    fnvWord(h, static_cast<uint64_t>(nx_)); fnvWord(h, static_cast<uint64_t>(ny_)); fnvWord(h, static_cast<uint64_t>(nz_));
+    for (size_t i = 0; i < mat_.size(); ++i) {
+        fnvByte(h, static_cast<uint8_t>(mat_[i]));
+        if (mat_[i] == Material::Muscle) {
+            uint64_t bits;
+            std::memcpy(&bits, &phase_[i], sizeof bits);
+            fnvWord(h, bits);
+        }
+    }
+    return h;
+}
+
+double VoxelGrid::occupancyChangedFraction(const VoxelGrid& a, const VoxelGrid& b) {
+    if (a.nx_ != b.nx_ || a.ny_ != b.ny_ || a.nz_ != b.nz_ || a.mat_.empty()) return 1.0;
+    int diff = 0;
+    for (size_t i = 0; i < a.mat_.size(); ++i)
+        if ((a.mat_[i] == Material::Empty) != (b.mat_[i] == Material::Empty)) ++diff;
+    return static_cast<double>(diff) / static_cast<double>(a.mat_.size());
 }
 
 }  // namespace genese

@@ -538,6 +538,148 @@ static void testTerrain() {
     }
 }
 
+/// [18] Ferramentas do experimento E2-AFPO (docs/AUDITORIA_CONSENSO_2026-11-12.md): ocupação mudada
+/// e hashes de forma, translação mínima, nota robusta do recorde, limiar de proteção, síntese no
+/// Pareto, newGeneration no AFPO e linhagem (id do pai). Sem opção nova, nada disto altera a evolução
+/// (isso é verificado fora daqui, comparando as saídas com as do executável antigo).
+static void testE2Options() {
+    std::printf("[18] Opcoes do E2-AFPO (ocupacao, hashes, recorde robusto, limiar, sintese no Pareto)\n");
+    // (a) Ocupação mudada e hashes: troca de material não muda a silhueta; fase de não-músculo é ignorada.
+    VoxelGrid a(4, 4, 4), b(4, 4, 4);
+    a.set(0, 0, 0, Material::Soft); a.set(1, 0, 0, Material::Muscle, 0.5);
+    b.set(0, 0, 0, Material::Rigid); b.set(1, 0, 0, Material::Muscle, 0.5);
+    CHECK(VoxelGrid::occupancyChangedFraction(a, b) == 0.0, "troca de material não deveria mudar a ocupação");
+    CHECK(a.silhouetteHash() == b.silhouetteHash(), "mesma silhueta deveria ter o mesmo hash");
+    CHECK(a.bodyHash() != b.bodyHash(), "materiais diferentes deveriam ter hashes de corpo diferentes");
+    VoxelGrid c = a;
+    c.set(0, 0, 0, Material::Soft, 1.7);  // fase de voxel mole: sem efeito
+    CHECK(c.bodyHash() == a.bodyHash(), "a fase de um voxel mole não deveria entrar no hash");
+    c.set(1, 0, 0, Material::Muscle, 0.6);
+    CHECK(c.bodyHash() != a.bodyHash() && c.silhouetteHash() == a.silhouetteHash(), "fase do músculo: corpo muda, silhueta não");
+    c.set(2, 0, 0, Material::Soft);
+    c.set(3, 0, 0, Material::Soft);
+    CHECK(std::fabs(VoxelGrid::occupancyChangedFraction(a, c) - 2.0 / 64.0) < 1e-15, "2 de 64 células mudaram de ocupação");
+    CHECK(VoxelGrid::occupancyChangedFraction(a, VoxelGrid(3, 3, 3)) == 1.0, "grades de tamanhos diferentes: 1");
+
+    // (b) Translação rígida mínima: a física é a mesma, mas os bits mudam; sem translação, nada muda.
+    SimParams p;
+    SoftBody s0(presets::lagarta(), p, defaultController(p)), s1(presets::lagarta(), p, defaultController(p));
+    s1.translateXZ(0.0007, -0.0005);
+    CHECK(std::fabs(s1.positions()[0].x - s0.positions()[0].x - 0.0007) < 1e-12, "translação em x errada");
+    CHECK(s1.positions()[0].y == s0.positions()[0].y, "a translação não deveria mexer em y");
+    const WorldParams plains = worldByName("plains");
+    for (int f = 0; f < 120; ++f) { s0.stepFrame(plains); s1.stepFrame(plains); }
+    CHECK(s0.allFinite() && s1.allFinite(), "simulação deslocada deu NaN");
+    CHECK(hashPositions(s0) != hashPositions(s1), "a translação deveria mudar os bits da simulação");
+
+    // (c) Nota robusta: [0] = avaliação exata; reprodutível; não depende do nº de threads.
+    EvoConfig cfg = tinyConfig(1);
+    cfg.robustRecordK = 3;
+    Rng rng(5, 5);
+    InnovationTracker tr;
+    Individual ind;
+    ind.genome = randomViableGenome(rng, tr, 3, false, cfg.body, true);
+    stampRunGenes(ind.genome, cfg);
+    Evolution::evaluateOne(ind, cfg);
+    const std::vector<double> n1 = Evolution::robustNotes(ind, cfg, 1), n3 = Evolution::robustNotes(ind, cfg, 3);
+    std::printf("    notas robustas (K=3): %.6f %.6f %.6f (exata da evolução: %.6f)\n", n1[0], n1[1], n1[2], ind.fitness);
+    CHECK(n1.size() == 3 && n1 == n3, "a nota robusta mudou com o número de threads");
+    CHECK(n1[0] == (ind.valid ? ind.metrics.fitness : 0.0), "a nota [0] deveria ser a avaliação exata");
+
+    // (d)-(g) AFPO com as opções novas: reprodutível (1 × 4 threads), invariantes das estatísticas.
+    auto afpoCfg = [&](int threads) {
+        EvoConfig q = tinyConfig(threads);
+        q.selection = Selection::Afpo;
+        q.populationSize = 8;
+        q.generations = 6;
+        q.costMuscle = 1.0; q.costSoft = 0.35; q.costRigid = 0.2;
+        return q;
+    };
+    struct Trace { std::vector<double> v; int resets = 0, bodyMuts = 0, audits = 0, accepted = 0, synth = 0, badParent = 0;
+                   int minSil = 1 << 30; double recordPrev = -1.0; bool monotone = true; };
+    auto runTrace = [&](EvoConfig q) {
+        Trace t;
+        Evolution e(q);
+        e.run([&](const GenerationStats& st, const Evolution& ev) {
+            t.v.push_back(st.best); t.v.push_back(st.mean); t.v.push_back(st.robustRecord);
+            t.resets += st.ageResets; t.bodyMuts += st.bodyMutations;
+            t.audits += static_cast<int>(st.audits.size());
+            for (const AuditRecord& ar : st.audits) t.accepted += ar.accepted ? 1 : 0;
+            if (st.robustRecord < t.recordPrev) t.monotone = false;
+            t.recordPrev = st.robustRecord;
+            t.minSil = std::min(t.minSil, st.silhouettes);
+            for (const Individual& ind2 : ev.population()) {
+                if (ind2.origin == "síntese") ++t.synth;
+                if (ind2.parentId >= ind2.id) ++t.badParent;  // o pai nasceu antes do filho
+            }
+        });
+        return t;
+    };
+    // Recorde robusto.
+    EvoConfig rc = afpoCfg(1);
+    rc.robustRecordK = 2;
+    EvoConfig rc4 = rc;
+    rc4.threads = 4;
+    const Trace r1 = runTrace(rc), r4 = runTrace(rc4);
+    std::printf("    recorde robusto K=2: %d auditorias (%d aceitas); recorde final %.4f\n", r1.audits, r1.accepted,
+                r1.recordPrev);
+    CHECK(r1.v == r4.v, "o recorde robusto mudou com o número de threads");
+    CHECK(r1.audits >= 1 && r1.accepted >= 1, "deveria haver ao menos uma auditoria aceita (geração 0)");
+    CHECK(r1.monotone, "o recorde robusto nunca pode diminuir");
+    CHECK(r1.badParent == 0, "id do pai maior ou igual ao do filho");
+    // Recorde robusto contra um avaliador "otimista" (simula a maldição do vencedor da GPU: nota ×8).
+    // Candidatos cuja nota inflada supera o recorde mas cuja média da CPU não devem ser REJEITADOS.
+    {
+        EvoConfig fc = afpoCfg(1);
+        fc.generations = 8;
+        fc.robustRecordK = 2;
+        fc.batchEvaluator = [](std::vector<Individual*>& v, const EvoConfig& c) {
+            for (Individual* i : v) { Evolution::evaluateOne(*i, c); i->fitness *= 8.0; i->metrics.fitness *= 8.0; }
+            return true;
+        };
+        int rejected = 0, accepted = 0;
+        bool shown = false;
+        double maxCpu = 0.0, record = -1.0;
+        Evolution fe(fc);
+        fe.run([&](const GenerationStats& st, const Evolution&) {
+            rejected += st.robustRejected;
+            for (const AuditRecord& ar : st.audits) {
+                accepted += ar.accepted ? 1 : 0;
+                for (double v : ar.cpuValues) maxCpu = std::max(maxCpu, v);
+                if (!ar.accepted && !shown && (shown = true))
+                    std::printf("    rejeitado: nota inflada %.4f, notas da CPU %.4f/%.4f, média %.4f <= recorde %.4f\n",
+                                ar.gpuFitness, ar.cpuValues[0], ar.cpuValues[1], ar.mean, ar.recordBefore);
+            }
+            record = st.robustRecord;
+        });
+        std::printf("    avaliador otimista (x8): %d aceitos, %d rejeitados; recorde robusto final %.4f (maior nota da CPU %.4f)\n",
+                    accepted, rejected, record, maxCpu);
+        CHECK(rejected >= 1, "o recorde robusto deveria rejeitar candidatos inflados");
+        CHECK(record <= maxCpu + 1e-12, "o recorde robusto não pode superar as notas da CPU");
+        CHECK(fe.bestEver().robust == record, "o melhor de todos deveria ser o recorde robusto");
+    }
+    // Limiar de proteção: T = 2 (impossível) nunca zera a idade; T = 0 zera em toda mutação de corpo.
+    EvoConfig t0 = afpoCfg(1), t2 = afpoCfg(1);
+    t2.protectThreshold = 2.0;
+    const Trace q0 = runTrace(t0), q2 = runTrace(t2);
+    std::printf("    mutações de corpo %d; idades zeradas com T=0: %d, com T=2: %d\n", q0.bodyMuts, q0.resets, q2.resets);
+    CHECK(q0.resets == q0.bodyMuts && q0.bodyMuts > 0, "com T=0 toda mutação de corpo deveria zerar a idade");
+    CHECK(q2.resets == 0, "com T=2 nenhuma idade deveria zerar");
+    // Síntese no Pareto (idade mediana e do mais velho) e newGeneration: rodam e são reprodutíveis.
+    for (SynthAge sa : {SynthAge::Median, SynthAge::Oldest}) {
+        EvoConfig sc = afpoCfg(1);
+        sc.synthMode = SynthMode::Pareto;
+        sc.synthAge = sa;
+        sc.afpoNewGen = true;
+        EvoConfig sc4 = sc;
+        sc4.threads = 4;
+        const Trace x1 = runTrace(sc), x4 = runTrace(sc4);
+        std::printf("    síntese no Pareto (%s) + newGeneration: indivíduos 'síntese' vivos ao longo da rodada: %d\n",
+                    sa == SynthAge::Median ? "idade mediana" : "idade do mais velho", x1.synth);
+        CHECK(x1.v == x4.v, "síntese no Pareto mudou com o número de threads");
+    }
+}
+
 int main() {
     testDetMath();
     testRng();
@@ -557,6 +699,7 @@ int main() {
     testAfpo();
     testBilateral();
     testTerrain();
+    testE2Options();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

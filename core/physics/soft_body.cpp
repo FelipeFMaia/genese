@@ -592,6 +592,15 @@ void SoftBody::solveTerrain(const WorldParams& world, const Terrain& t) {
 }
 
 // -----------------------------------------------------------------------------
+// Translação rígida em x/z antes de simular (nota robusta do recorde; ver soft_body.hpp).
+// Desloca x e xPrev (o atrito de Coulomb usa xPrev) pelo mesmo vetor.
+// -----------------------------------------------------------------------------
+void SoftBody::translateXZ(double dx, double dz) {
+    for (Vec3& q : x_) { q.x += dx; q.z += dz; }
+    for (Vec3& q : xPrev_) { q.x += dx; q.z += dz; }
+}
+
+// -----------------------------------------------------------------------------
 // Um quadro = N sub-passos de:
 //   prever → atualizar músculos → projetar restrições → chão → velocidade
 // -----------------------------------------------------------------------------

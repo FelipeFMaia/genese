@@ -73,6 +73,14 @@ public:
     };
     Topology exportTopology() const;
 
+    /// Translação RÍGIDA do corpo inteiro (só em x e z), aplicada ANTES de simular: desloca
+    /// as posições atuais e as do passo anterior, sem mexer nas velocidades (nulas) nem em
+    /// nenhuma mola. Física idêntica, mas os arredondamentos em ponto flutuante mudam: é
+    /// a "perturbação mínima" da nota robusta do recorde (EvoConfig::robustRecordK; a
+    /// dinâmica é caótica, e a nota de uma mesma criatura varia com a ordem de 1e-3 m
+    /// no início). Não use durante a simulação.
+    void translateXZ(double dx, double dz);
+
     /// Avança UM quadro (frameDt), executando params.substeps sub-passos.
     void stepFrame(const WorldParams& world);
 

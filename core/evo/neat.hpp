@@ -19,7 +19,9 @@
 // =============================================================================
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -54,6 +56,19 @@ struct Individual;
 ///         Cheney et al. 2018 (a idade zera quando a mutação muda o corpo). Usa genomas
 ///         separados em corpo e ritmo. Ver docs/PROPOSTA_PASSO5.md.
 enum class Selection : uint8_t { NeatSpecies = 0, Afpo = 1 };
+
+/// AFPO: ONDE a predação por síntese entra (docs/AUDITORIA_CONSENSO_2026-11-12.md, achado 1b).
+///   Post:   (padrão, comportamento das rodadas antigas) DEPOIS do Pareto, o consenso troca o
+///           pior sobrevivente e entra com idade 0, ou seja, como o indivíduo mais JOVEM da
+///           população, sem ter concorrido: rejuvenesce a linhagem.
+///   Pareto: o consenso é mais um CANDIDATO do conjunto (pais + filhos + imigrante + síntese)
+///           que vai para a seleção de Pareto, com a idade dada por SynthAge; sobrevive só se
+///           merecer (distância, idade e energia).
+enum class SynthMode : uint8_t { Post = 0, Pareto = 1 };
+/// Idade do consenso quando ele entra no Pareto (SynthMode::Pareto).
+///   Median: idade mediana da população (o consenso "representa" a população);
+///   Oldest: idade do mais velho (herda o prestígio da linhagem dominante; risco de inércia).
+enum class SynthAge : uint8_t { Median = 0, Oldest = 1 };
 
 struct EvoConfig {
     // ----- Tamanho -----
@@ -99,6 +114,38 @@ struct EvoConfig {
     /// AFPO: imigrantes aleatórios por geração (idade 0). É a "predação randômica" do
     /// professor no AFPO: entra gente nova todo ciclo (desligada com predationRandom = false).
     int afpoRandomPerGen = 1;
+    /// AFPO: limiar da proteção do estreante (`--protect-threshold T`). 0 (padrão) = a idade
+    /// zera em QUALQUER mutação de corpo, como nas rodadas antigas (um voxel que troque de
+    /// material basta). T > 0 = só zera se a fração de células da grade cuja OCUPAÇÃO mudou
+    /// (voxel que apareceu ou sumiu; troca de material não conta) for MAIOR que T. Cheney et
+    /// al. 2018 resetam a idade só quando mais de 20% dos voxels mudam ("produces optimal
+    /// results", 10³); aqui o limiar se calibra com `genese-mutstats --occupancy`.
+    double protectThreshold = 0.0;
+    /// AFPO: síntese como candidata do Pareto (Pareto) em vez de trocar o pior depois (Post).
+    SynthMode synthMode = SynthMode::Post;
+    SynthAge synthAge = SynthAge::Median;
+    /// AFPO: chama tracker_.newGeneration() a cada geração, como o AG de espécies (reproduce).
+    /// false (padrão, rodadas antigas) = o registro de divisões de nó nunca é zerado: a mesma
+    /// divisão da mesma ligação recebe o MESMO id de nó em todas as linhagens e para sempre, e
+    /// um genoma não consegue dividir de novo uma ligação que já dividiu (a mutação falha).
+    /// true muda as mutações de nó (e, com elas, toda a sequência aleatória): é opcional.
+    bool afpoNewGen = false;
+
+    // ----- Recorde robusto (docs/AUDITORIA_CONSENSO_2026-11-12.md, achados 2 e 3) -----
+    /// K = 0 (padrão): o recorde global é a nota (da GPU, se houver) de uma avaliação só, como
+    /// antes. K >= 1: um candidato a novo recorde só é aceito depois de reavaliado NA CPU K
+    /// vezes (a avaliação exata + K−1 com o corpo deslocado no início por uma translação rígida
+    /// minúscula em x/z); o recorde é a MÉDIA das K notas da CPU. Esse recorde robusto alimenta
+    /// o "melhor de todos", a mutação variável e o gatilho do genocídio: recordes falsos da
+    /// GPU (maldição do vencedor; ex.: 29,0 m na GPU × 2,27 m na CPU) deixam de travar a
+    /// estagnação. Só vale no AFPO.
+    int robustRecordK = 0;
+    /// Tamanho da translação (m): cada perturbação sorteia, com sementes PCG32 fixas por
+    /// índice k, dx e dz com sinal aleatório e módulo em [0,5; 1] × este valor.
+    double robustShift = 1e-3;
+    /// Threads da reavaliação do recorde (0 = as mesmas de `threads`). Nas rodadas com GPU,
+    /// `threads` costuma ser 1, o que deixaria as K simulações em fila.
+    int robustThreads = 0;
 
     // ----- Custo de tamanho (Cheney et al. 2013) -----
     /// nota = distância × (1 − sizeCost × voxels / células da grade). 0 = sem custo (padrão).
@@ -135,6 +182,20 @@ struct Individual {
     bool evaluated = false;      ///< elites mantêm a nota e não são simulados de novo
     EvalResult metrics;          ///< ficha completa (retidão, tempo no ar, energia...) da última avaliação
     double symmetry = 0.0;       ///< índice de simetria bilateral do corpo [0, 1]
+    int parentId = -1;           ///< AFPO: id do pai (-1: aleatório, imigrante, genocídio, síntese; ver `origin`)
+    double robust = -1.0;        ///< AFPO: nota robusta (média das K da CPU) se foi auditado como recorde; senão -1
+    uint64_t silhouetteHash = 0; ///< AFPO: hash da silhueta (ocupação) do corpo
+    uint64_t bodyHash = 0;       ///< AFPO: hash do corpo completo (ocupação, material, fase dos músculos)
+};
+
+/// Uma auditoria de recorde (--robust-record): as K notas da CPU de um candidato.
+struct AuditRecord {
+    int generation = 0, id = 0;
+    double gpuFitness = 0.0;          ///< a nota que o avaliador da população deu (GPU, se houver)
+    std::vector<double> cpuValues;    ///< [0] = avaliação exata; [1..K-1] = com o corpo deslocado
+    double mean = 0.0;                ///< média = nota robusta
+    double recordBefore = 0.0;        ///< recorde robusto vigente antes da auditoria
+    bool accepted = false;            ///< true se mean > recordBefore (virou o novo recorde)
 };
 
 /// Estatísticas de uma geração (uma linha do log CSV).
@@ -149,6 +210,14 @@ struct GenerationStats {
     std::string event;           ///< "genocídio", etc.
     int bestAge = 0;             ///< AFPO: idade do melhor
     double bestEnergy = 0.0;     ///< AFPO: energia de manutenção do melhor
+    // ----- Colunas novas (AFPO), só acrescentadas ao fim do log.csv -----
+    double robustRecord = -1.0;  ///< recorde global vigente: o robusto com --robust-record; senão -1
+    int robustRejected = 0;      ///< candidatos a recorde rejeitados na auditoria nesta geração
+    int silhouettes = 0;         ///< silhuetas (ocupação) distintas na população
+    int bodies = 0;              ///< corpos (ocupação + material + fase) distintos na população
+    int bodyMutations = 0;       ///< filhos que nasceram de mutação de corpo
+    int ageResets = 0;           ///< filhos cuja idade zerou (proteção do estreante)
+    std::vector<AuditRecord> audits;  ///< auditorias de recorde desta geração
 };
 
 class Evolution {
@@ -170,6 +239,12 @@ public:
     /// Aplica os custos da configuração (por enquanto, o de tamanho) à nota de um
     /// indivíduo recém-avaliado. A distância bruta fica em ind.metrics.fitness.
     static void applyCosts(Individual& ind, const EvoConfig& cfg);
+
+    /// As K notas da CPU de um indivíduo (nota robusta do recorde): [0] = avaliação exata,
+    /// [k>=1] = o mesmo corpo deslocado em x/z por uma translação rígida minúscula, sorteada
+    /// com semente fixa por k (PCG32). Inválido ou sem músculo = 0. Independe do nº de
+    /// threads. Pública para os testes.
+    static std::vector<double> robustNotes(const Individual& ind, const EvoConfig& cfg, int threads);
 
 private:
     void evaluateAll(std::vector<Individual*>& todo);
@@ -193,6 +268,7 @@ private:
     int lastGlobalImprovement_ = 0;
     long long evaluations_ = 0;
     Individual bestEver_;
+    std::set<int> audited_;   ///< ids já auditados como candidatos a recorde (aceitos ou rejeitados)
 };
 
 }  // namespace genese

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <map>
 #include <numeric>
+#include <set>
 #include <thread>
 
 namespace genese {
@@ -51,6 +52,50 @@ void Evolution::applyCosts(Individual& ind, const EvoConfig& cfg) {
     const double cost = (cfg.sizeCost * ind.voxels + cfg.costMuscle * ind.muscles + cfg.costSoft * soft +
                          cfg.costRigid * ind.rigid) / cells;
     ind.fitness = ind.metrics.fitness * std::max(0.0, 1.0 - cost);
+}
+
+// -----------------------------------------------------------------------------
+// Nota robusta do recorde (--robust-record K)
+// A dinâmica do corpo mole é caótica: a mesma criatura, deslocada 1 mm no início, pode
+// andar 2 m ou 29 m (ver docs/AUDITORIA_CONSENSO_2026-11-12.md, achados 2 e 3), e a
+// GPU (float) superestima justamente as elites (maldição do vencedor). Para que um
+// recorde falso não trave o contador de estagnação, o candidato é reavaliado NA CPU
+// (double) K vezes e vale a MÉDIA:
+//   k = 0: a avaliação exata (o corpo como nasceu);
+//   k >= 1: o mesmo corpo com uma translação rígida em x/z de módulo ~1 mm, sorteada por
+//           um PCG32 de semente FIXA e fluxo k (sempre a mesma translação para o mesmo k).
+// Cada nota é independente das outras; por isso o resultado não depende do nº de threads.
+// -----------------------------------------------------------------------------
+std::vector<double> Evolution::robustNotes(const Individual& ind, const EvoConfig& cfg, int threads) {
+    const int K = std::max(1, cfg.robustRecordK);
+    std::vector<double> notes(K, 0.0);
+    const VoxelGrid grid = expressBody(ind.genome, cfg.body);
+    if (grid.countFilled() == 0 || grid.count(Material::Muscle) == 0) return notes;  // inviável: 0
+    const OpenLoopController ctrl = controllerFor(ind.genome, cfg.sim);
+    auto one = [&](int k) {
+        EvalResult r;
+        if (k == 0) {
+            r = evaluate(grid, ctrl, cfg.sim, cfg.world, cfg.evalDuration);
+        } else {
+            Rng rs(0x524F425553544B31ULL /* "ROBUSTK1" */, static_cast<uint64_t>(k));
+            auto jitter = [&]() {  // sinal aleatório, módulo em [0,5; 1] × robustShift
+                const double m = cfg.robustShift * (0.5 + 0.5 * rs.uniform());
+                return rs.chance(0.5) ? m : -m;
+            };
+            const double dx = jitter(), dz = jitter();
+            SoftBody body(grid, cfg.sim, ctrl);
+            body.translateXZ(dx, dz);
+            r = evaluate(body, cfg.sim, cfg.world, cfg.evalDuration);
+        }
+        notes[k] = r.valid ? r.fitness : 0.0;
+    };
+    std::atomic<int> next{0};
+    const int nt = std::max(1, std::min(threads, K));
+    std::vector<std::thread> pool;
+    for (int t = 0; t < nt; ++t)
+        pool.emplace_back([&]() { for (int k = next++; k < K; k = next++) one(k); });
+    for (auto& th : pool) th.join();
+    return notes;
 }
 
 void Evolution::evaluateAll(std::vector<Individual*>& todo) {
@@ -476,7 +521,14 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         for (Individual& ind : v)
             if (!ind.evaluated) todo.push_back(&ind);
         evaluateAll(todo);
-        for (Individual* ind : todo) ind->energy = energyOf(*ind);
+        for (Individual* ind : todo) {
+            ind->energy = energyOf(*ind);
+            // Hashes da silhueta e do corpo (lineage.csv, contagem de formas distintas). Não
+            // consome números aleatórios e não altera nada da evolução.
+            const VoxelGrid g = expressBody(ind->genome, cfg_.body);
+            ind->silhouetteHash = g.silhouetteHash();
+            ind->bodyHash = g.bodyHash();
+        }
     };
     auto objOf = [](const Individual& ind) {
         return Obj{ind.valid ? ind.metrics.fitness : -1.0, ind.age, ind.energy, ind.id};
@@ -490,6 +542,9 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             evaluateNew(pop_);
         } else {
             for (Individual& ind : pop_) ++ind.age;
+            // (1b) --afpo-newgen: zera o registro de divisões de nó, como o AG de espécies faz
+            // a cada geração (neste caminho nunca foi chamado; ver EvoConfig::afpoNewGen).
+            if (cfg_.afpoNewGen) tracker_.newGeneration();
             // (2) Um filho por pai, em ordem sorteada (Fisher-Yates com o nosso RNG).
             std::vector<int> order(pop_.size());
             std::iota(order.begin(), order.end(), 0);
@@ -500,9 +555,17 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
                 const Individual& parent = pop_[k];
                 Individual child;
                 bool bodyChanged = false;
+                double occupancy = 0.0;  // fração de células cuja ocupação mudou (só mutação de corpo)
                 child.genome = varyGenomeSeparated(parent.genome, cfg_.body, rng_, tracker_, cfg_.mutation,
-                                                   mutationScale_, &bodyChanged);
-                child.age = (cfg_.afpoProtection && bodyChanged) ? 0 : parent.age;
+                                                   mutationScale_, &bodyChanged, nullptr, &occupancy);
+                // Proteção do estreante (Cheney 2018): a idade zera numa mutação de corpo. Com
+                // protectThreshold = T > 0, só se mais de T das células mudaram de ocupação.
+                const bool reset = cfg_.afpoProtection && bodyChanged &&
+                                   (cfg_.protectThreshold <= 0.0 || occupancy > cfg_.protectThreshold);
+                child.age = reset ? 0 : parent.age;
+                if (bodyChanged) ++st.bodyMutations;
+                if (reset) ++st.ageResets;
+                child.parentId = parent.id;
                 child.id = nextId_++;
                 child.origin = bodyChanged ? "mutação (corpo)" : "mutação (ritmo)";
                 kids.push_back(std::move(child));
@@ -514,8 +577,22 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
                     im.origin = "imigrante";
                     kids.push_back(std::move(im));
                 }
+            // (3b) --synth-mode pareto: o consenso da população é mais um CANDIDATO (não troca o
+            // pior depois do Pareto, o que o faria entrar com idade 0 sem concorrer). A idade é a
+            // mediana da população (padrão) ou a do mais velho; a nota e a energia, as dele.
+            if (cfg_.predationSynthesis && cfg_.synthMode == SynthMode::Pareto) {
+                std::vector<int> ages;
+                for (const Individual& ind : pop_) ages.push_back(ind.age);
+                std::sort(ages.begin(), ages.end());
+                Individual sy;
+                sy.genome = synthesize();
+                sy.id = nextId_++;
+                sy.origin = "síntese";
+                sy.age = cfg_.synthAge == SynthAge::Oldest ? ages.back() : ages[ages.size() / 2];
+                kids.push_back(std::move(sy));
+            }
             evaluateNew(kids);
-            // (4) Pareto entre pais + filhos + imigrantes.
+            // (4) Pareto entre pais + filhos + imigrantes (+ síntese, se --synth-mode pareto).
             std::vector<Individual> pool = pop_;
             pool.insert(pool.end(), kids.begin(), kids.end());
             std::vector<Obj> o;
@@ -541,7 +618,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
                 lastGlobalImprovement_ = generation_;
                 mutationScale_ = 1.0;
                 st.event = "genocidio";
-            } else if (cfg_.predationSynthesis && !idx.empty()) {
+            } else if (cfg_.predationSynthesis && cfg_.synthMode == SynthMode::Post && !idx.empty()) {
                 Individual sy;
                 sy.genome = synthesize();
                 sy.id = nextId_++;
@@ -559,14 +636,69 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         for (const Individual& ind : pop_) fit.push_back(ind.fitness);
         std::sort(fit.begin(), fit.end());
         const Individual& b = best();
-        if (b.fitness > bestSoFar_ + 1e-9) {
-            bestSoFar_ = b.fitness;
-            bestEver_ = b;
-            lastGlobalImprovement_ = generation_;
-            if (cfg_.variableMutation) mutationScale_ = 1.0;
-        } else if (cfg_.variableMutation && (generation_ - lastGlobalImprovement_) % cfg_.varMutPatience == 0 &&
-                   generation_ != lastGlobalImprovement_) {
-            mutationScale_ = std::min(cfg_.varMutMax, mutationScale_ * cfg_.varMutFactor);
+        if (cfg_.robustRecordK <= 0) {
+            // Comportamento original: o recorde é a nota (GPU ou CPU) de uma avaliação só.
+            if (b.fitness > bestSoFar_ + 1e-9) {
+                bestSoFar_ = b.fitness;
+                bestEver_ = b;
+                lastGlobalImprovement_ = generation_;
+                if (cfg_.variableMutation) mutationScale_ = 1.0;
+            } else if (cfg_.variableMutation && (generation_ - lastGlobalImprovement_) % cfg_.varMutPatience == 0 &&
+                       generation_ != lastGlobalImprovement_) {
+                mutationScale_ = std::min(cfg_.varMutMax, mutationScale_ * cfg_.varMutFactor);
+            }
+        } else {
+            // Recorde ROBUSTO (--robust-record K). Candidatos = indivíduos cuja nota do avaliador
+            // da população supera o recorde robusto vigente e que ainda não foram auditados, do
+            // melhor para o pior. Cada um é reavaliado na CPU K vezes; vale a média. Para no
+            // primeiro aceito (mean > recorde): ele vira o recorde, zera a estagnação (genocídio
+            // e mutação variável) e os demais candidatos, se ainda superarem o novo recorde,
+            // são auditados nas gerações seguintes. Rejeitados nunca são auditados de novo.
+            std::vector<int> order(pop_.size());
+            std::iota(order.begin(), order.end(), 0);
+            std::stable_sort(order.begin(), order.end(), [&](int a, int c) { return pop_[a].fitness > pop_[c].fitness; });
+            bool improved = false;
+            for (int i : order) {
+                const Individual& c = pop_[i];
+                if (c.fitness <= bestSoFar_ + 1e-9) break;  // ordenado: ninguém mais pode superar o recorde
+                if (audited_.count(c.id)) continue;
+                audited_.insert(c.id);
+                AuditRecord ar;
+                ar.generation = generation_;
+                ar.id = c.id;
+                ar.gpuFitness = c.fitness;
+                ar.recordBefore = bestSoFar_;
+                ar.cpuValues = robustNotes(c, cfg_, cfg_.robustThreads > 0 ? cfg_.robustThreads : cfg_.threads);
+                // (as K simulações da auditoria NÃO entram em `evaluations_`: essa coluna é o
+                // orçamento da população e tem de ser igual entre os braços; ver audit.csv.)
+                double sum = 0.0;
+                for (double v : ar.cpuValues) sum += v;
+                ar.mean = sum / static_cast<double>(ar.cpuValues.size());
+                ar.accepted = ar.mean > bestSoFar_ + 1e-9;
+                st.audits.push_back(ar);
+                if (ar.accepted) {
+                    bestSoFar_ = ar.mean;
+                    bestEver_ = c;
+                    bestEver_.robust = ar.mean;
+                    improved = true;
+                    break;
+                }
+                ++st.robustRejected;
+            }
+            if (improved) {
+                lastGlobalImprovement_ = generation_;
+                if (cfg_.variableMutation) mutationScale_ = 1.0;
+            } else if (cfg_.variableMutation && (generation_ - lastGlobalImprovement_) % cfg_.varMutPatience == 0 &&
+                       generation_ != lastGlobalImprovement_) {
+                mutationScale_ = std::min(cfg_.varMutMax, mutationScale_ * cfg_.varMutFactor);
+            }
+            st.robustRecord = bestSoFar_;
+        }
+        {   // Formas distintas na população (silhuetas e corpos completos): medem a diversidade.
+            std::set<uint64_t> sil, bod;
+            for (const Individual& ind : pop_) { sil.insert(ind.silhouetteHash); bod.insert(ind.bodyHash); }
+            st.silhouettes = static_cast<int>(sil.size());
+            st.bodies = static_cast<int>(bod.size());
         }
         st.best = fit.back();
         st.mean = std::accumulate(fit.begin(), fit.end(), 0.0) / fit.size();

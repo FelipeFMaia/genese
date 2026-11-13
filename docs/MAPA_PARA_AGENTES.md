@@ -77,7 +77,7 @@ python3 -m http.server -d web 8765                 # visualizador: /viewer/?r=<r
 10. **Amortecimento global de 0,8 s⁻¹** sobre a velocidade absoluta (age como ar). Não está documentado no PROJETO_TECNICO.
 11. **Nota na pista** = avanço em +x; na planície, em qualquer direção. Para calibrar a pista com campeões da planície, **gire-os** para a direção em que andam.
 12. **Replays dos marcos têm 10 s**; a avaliação tem 20 s. Os replays dos bichos feitos à mão são da física antiga (regerar com `genese-replay --world all`).
-13. **Não existe id do pai** (`origin` guarda só a última operação); `newGeneration` não é chamado no AFPO.
+13. **Id do pai** (`Individual::parentId`, gravado em `best.jsonl`, `population.jsonl` e `lineage.csv`) existe desde 12/11; `newGeneration` continua NÃO sendo chamado no AFPO, salvo com `--afpo-newgen`. Opções do E2: `--robust-record K`, `--synth-mode`, `--synth-age`, `--genocide-patience`, `--protect-threshold`, `--save-pop-at` (ver cabeçalho de `apps/evolve/main.cpp` e DIARIO de 12/11).
 14. **PROJETO_TECNICO desatualizado em pontos:** §12 ainda diz 8³ (vale 10³); §13 diz 54 testes (são 64); §9 e §14 dizem "≤ 1% na maioria".
 15. `runs/` não está no git e não tem cópia de segurança.
 

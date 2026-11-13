@@ -11,13 +11,33 @@
 //                 [--selection neat|afpo] [--no-protection]  (passo 5: AFPO + proteção do estreante)
 //                 [--runs runs] [--viewer web/viewer/data] [--no-replays]
 //
+// Opções do AFPO para o experimento E2-AFPO (docs/AUDITORIA_CONSENSO_2026-11-12.md, §2 e §4).
+// Sem nenhuma delas, o comportamento é IDÊNTICO ao das rodadas antigas (mesma semente = mesmos
+// log.csv, best.jsonl e population.jsonl, fora as colunas/chaves novas, só acrescentadas):
+//                 [--robust-record K]   recorde só aceito após reavaliar NA CPU K vezes (a exata + K−1
+//                                       com o corpo deslocado ~1 mm); vale a média. 0 = desligado (padrão)
+//                 [--robust-threads N]  threads da reavaliação (0 = as de --threads)
+//                 [--synth-mode post|pareto]   síntese: troca o pior DEPOIS do Pareto (padrão) ou entra como
+//                                       candidata do Pareto
+//                 [--synth-age median|oldest]  idade da síntese no modo pareto (padrão median)
+//                 [--genocide-patience N]      gerações sem recorde antes do genocídio (padrão 20)
+//                 [--protect-threshold T]      a idade só zera numa mutação de corpo se a fração de células
+//                                       cuja OCUPAÇÃO mudou for > T (padrão 0 = sempre zera)
+//                 [--afpo-newgen]       chama InnovationTracker::newGeneration() a cada geração (padrão: não)
+//                 [--save-pop-at G1,G2,...]  grava a população inteira nessas gerações (population_gNNN.jsonl)
+//
 // Saídas:
 //   runs/<name>/log.csv      uma linha por geração (para os gráficos)
 //   runs/<name>/best.jsonl   melhor genoma de cada geração (JSON por linha)
+//   runs/<name>/lineage.csv  AFPO: uma linha por indivíduo vivo por geração (id, pai, origem, idade, nota,
+//                            hash da silhueta e do corpo): base para contar inovações de forma
+//   runs/<name>/audit.csv    AFPO com --robust-record: cada candidato a recorde e as K notas da CPU
+//   runs/<name>/population_gNNN.jsonl   AFPO com --save-pop-at: população inteira da geração NNN
 //   runs/<name>/config.txt   parâmetros usados (reprodutibilidade)
 //   <viewer>/<name>_gNNN.json   replays de 10 s dos marcos da linhagem (0, 25, 50, 75%,
 //                               última e, com --snapshot-every N, a cada N gerações)
 // =============================================================================
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -52,6 +72,8 @@ int main(int argc, char** argv) {
     std::string name = "run", runsDir = "runs", viewerDir = "web/viewer/data", worldName = "plains";
     bool replays = true;
     int snapshotEvery = 0;  // 0 = só os marcos fixos
+    std::set<int> savePopAt;  // gerações em que a população inteira é gravada (--save-pop-at)
+    std::string savePopAtText;  // o texto original, para o config.txt
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : "0"; };
         const char* a = argv[i];
@@ -92,6 +114,31 @@ int main(int argc, char** argv) {
             else { std::fprintf(stderr, "--selection deve ser neat ou afpo\n"); return 1; }
         }
         else if (!std::strcmp(a, "--no-protection")) cfg.afpoProtection = false;  // AFPO sem a proteção (braço de controle)
+        else if (!std::strcmp(a, "--robust-record")) cfg.robustRecordK = std::max(0, std::atoi(next()));
+        else if (!std::strcmp(a, "--robust-threads")) cfg.robustThreads = std::max(0, std::atoi(next()));
+        else if (!std::strcmp(a, "--synth-mode")) {  // post (padrão) | pareto
+            const std::string m = next();
+            if (m == "post") cfg.synthMode = SynthMode::Post;
+            else if (m == "pareto") cfg.synthMode = SynthMode::Pareto;
+            else { std::fprintf(stderr, "--synth-mode deve ser post ou pareto\n"); return 1; }
+        }
+        else if (!std::strcmp(a, "--synth-age")) {  // median (padrão) | oldest
+            const std::string m = next();
+            if (m == "median") cfg.synthAge = SynthAge::Median;
+            else if (m == "oldest") cfg.synthAge = SynthAge::Oldest;
+            else { std::fprintf(stderr, "--synth-age deve ser median ou oldest\n"); return 1; }
+        }
+        else if (!std::strcmp(a, "--genocide-patience")) cfg.genocidePatience = std::max(1, std::atoi(next()));
+        else if (!std::strcmp(a, "--protect-threshold")) cfg.protectThreshold = std::atof(next());
+        else if (!std::strcmp(a, "--afpo-newgen")) cfg.afpoNewGen = true;
+        else if (!std::strcmp(a, "--save-pop-at")) {  // "10,50,100"
+            savePopAtText = next();
+            std::string tok;
+            for (char ch : savePopAtText + ",") {
+                if (ch == ',') { if (!tok.empty()) savePopAt.insert(std::atoi(tok.c_str())); tok.clear(); }
+                else tok += ch;
+            }
+        }
         else if (!std::strcmp(a, "--bilateral")) cfg.bilateral = true;  // corpo espelhado (empurrão)
         else if (!std::strcmp(a, "--falloff")) cfg.body.centerFalloff = std::atof(next());  // presença − k·d² (contra as paredes)
         else if (!std::strcmp(a, "--muscle-amp")) cfg.sim.muscleAmplitude = std::atof(next());  // força fixa (fração linear)
@@ -109,6 +156,11 @@ int main(int argc, char** argv) {
         else { std::fprintf(stderr, "argumento desconhecido: %s\n", a); return 1; }
     }
     cfg.world = worldByName(worldName);
+    if (cfg.selection != Selection::Afpo &&
+        (cfg.robustRecordK > 0 || cfg.synthMode != SynthMode::Post || cfg.protectThreshold > 0.0 || cfg.afpoNewGen ||
+         !savePopAt.empty()))
+        std::fprintf(stderr, "AVISO: --robust-record, --synth-mode, --protect-threshold, --afpo-newgen e --save-pop-at "
+                             "só valem com --selection afpo; serão ignorados.\n");
 
     const std::string outDir = runsDir + "/" + name;
     std::filesystem::create_directories(outDir);
@@ -118,21 +170,51 @@ int main(int argc, char** argv) {
         std::fprintf(c, "name=%s\nseed=%llu\ngrid=%d\npop=%d\ngens=%d\nworld=%s\nduration=%.2f\n"
                         "variableMutation=%d\npredationSynthesis=%d\npredationRandom=%d\ngenocide=%d\n"
                         "mutation=%s\nminFill=%.3f\nsizeCost=%.3f\ncostMuscle=%.3f\ncostSoft=%.3f\ncostRigid=%.3f\n"
-                        "selection=%s\nafpoProtection=%d\nmuscleAmp=%.3f\ncenterFalloff=%.3f\nbilateral=%d\n",
+                        "selection=%s\nafpoProtection=%d\nmuscleAmp=%.3f\ncenterFalloff=%.3f\nbilateral=%d\n"
+                        "robustRecordK=%d\nrobustShift=%.6f\nrobustThreads=%d\nsynthMode=%s\nsynthAge=%s\n"
+                        "genocidePatience=%d\nprotectThreshold=%.6f\nafpoNewGen=%d\nsavePopAt=%s\n"
+                        "threads=%d\ngpu=%d\n",
                      name.c_str(), static_cast<unsigned long long>(cfg.seed), cfg.body.resolution, cfg.populationSize,
                      cfg.generations, cfg.world.name.c_str(), cfg.evalDuration, cfg.variableMutation,
                      cfg.predationSynthesis, cfg.predationRandom, cfg.genocide,
                      cfg.mutation.style == MutationStyle::Classic ? "classic" : "small", cfg.body.minFill, cfg.sizeCost,
                      cfg.costMuscle, cfg.costSoft, cfg.costRigid,
                      cfg.selection == Selection::Afpo ? "afpo" : "neat", cfg.afpoProtection ? 1 : 0, cfg.sim.muscleAmplitude,
-                     cfg.body.centerFalloff, cfg.bilateral ? 1 : 0);
+                     cfg.body.centerFalloff, cfg.bilateral ? 1 : 0, cfg.robustRecordK, cfg.robustShift,
+                     cfg.robustThreads, cfg.synthMode == SynthMode::Pareto ? "pareto" : "post",
+                     cfg.synthAge == SynthAge::Oldest ? "oldest" : "median", cfg.genocidePatience, cfg.protectThreshold,
+                     cfg.afpoNewGen ? 1 : 0, savePopAtText.c_str(), cfg.threads, cfg.batchEvaluator ? 1 : 0);
         std::fclose(c);
     }
     std::FILE* log = std::fopen((outDir + "/log.csv").c_str(), "w");
     std::FILE* bestLog = std::fopen((outDir + "/best.jsonl").c_str(), "w");
     if (!log || !bestLog) { std::fprintf(stderr, "não consegui escrever em %s\n", outDir.c_str()); return 1; }
     std::fprintf(log, "generation,best,mean,median,species,best_voxels,best_muscles,best_hidden,best_conns,"
-                      "mutation_scale,compat_threshold,evaluations,seconds,event,best_distance,best_age,best_energy\n");
+                      "mutation_scale,compat_threshold,evaluations,seconds,event,best_distance,best_age,best_energy,"
+                      "robust_record,robust_rejected,distinct_silhouettes,distinct_bodies,body_mutations,age_resets\n");
+    // Linhagem (AFPO): uma linha por indivíduo vivo por geração; e auditorias do recorde robusto.
+    std::FILE* lineage = nullptr;
+    std::FILE* audit = nullptr;
+    if (cfg.selection == Selection::Afpo) {
+        lineage = std::fopen((outDir + "/lineage.csv").c_str(), "w");
+        if (lineage) std::fprintf(lineage, "generation,id,parent_id,origin,age,fitness,silhouette_hash,body_hash\n");
+        if (cfg.robustRecordK > 0) {
+            audit = std::fopen((outDir + "/audit.csv").c_str(), "w");
+            if (audit) std::fprintf(audit, "generation,id,gpu_fitness,recorde_antes,media_cpu,aceito,notas_cpu\n");
+        }
+    }
+    // População inteira, um indivíduo por linha. As chaves novas ("parent") vêm ANTES de
+    // "genome", que fica sempre por último (os leitores de texto cortam a linha em "genome":).
+    auto writePopulation = [&](const std::string& path, const std::vector<Individual>& pop) {
+        if (std::FILE* pf = std::fopen(path.c_str(), "w")) {
+            for (const Individual& ind : pop)
+                std::fprintf(pf, "{\"id\":%d,\"fitness\":%.6f,\"distance\":%.6f,\"valid\":%d,\"voxels\":%d,\"muscles\":%d,"
+                                 "\"rigid\":%d,\"age\":%d,\"energy\":%.5f,\"origin\":\"%s\",\"parent\":%d,\"genome\":%s}\n",
+                             ind.id, ind.fitness, ind.metrics.fitness, ind.valid ? 1 : 0, ind.voxels, ind.muscles, ind.rigid,
+                             ind.age, ind.energy, ind.origin.c_str(), ind.parentId, ind.genome.toJson().c_str());
+            std::fclose(pf);
+        }
+    };
 
     // Marcos da linhagem que viram replay: 0, 25%, 50%, 75% e a última geração.
     std::set<int> milestones = {0, cfg.generations / 4, cfg.generations / 2, 3 * cfg.generations / 4, cfg.generations - 1};
@@ -149,14 +231,37 @@ int main(int argc, char** argv) {
 
     Evolution evo(cfg);
     evo.run([&](const GenerationStats& s, const Evolution& e) {
-        std::fprintf(log, "%d,%.5f,%.5f,%.5f,%d,%d,%d,%d,%d,%.3f,%.3f,%lld,%.1f,%s,%.5f,%d,%.5f\n", s.generation, s.best,
-                     s.mean, s.median, s.species, s.bestVoxels, s.bestMuscles, s.bestHidden, s.bestConns, s.mutationScale,
-                     s.compatThreshold, s.evaluations, s.seconds, s.event.c_str(), s.bestDistance, s.bestAge, s.bestEnergy);
+        std::fprintf(log, "%d,%.5f,%.5f,%.5f,%d,%d,%d,%d,%d,%.3f,%.3f,%lld,%.1f,%s,%.5f,%d,%.5f,%.5f,%d,%d,%d,%d,%d\n",
+                     s.generation, s.best, s.mean, s.median, s.species, s.bestVoxels, s.bestMuscles, s.bestHidden,
+                     s.bestConns, s.mutationScale, s.compatThreshold, s.evaluations, s.seconds, s.event.c_str(),
+                     s.bestDistance, s.bestAge, s.bestEnergy, s.robustRecord, s.robustRejected, s.silhouettes, s.bodies,
+                     s.bodyMutations, s.ageResets);
         std::fflush(log);
         const Individual& b = e.best();
-        std::fprintf(bestLog, "{\"generation\":%d,\"fitness\":%.6f,\"voxels\":%d,\"genome\":%s}\n", s.generation,
-                     b.fitness, b.voxels, b.genome.toJson().c_str());
+        std::fprintf(bestLog, "{\"generation\":%d,\"fitness\":%.6f,\"voxels\":%d,\"id\":%d,\"parent\":%d,"
+                              "\"origin\":\"%s\",\"genome\":%s}\n",
+                     s.generation, b.fitness, b.voxels, b.id, b.parentId, b.origin.c_str(), b.genome.toJson().c_str());
         std::fflush(bestLog);
+        if (lineage) {
+            for (const Individual& ind : e.population())
+                std::fprintf(lineage, "%d,%d,%d,%s,%d,%.6f,%016llx,%016llx\n", s.generation, ind.id, ind.parentId,
+                             ind.origin.c_str(), ind.age, ind.fitness, static_cast<unsigned long long>(ind.silhouetteHash),
+                             static_cast<unsigned long long>(ind.bodyHash));
+            std::fflush(lineage);
+        }
+        if (audit)
+            for (const AuditRecord& a : s.audits) {
+                std::fprintf(audit, "%d,%d,%.5f,%.5f,%.5f,%d,", a.generation, a.id, a.gpuFitness, a.recordBefore, a.mean,
+                             a.accepted ? 1 : 0);
+                for (size_t k = 0; k < a.cpuValues.size(); ++k) std::fprintf(audit, "%s%.5f", k ? ";" : "", a.cpuValues[k]);
+                std::fprintf(audit, "\n");
+                std::fflush(audit);
+            }
+        if (savePopAt.count(s.generation) && cfg.selection == Selection::Afpo) {
+            char fn[64];
+            std::snprintf(fn, sizeof fn, "/population_g%03d.jsonl", s.generation);
+            writePopulation(outDir + fn, e.population());
+        }
         std::printf("%5d %8.3f %8.3f %8.3f %5d %6d %6d %5d %6.2f %7.0fs %s\n", s.generation, s.best, s.mean, s.median,
                     s.species, s.bestVoxels, s.bestMuscles, s.bestHidden, s.mutationScale, s.seconds, s.event.c_str());
         std::fflush(stdout);
@@ -172,18 +277,18 @@ int main(int argc, char** argv) {
     });
     std::fclose(log);
     std::fclose(bestLog);
+    if (lineage) std::fclose(lineage);
+    if (audit) std::fclose(audit);
     // População final inteira (um indivíduo por linha): para ver a VARIABILIDADE da
     // rodada, e não só o campeão (no AFPO, convivem bichos rápidos e caros com lentos e baratos).
-    if (std::FILE* pf = std::fopen((outDir + "/population.jsonl").c_str(), "w")) {
-        for (const Individual& ind : evo.population())
-            std::fprintf(pf, "{\"id\":%d,\"fitness\":%.6f,\"distance\":%.6f,\"valid\":%d,\"voxels\":%d,\"muscles\":%d,"
-                             "\"rigid\":%d,\"age\":%d,\"energy\":%.5f,\"origin\":\"%s\",\"genome\":%s}\n",
-                         ind.id, ind.fitness, ind.metrics.fitness, ind.valid ? 1 : 0, ind.voxels, ind.muscles, ind.rigid,
-                         ind.age, ind.energy, ind.origin.c_str(), ind.genome.toJson().c_str());
-        std::fclose(pf);
-    }
+    writePopulation(outDir + "/population.jsonl", evo.population());
     if (replays) writeReplayIndex(viewerDir);
-    std::printf("\nMelhor de todos: %.3f m (%d voxels). Resultados em %s/\n", evo.bestEver().fitness,
-                evo.bestEver().voxels, outDir.c_str());
+    if (cfg.robustRecordK > 0 && evo.bestEver().robust >= 0.0)
+        std::printf("\nMelhor de todos (recorde robusto, média de %d notas da CPU): %.3f m (nota do avaliador: %.3f; %d voxels). "
+                    "Resultados em %s/\n", cfg.robustRecordK, evo.bestEver().robust, evo.bestEver().fitness,
+                    evo.bestEver().voxels, outDir.c_str());
+    else
+        std::printf("\nMelhor de todos: %.3f m (%d voxels). Resultados em %s/\n", evo.bestEver().fitness,
+                    evo.bestEver().voxels, outDir.c_str());
     return 0;
 }
