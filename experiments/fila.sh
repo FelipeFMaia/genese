@@ -10,6 +10,13 @@
 # uma termina, a próxima começa. Ao fim de cada rodada, faz a passada de
 # confirmação na CPU (experiments/confirmar_cpu.py) com 2 threads e baixa prioridade.
 #
+# Linhas especiais:
+#   BARRIER            espera TODAS as rodadas em andamento terminarem (com a confirmação);
+#   GATE <comando...>  roda o comando (depois de uma BARRIER); se ele falhar (código ≠ 0),
+#                      a fila PARA e não lança mais nada.
+# Parada de emergência: se o arquivo runs/<fila>.STOP existir (criado à mão ou por um
+# vigia, como experiments/e2_portao.sh), nenhuma rodada nova é lançada.
+#
 # Segurança:
 #   - uma rodada cuja pasta runs/NOME já tem log.csv é PULADA (não sobrescreve);
 #   - o --name dos argumentos tem de ser igual ao NOME (senão a linha é recusada);
@@ -23,6 +30,7 @@ JOBS=$1
 P=${2:-3}
 BIN=./build-cuda/genese-evolve-gpu
 LOG=runs/$(basename "${JOBS%.*}").log
+STOP=runs/$(basename "${JOBS%.*}").STOP
 
 run_job() {  # nome, argumentos
   local name=$1; shift
@@ -38,6 +46,17 @@ running=0
 while IFS= read -r line || [ -n "$line" ]; do
   line=${line%%$'\r'}
   [[ -z "${line// }" || "$line" == \#* ]] && continue
+  if [ -f "$STOP" ]; then echo "[$(date '+%d/%m %H:%M')] PARADA: $STOP existe; nada mais é lançado" >> "$LOG"; break; fi
+  if [[ "$line" == BARRIER* ]]; then
+    wait; running=0
+    echo "[$(date '+%d/%m %H:%M')] barreira: todas as rodadas anteriores terminaram" >> "$LOG"; continue
+  fi
+  if [[ "$line" == GATE* ]]; then
+    gate=${line#GATE }
+    if $gate >> "$LOG" 2>&1; then echo "[$(date '+%d/%m %H:%M')] portão OK: $gate" >> "$LOG"
+    else echo "[$(date '+%d/%m %H:%M')] PORTÃO FALHOU: $gate — fila parada" >> "$LOG"; touch "$STOP"; break; fi
+    continue
+  fi
   name=$(echo "${line%%|*}" | xargs)
   args=$(echo "${line#*|}" | xargs)
   if [[ "$args" != *"--name $name"* ]]; then
