@@ -619,14 +619,30 @@ Um único executável novo, **`build-cuda-coder/genese-evolve-gpu`** (md5 `3cd6e
 - **Secundária subjetiva:** 60 retratos (5 melhores × 12 rodadas, mesma câmera e luz, sem cor de material), embaralhados; o Felipe e mais um integrante dão "parece um bicho?" de 1 a 5; média por rodada, mesmo teste; a chave fica com o orquestrador até as notas.
 - **Leitura declarada antes:** ramificação igual e distância cai → a queda só arredonda (descartar); ramificação ou nota subjetiva sobe sem perda de distância → adotar no terreno; "não significativo" ≠ "sem efeito" (sempre HL e IC).
 
-## Planos futuros registrados
-
-- **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
-- Experimento "custo energético × distância pura" (rodada D).
-
 ## 2026-11-22 — Campanha longa: primária replicada; S2-f lançada
 
 - Relatório do Auditor: `docs/RELATORIO_CAMPANHA_LONGA_2026-11-22.md` (parte simples na §8); S3 do E2 fechada na §10 de `docs/RELATORIO_E2_2026-11-20.md` (sem diferença de forma entre braços; 32% dos top 5 enchem a caixa 10³; todos encostam nas paredes; E2 com centerFalloff = 0).
 - **P2 replicada** com sementes novas: SD 9,20 × 3,93, U = 4, p = 0,026, HL +5,25 [2,95; 10,97]; em 2B, p = 0,015. Famílias de 50 células: sem diferença (p = 0,26 em B; 0,82 em 2B). Leitura: o limiar mantém variações da mesma forma, não modelos de corpo diferentes.
 - "Até onde" (provisório, K = 1 na CPU): +3,2 m (~13%) da geração 500 à 1.499; campeões finais de 24,7 a 36,2 m.
 - S2-f da campanha (D_2B, D_final, D_B, "até onde" em dois estágios) lançada às 10:43: `runs/bin_reeval/longa_s2f.sh`, log `runs/longa_s2f.out`, 3 threads, ~5 a 7 h.
+
+## 2026-11-22 — Fase 3, terreno cego: PLANO (aguardando a revisão do Auditor; nada foi programado)
+
+Leitura: `docs/ESPEC_TERRENO.md`, `docs/AUDITORIA_FASE3_2026-11-22.md` §1.1 e `docs/AUDITORIA_ESTRATEGIA_2026-11-12.md` (M3 e decisões 2 e 3). Estado do código [VERIFICADO]: a física do terreno (CPU e GPU, um perfil por criatura via `evaluateIndividualsOnTracks`) e o gerador `makeTrack(semente, TrackSpec)` existem e têm teste (nº 17); o `genese-evolve` só conhece `--world track` = pista de semente 1; o `gpu-check` aceita UMA `--track-seed`; `wasm/live.cpp` cria sempre `plains`; o visualizador já desenha `r.terrain` de um replay (`main.js:120-155`). Etapas, ordem e testes estão no relatório ao orquestrador (esta entrada será completada quando cada etapa for feita).
+
+## 2026-11-22 — Régua da validação RE (escrita ANTES de rodar; Auditor)
+
+Texto integral em `docs/AUDITORIA_VALIDACAO_RE_2026-11-22.md`. Resumo fiel:
+- **Braço RE_lim** = LG_lim + `--reeval-survivors` (pais válidos reavaliados a cada geração com frequência × (1 ± d), |d| em [1e-9, 1e-8]; nota de seleção = média acumulada, sem teto) + `--robust-perturb freq`. Pacote de duas mudanças; mede-se o pacote. Sementes 12 a 17, 260 gerações, executável `runs/bin_fase3/` (md5 3cd6e07f…). **Controle:** LG_lim_s12..17 (922c2a63), pareado pela geração 0.
+- **Orçamento:** corte em B = 12.999 avaliações COM as reavaliações contadas (g_B ~250 no RE, ~480 na LG_lim; é o preço da reavaliação). Exploratório: LG_lim na geração 250. Rodada do RE que não chegar a 12.999 sai da análise e é refeita com `--gens 280`.
+- **Medida base:** S2-f (K = 10, frequência) na população salva mais próxima de g_B (≤ g_B). "Nota do algoritmo" = coluna `fitness` da população salva.
+- **PRIMÁRIA — inflação dos melhores:** por rodada, média sobre os 5 melhores pela nota do algoritmo de (nota do algoritmo − média S2-f). Mann-Whitney exato bilateral, α = 0,05, HL com IC 95% por bootstrap. Esperado: menor no RE.
+- **Secundárias** (sem correção; HL e IC sempre): S1 caos dos melhores (fração dos 5 melhores com CV > 10% na S2-f); S2 distância (maior média S2-f por rodada; perda só "demonstrada" se o IC do HL estiver inteiro abaixo de 0); S3 diversidade (SD na janela de 6.500 a 12.999, sensibilidade com `first_fitness`; famílias r = 10 e r = 50); S4 inflação da população inteira (mediana dos 25).
+- **Descritivas:** `mean_neval`, fração de simulações que foram reavaliações, gerações com o 1º ≥ 1,5 × a S2-f dele, recordes aceitos/rejeitados, genocídios.
+- **Leitura declarada antes:** (a) inflação menor sem perda demonstrada em D_B nem na SD → adotar no terreno; (b) inflação menor com perda demonstrada → funciona, mas pesa; no terreno entra mesmo assim, na planície testar `--reeval-max`; (c) inflação não menor → não começar o terreno com esse mecanismo sem entender por quê. "Não significativo" ≠ "sem efeito"; o HL é o resultado principal.
+- Proveniência: os `config.txt` do SH e do RE dirão `gitDescribe = 2f4c29c-dirty` (o binário foi compilado antes do commit); o código que os gerou é o do commit 8198652 (o Auditor conferiu que nenhum fonte é mais novo que os binários de `runs/bin_fase3/`).
+
+## Planos futuros registrados
+
+- **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
+- Experimento "custo energético × distância pura" (rodada D).
