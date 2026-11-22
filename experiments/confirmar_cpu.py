@@ -24,7 +24,8 @@ import os
 import subprocess
 import sys
 
-BIN = "./build-cuda/genese-gpu-check"
+# Pode ser trocado pela variável de ambiente CHECK_BIN (executável congelado de uma campanha).
+BIN = os.environ.get("CHECK_BIN", "./build-cuda/genese-gpu-check")
 
 
 def ler_config(pasta):

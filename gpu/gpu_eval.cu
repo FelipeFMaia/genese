@@ -57,16 +57,27 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
         genese_gpu::uploadPairTable(cfg.sim.voxelSize);
         tableUploaded = true;
     }
+    // Réplicas (cfg.gpuReplicas): a criatura c = k·R + r é a r-ésima réplica do indivíduo k. Com R = 1
+    // (padrão) c = k e nada muda em relação ao caminho de sempre.
+    const size_t R = static_cast<size_t>(std::max(1, cfg.gpuReplicas));
+    const size_t N = inds.size() * R;  // criaturas simuladas
     std::vector<SoftBody::Topology> tops;
     std::vector<OpenLoopController> ctrls;
-    tops.reserve(inds.size());
-    for (size_t k = 0; k < inds.size(); ++k) {
-        ctrls.push_back(controllerFor(inds[k]->genome, cfg.sim));
-        tops.push_back(SoftBody(grids[k], cfg.sim, ctrls.back()).exportTopology());
-    }
+    std::vector<const Terrain*> terrainsC;  // terreno de cada criatura simulada
+    tops.reserve(N);
+    for (size_t k = 0; k < inds.size(); ++k)
+        for (size_t r = 0; r < R; ++r) {
+            ctrls.push_back(controllerFor(inds[k]->genome, cfg.sim));
+            if (r > 0) {  // réplica perturbada: +, −, +, −... × ceil(r/2) × delta, na frequência do ritmo
+                const double mag = static_cast<double>((r + 1) / 2) * cfg.gpuReplicaDelta;
+                ctrls.back().frequency *= 1.0 + ((r % 2 == 1) ? mag : -mag);
+            }
+            tops.push_back(SoftBody(grids[k], cfg.sim, ctrls.back()).exportTopology());
+            terrainsC.push_back(terrains[k]);
+        }
     DeviceBatch<float> db;
     db.build(tops, ctrls);
-    db.uploadTerrains(terrains);  // um perfil por criatura (nenhum = chão plano, caminho antigo)
+    db.uploadTerrains(terrainsC);  // um perfil por criatura (nenhum = chão plano, caminho antigo)
     db.b.recenter = 1;
     Common P = genese_gpu::commonFrom(cfg.sim, cfg.world, ctrls[0]);
     // Margem de segurança: a GPU (float) é 15% MAIS rigorosa que a CPU (double) no
@@ -92,7 +103,7 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
     // Evento com espera BLOQUEANTE (a thread dorme até a GPU chegar nele).
     cudaEvent_t ev;
     CUDA_OK(cudaEventCreateWithFlags(&ev, cudaEventBlockingSync | cudaEventDisableTiming));
-    std::vector<Vec3> comStart(inds.size());
+    std::vector<Vec3> comStart(N);
     for (int f = 1; f <= totalFrames; ++f) {
         P.checkVolume = (f % kVolumeCheckEvery == 0) ? 1 : 0;
         P.measureCom = f >= settleFrames ? 1 : 0;
@@ -108,7 +119,7 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
         }
         if (f == settleFrames) {
             const std::vector<Vec3> pos = db.positions();  // sincroniza
-            for (size_t k = 0; k < inds.size(); ++k)
+            for (size_t k = 0; k < N; ++k)
                 comStart[k] = genese_gpu::com(pos.data() + db.pOff[k], db.mass[k], db.totalMass[k]);
         }
     }
@@ -116,45 +127,59 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
     CUDA_OK(cudaEventSynchronize(ev));
     cudaEventDestroy(ev);
     const std::vector<Vec3> pos = db.positions();
-    std::vector<unsigned int> flags(inds.size());
+    std::vector<unsigned int> flags(N);
     CUDA_OK(cudaMemcpy(flags.data(), db.b.flags, flags.size() * sizeof(unsigned int), cudaMemcpyDeviceToHost));
-    std::vector<double> pathLen(inds.size()), feetSum(inds.size()), maxComX(inds.size());
-    std::vector<int> airF(inds.size()), measF(inds.size());
+    std::vector<double> pathLen(N), feetSum(N), maxComX(N);
+    std::vector<int> airF(N), measF(N);
     CUDA_OK(cudaMemcpy(pathLen.data(), db.b.pathLen, pathLen.size() * sizeof(double), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(maxComX.data(), db.b.maxComX, maxComX.size() * sizeof(double), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(feetSum.data(), db.b.feetSum, feetSum.size() * sizeof(double), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(airF.data(), db.b.airFrames, airF.size() * sizeof(int), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(measF.data(), db.b.measFrames, measF.size() * sizeof(int), cudaMemcpyDeviceToHost));
 
-    for (size_t k = 0; k < inds.size(); ++k) {
-        Individual& ind = *inds[k];
+    // Resultado de UMA criatura simulada (c = índice no lote), com as mesmas regras de sempre.
+    auto resultOf = [&](size_t c, const Terrain* terrain) {
         EvalResult r;
         r.frames = totalFrames;
-        r.comStart = comStart[k];
-        r.comEnd = genese_gpu::com(pos.data() + db.pOff[k], db.mass[k], db.totalMass[k]);
+        r.comStart = comStart[c];
+        r.comEnd = genese_gpu::com(pos.data() + db.pOff[c], db.mass[c], db.totalMass[c]);
         // Mesma prioridade de motivos da CPU (NaN, depois velocidade, depois volume).
-        if (flags[k] & 4u) { r.valid = false; r.reason = "NaN/inf na simulação"; }
-        else if (flags[k] & 1u) { r.valid = false; r.reason = "velocidade impossível"; }
-        else if (flags[k] & 2u) { r.valid = false; r.reason = "voxel invertido"; }
+        if (flags[c] & 4u) { r.valid = false; r.reason = "NaN/inf na simulação"; }
+        else if (flags[c] & 1u) { r.valid = false; r.reason = "velocidade impossível"; }
+        else if (flags[c] & 2u) { r.valid = false; r.reason = "voxel invertido"; }
         if (r.valid) {
             const double dx = r.comEnd.x - r.comStart.x, dz = r.comEnd.z - r.comStart.z;
             r.distanceX = dx;
             r.fitness = std::sqrt(dx * dx + dz * dz);
-            r.maxComX = maxComX[k];
-            if (terrains[k]) {
+            r.maxComX = maxComX[c];
+            if (terrain) {
                 // Pista com obstáculos (como Evaluation::finish): a direção é fixa (+x), a nota é
                 // o avanço em x (recuar vale 0) e a ficha conta os obstáculos cujo fim o centro
                 // de massa ultrapassou em algum momento.
                 r.fitness = dx > 0.0 ? dx : 0.0;
-                for (const Obstacle& o : terrains[k]->obstacles)
+                for (const Obstacle& o : terrain->obstacles)
                     if (o.xEnd < r.maxComX) ++r.obstaclesPassed;
             }
             const double measured = cfg.evalDuration - cfg.sim.settleTime;
             r.speed = measured > 0 ? r.fitness / measured : 0.0;
-            r.pathLength = pathLen[k];
+            r.pathLength = pathLen[c];
             r.straightness = r.pathLength > 1e-9 ? r.fitness / r.pathLength : 0.0;
-            r.feet = measF[k] ? feetSum[k] / measF[k] : 0.0;
-            r.airborne = measF[k] ? static_cast<double>(airF[k]) / measF[k] : 0.0;
+            r.feet = measF[c] ? feetSum[c] / measF[c] : 0.0;
+            r.airborne = measF[c] ? static_cast<double>(airF[c]) / measF[c] : 0.0;
+        }
+        return r;
+    };
+    for (size_t k = 0; k < inds.size(); ++k) {
+        Individual& ind = *inds[k];
+        EvalResult r = resultOf(k * R, terrains[k]);  // réplica 0 = a avaliação exata (ficha de métricas)
+        if (R > 1 && r.valid) {
+            // Nota = MÉDIA das R distâncias (réplica inválida conta 0). A ficha continua a da réplica 0.
+            double sum = r.fitness;
+            for (size_t q = 1; q < R; ++q) {
+                const EvalResult rq = resultOf(k * R + q, terrains[k]);
+                sum += rq.valid ? rq.fitness : 0.0;
+            }
+            r.fitness = sum / static_cast<double>(R);
         }
         ind.valid = r.valid;
         ind.reason = r.reason;
@@ -195,11 +220,14 @@ bool evaluateImpl(std::vector<Individual*>& todo, const EvoConfig& cfg, const st
     }
     // 2) Simulação na GPU, em lotes. Qualquer falha → false (quem chamou usa a CPU).
     try {
-        for (size_t i = 0; i < sim.size(); i += kMaxBatch) {
-            const size_t j = std::min(sim.size(), i + kMaxBatch);
+        for (size_t i = 0; i < sim.size();) {
+            // kMaxBatch conta CRIATURAS SIMULADAS (indivíduos × réplicas).
+            const size_t per = std::max<size_t>(1, kMaxBatch / static_cast<size_t>(std::max(1, cfg.gpuReplicas)));
+            const size_t j = std::min(sim.size(), i + per);
             simulateChunk(std::vector<Individual*>(sim.begin() + i, sim.begin() + j),
                           std::vector<VoxelGrid>(grids.begin() + i, grids.begin() + j), cfg,
                           std::vector<const Terrain*>(simTerrain.begin() + i, simTerrain.begin() + j));
+            i = j;
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "[GPU] falhou (%s); avaliando este lote na CPU.\n", e.what());

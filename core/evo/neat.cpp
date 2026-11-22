@@ -19,6 +19,7 @@ namespace genese {
 // -----------------------------------------------------------------------------
 void stampRunGenes(Genome& g, const EvoConfig& cfg) {
     g.bilateral = cfg.bilateral;
+    g.falloff = cfg.body.centerFalloff;  // a queda radial da rodada vai no genoma (como a simetria)
     if (cfg.evolveAmplitude) return;
     g.amplitude = cfg.sim.muscleAmplitude;
     g.amplitudeFixed = true;
@@ -77,15 +78,23 @@ std::vector<double> Evolution::robustNotes(const Individual& ind, const EvoConfi
         if (k == 0) {
             r = evaluate(grid, ctrl, cfg.sim, cfg.world, cfg.evalDuration);
         } else {
-            Rng rs(0x524F425553544B31ULL /* "ROBUSTK1" */, static_cast<uint64_t>(k));
-            auto jitter = [&]() {  // sinal aleatório, módulo em [0,5; 1] × robustShift
-                const double m = cfg.robustShift * (0.5 + 0.5 * rs.uniform());
-                return rs.chance(0.5) ? m : -m;
-            };
-            const double dx = jitter(), dz = jitter();
-            SoftBody body(grid, cfg.sim, ctrl);
-            body.translateXZ(dx, dz);
-            r = evaluate(body, cfg.sim, cfg.world, cfg.evalDuration);
+            if (cfg.robustPerturb == RobustPerturb::Freq) {
+                // --robust-perturb freq: a frequência do ritmo × (1 + d_k), |d_k| em [1e-9, 1e-8] (a mesma
+                // perturbação da S2-f, `genese-reeval --perturb freq`). Perturba a DINÂMICA de verdade.
+                OpenLoopController c2 = ctrl;
+                c2.frequency *= 1.0 + freqPerturbation(k);
+                r = evaluate(grid, c2, cfg.sim, cfg.world, cfg.evalDuration);
+            } else {
+                Rng rs(0x524F425553544B31ULL /* "ROBUSTK1" */, static_cast<uint64_t>(k));
+                auto jitter = [&]() {  // sinal aleatório, módulo em [0,5; 1] × robustShift
+                    const double m = cfg.robustShift * (0.5 + 0.5 * rs.uniform());
+                    return rs.chance(0.5) ? m : -m;
+                };
+                const double dx = jitter(), dz = jitter();
+                SoftBody body(grid, cfg.sim, ctrl);
+                body.translateXZ(dx, dz);
+                r = evaluate(body, cfg.sim, cfg.world, cfg.evalDuration);
+            }
         }
         notes[k] = r.valid ? r.fitness : 0.0;
     };
@@ -193,6 +202,7 @@ Genome Evolution::synthesize() const {
     if (!amps.empty()) g.amplitude = median(amps);
     g.amplitudeFixed = !pop_.empty() && pop_[0].genome.amplitudeFixed;  // força fixa: continua fixa
     g.bilateral = !pop_.empty() && pop_[0].genome.bilateral;            // simetria: continua
+    g.falloff = !pop_.empty() ? pop_[0].genome.falloff : 0.0;           // queda radial: continua
 
     // Genes da maioria, do mais frequente ao menos frequente (empate: inovação menor primeiro).
     std::vector<std::pair<int, int>> order;  // (−contagem, inovação)
@@ -516,12 +526,22 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
     const int mu = cfg_.populationSize;
     pop_.clear();
     for (int i = 0; i < mu; ++i) pop_.push_back(makeRandom());
-    auto evaluateNew = [&](std::vector<Individual>& v) {
+    // `extra` (opcional): cópias perturbadas dos pais para a REAVALIAÇÃO (--reeval-survivors). Vão no
+    // MESMO lote que os novos (na GPU, uma criatura a mais por pai) e só recebem a nota: nada de
+    // energia nem de hashes (não são indivíduos novos). Sem `extra`, o caminho é o de sempre.
+    auto evaluateNew = [&](std::vector<Individual>& v, std::vector<Individual>* extra = nullptr) {
         std::vector<Individual*> todo;
         for (Individual& ind : v)
             if (!ind.evaluated) todo.push_back(&ind);
+        const size_t nNew = todo.size();
+        if (extra)
+            for (Individual& ind : *extra) todo.push_back(&ind);
         evaluateAll(todo);
+        todo.resize(nNew);  // o pós-processamento abaixo é só dos novos
         for (Individual* ind : todo) {
+            ind->sumFit = ind->fitness;        // 1ª avaliação (a exata): início da média acumulada
+            ind->firstFitness = ind->fitness;  // a nota da 1ª avaliação (GPU), guardada para a análise
+            ind->nEval = 1;
             ind->energy = energyOf(*ind);
             // Hashes da silhueta e do corpo (lineage.csv, contagem de formas distintas). Não
             // consome números aleatórios e não altera nada da evolução.
@@ -530,8 +550,10 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             ind->bodyHash = g.bodyHash();
         }
     };
-    auto objOf = [](const Individual& ind) {
-        return Obj{ind.valid ? ind.metrics.fitness : -1.0, ind.age, ind.energy, ind.id};
+    // Distância do Pareto: a da avaliação única (como sempre) ou, com --reeval-survivors, a MÉDIA acumulada.
+    const bool reeval = cfg_.reevalSurvivors;
+    auto objOf = [reeval](const Individual& ind) {
+        return Obj{ind.valid ? (reeval ? ind.fitness : ind.metrics.fitness) : -1.0, ind.age, ind.energy, ind.id};
     };
 
     for (generation_ = 0; generation_ < cfg_.generations; ++generation_) {
@@ -591,7 +613,31 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
                 sy.age = cfg_.synthAge == SynthAge::Oldest ? ages.back() : ages[ages.size() / 2];
                 kids.push_back(std::move(sy));
             }
-            evaluateNew(kids);
+            // (3c) --reeval-survivors: cada pai válido ganha uma avaliação NOVA (frequência perturbada de
+            // um jeito diferente a cada vez), no mesmo lote dos filhos; a nota dele passa a ser a média.
+            std::vector<Individual> rev;  // cópias perturbadas dos pais
+            std::vector<size_t> revOf;    // índice do pai em pop_
+            if (reeval) {
+                for (size_t i = 0; i < pop_.size(); ++i) {
+                    const Individual& p = pop_[i];
+                    if (!p.valid) continue;                                  // inválido (exato): continua inválido
+                    if (cfg_.reevalMax > 0 && p.nEval >= cfg_.reevalMax) continue;  // já tem avaliações demais
+                    Individual t;
+                    t.genome = p.genome;
+                    t.genome.frequency *= 1.0 + reevalPerturbation(cfg_.seed, p.id, p.nEval);
+                    t.id = p.id;
+                    rev.push_back(std::move(t));
+                    revOf.push_back(i);
+                }
+            }
+            evaluateNew(kids, reeval ? &rev : nullptr);
+            for (size_t j = 0; j < rev.size(); ++j) {
+                Individual& p = pop_[revOf[j]];
+                p.sumFit += rev[j].valid ? rev[j].fitness : 0.0;  // reavaliação inválida (anti-trapaça) vale 0
+                ++p.nEval;
+                p.fitness = p.sumFit / static_cast<double>(p.nEval);
+                ++reevaluations_;
+            }
             // (4) Pareto entre pais + filhos + imigrantes (+ síntese, se --synth-mode pareto).
             std::vector<Individual> pool = pop_;
             pool.insert(pool.end(), kids.begin(), kids.end());
@@ -714,6 +760,14 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         st.mutationScale = mutationScale_;
         st.compatThreshold = 0.0;
         st.evaluations = evaluations_;
+        if (reeval) {
+            st.reevaluations = reevaluations_;
+            st.bestNEval = b.nEval;
+            st.bestFirst = b.firstFitness;
+            double sumN = 0.0;
+            for (const Individual& ind : pop_) sumN += ind.nEval;
+            st.meanNEval = sumN / static_cast<double>(pop_.size());
+        }
         st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         onGeneration(st, *this);
     }

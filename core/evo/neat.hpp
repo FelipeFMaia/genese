@@ -39,11 +39,39 @@ inline OpenLoopController controllerFor(const Genome& g, const SimParams& sim) {
     return c;
 }
 
+/// Perturbação RELATIVA da frequência do ritmo da k-ésima réplica da medição de sensibilidade
+/// (docs/AUDITORIA_CAMPANHA_LONGA_2026-11-19.md, adendo; `genese-reeval --perturb freq`): módulo
+/// uniforme em [lo, hi] e sinal aleatório, de um PCG32 de semente FIXA e fluxo k (a mesma
+/// perturbação para o mesmo k, em qualquer máquina e com qualquer nº de threads). Uso:
+/// frequência × (1 + freqPerturbation(k)). Ao contrário da translação rígida de robustNotes (que só
+/// muda o arredondamento, ~1e-16), isto muda a dinâmica de verdade e, em corpos sensíveis, a
+/// distância final (d = 1e-13 já bastou no id 8167 da E2_lim_s8). Fisicamente é o mesmo bicho
+/// (2e-8 Hz de diferença).
+inline double freqPerturbation(int k, double lo = 1e-9, double hi = 1e-8) {
+    Rng rs(0x465245515045525FULL /* "FREQPER_" */, static_cast<uint64_t>(k));
+    const double m = lo + (hi - lo) * rs.uniform();
+    return rs.chance(0.5) ? m : -m;
+}
+
+/// Perturbação da frequência na REAVALIAÇÃO dos sobreviventes (`--reeval-survivors`): módulo
+/// uniforme em [lo, hi] e sinal aleatório, de um PCG32 DEDICADO cuja semente deriva da semente da
+/// rodada e cujo fluxo deriva do id do indivíduo e do nº da reavaliação `n` (1 = a primeira
+/// reavaliação; a avaliação original, n = 0, é a exata). Não toca o gerador principal da evolução
+/// (a sequência de mutações é a mesma com ou sem a opção) e é a mesma em qualquer máquina, nº de
+/// threads ou avaliador (CPU ou GPU).
+inline double reevalPerturbation(uint64_t runSeed, int id, int n, double lo = 1e-9, double hi = 1e-8) {
+    Rng rs(runSeed * 0x9E3779B97F4A7C15ULL ^ 0x5245455641524541ULL /* "REEVARE" */,
+           (static_cast<uint64_t>(id) << 20) ^ static_cast<uint64_t>(n));
+    const double m = lo + (hi - lo) * rs.uniform();
+    return rs.chance(0.5) ? m : -m;
+}
+
 struct EvoConfig;
 /// Grava no genoma as escolhas da RODADA que mudam o corpo ou a física, para que ele
 /// seja autossuficiente em qualquer reavaliação posterior (replays, CPU, site):
 ///  - força fixa (não evoluída): o valor da rodada, marcado como não mutável;
-///  - simetria bilateral (--bilateral).
+///  - simetria bilateral (--bilateral);
+///  - queda radial do corpo (--falloff): Genome::falloff.
 /// Chamado onde nascem genomas aleatórios (população inicial, imigrantes, genocídio).
 void stampRunGenes(Genome& g, const EvoConfig& cfg);
 
@@ -56,6 +84,12 @@ struct Individual;
 ///         Cheney et al. 2018 (a idade zera quando a mutação muda o corpo). Usa genomas
 ///         separados em corpo e ritmo. Ver docs/PROPOSTA_PASSO5.md.
 enum class Selection : uint8_t { NeatSpecies = 0, Afpo = 1 };
+
+/// Como a auditoria do recorde (robustNotes) perturba o corpo nas notas k >= 1.
+///   Translate: translação rígida de ~1 mm em x/z (o padrão antigo; só muda o arredondamento, ~1e-16,
+///              e quase não perturba a dinâmica caótica).
+///   Freq:      frequência do ritmo × (1 + freqPerturbation(k)), |d| em [1e-9, 1e-8] (como a S2-f).
+enum class RobustPerturb : uint8_t { Translate = 0, Freq = 1 };
 
 /// AFPO: ONDE a predação por síntese entra (docs/AUDITORIA_CONSENSO_2026-11-12.md, achado 1b).
 ///   Post:   (padrão, comportamento das rodadas antigas) DEPOIS do Pareto, o consenso troca o
@@ -146,6 +180,39 @@ struct EvoConfig {
     /// Threads da reavaliação do recorde (0 = as mesmas de `threads`). Nas rodadas com GPU,
     /// `threads` costuma ser 1, o que deixaria as K simulações em fila.
     int robustThreads = 0;
+    /// Como as notas k >= 1 da auditoria são perturbadas (ver RobustPerturb). Padrão: translação.
+    RobustPerturb robustPerturb = RobustPerturb::Translate;
+
+    // ----- Reavaliação dos sobreviventes (docs/RELATORIO_E2_2026-11-20.md, decisão 2) -----
+    /// false (padrão): a nota de um indivíduo é a da sua ÚNICA avaliação, herdada para sempre (o AFPO
+    /// nunca reavalia o pai). Foi assim que o "sortudo" da E2_lim_s8 (21,05 m na GPU, 1,75 m na CPU)
+    /// ficou 199 gerações na frente (maldição do vencedor). true: a cada geração (depois da 0), cada
+    /// pai VÁLIDO é simulado de novo com a frequência × (1 + reevalPerturbation(semente, id, nº)),
+    /// uma perturbação nova e determinística, no MESMO lote da GPU que os filhos; a nota de seleção
+    /// (distância no Pareto, melhor da geração, recorde) passa a ser a MÉDIA acumulada das
+    /// avaliações (a primeira é a exata; reavaliação inválida conta 0). Só o AFPO.
+    /// Contabilidade: as reavaliações ENTRAM em `evaluations_` (a coluna `evaluations` do log.csv),
+    /// que continua sendo o orçamento de simulações da população, e são contadas à parte na coluna
+    /// `reevaluations`; "avaliações de filhos" = evaluations − reevaluations. Custa ≈ +μ simulações
+    /// por geração (~2× a GPU por geração).
+    bool reevalSurvivors = false;
+    /// Teto de avaliações por indivíduo (a primeira + as reavaliações); 0 = sem teto. Depois dele o
+    /// indivíduo para de ser reavaliado (a média de ~10 já é estável) e o custo deixa de crescer.
+    int reevalMax = 0;
+
+    // ----- Réplicas perturbadas na GPU (docs/DIARIO.md, 19/11/2026: campeões-fantasma) -----
+    /// R = 1 (padrão): cada indivíduo é simulado UMA vez na GPU, como sempre. R >= 2: cada indivíduo
+    /// é simulado R vezes no mesmo lote (a réplica 0 é a avaliação exata de sempre; as outras têm a
+    /// frequência do ritmo multiplicada por 1 ± r·gpuReplicaDelta, uma perturbação MINÚSCULA mas de
+    /// verdade: a translação rígida de robustNotes só muda o arredondamento e quase não perturba a
+    /// dinâmica caótica) e a nota é a MÉDIA das R distâncias. Motivo: com uma única amostra, o AFPO
+    /// guarda como "melhor" o sorteio mais feliz de um corpo cuja distância depende do arredondamento
+    /// (maldição do vencedor, que dura 199 gerações porque o pai não é reavaliado). Só a nota muda; a
+    /// ficha de métricas (pés, retidão...) é a da réplica 0. Custa R vezes mais GPU.
+    int gpuReplicas = 1;
+    /// Tamanho relativo da perturbação da frequência nas réplicas (réplica r>=1: sinal alternado
+    /// +, −, +, −... e módulo ceil(r/2) × gpuReplicaDelta).
+    double gpuReplicaDelta = 1e-8;
 
     // ----- Custo de tamanho (Cheney et al. 2013) -----
     /// nota = distância × (1 − sizeCost × voxels / células da grade). 0 = sem custo (padrão).
@@ -183,6 +250,9 @@ struct Individual {
     EvalResult metrics;          ///< ficha completa (retidão, tempo no ar, energia...) da última avaliação
     double symmetry = 0.0;       ///< índice de simetria bilateral do corpo [0, 1]
     int parentId = -1;           ///< AFPO: id do pai (-1: aleatório, imigrante, genocídio, síntese; ver `origin`)
+    int nEval = 1;               ///< AFPO com reavaliação: nº de avaliações acumuladas (a 1ª é a exata)
+    double sumFit = 0.0;         ///< AFPO com reavaliação: soma das distâncias das avaliações (inválida = 0)
+    double firstFitness = 0.0;   ///< AFPO: a nota (GPU, se houver) da 1ª avaliação, antes de qualquer média
     double robust = -1.0;        ///< AFPO: nota robusta (média das K da CPU) se foi auditado como recorde; senão -1
     uint64_t silhouetteHash = 0; ///< AFPO: hash da silhueta (ocupação) do corpo
     uint64_t bodyHash = 0;       ///< AFPO: hash do corpo completo (ocupação, material, fase dos músculos)
@@ -218,6 +288,11 @@ struct GenerationStats {
     int bodyMutations = 0;       ///< filhos que nasceram de mutação de corpo
     int ageResets = 0;           ///< filhos cuja idade zerou (proteção do estreante)
     std::vector<AuditRecord> audits;  ///< auditorias de recorde desta geração
+    // ----- Só com --reeval-survivors -----
+    long long reevaluations = 0; ///< simulações de reavaliação acumuladas (já incluídas em `evaluations`)
+    int bestNEval = 1;           ///< nº de avaliações do melhor da geração
+    double bestFirst = 0.0;      ///< nota da 1ª avaliação (GPU) do melhor da geração
+    double meanNEval = 1.0;      ///< nº médio de avaliações por indivíduo da população
 };
 
 class Evolution {
@@ -267,6 +342,7 @@ private:
     double bestSoFar_ = -1.0;
     int lastGlobalImprovement_ = 0;
     long long evaluations_ = 0;
+    long long reevaluations_ = 0;  ///< simulações de reavaliação dos sobreviventes (já somadas em evaluations_)
     Individual bestEver_;
     std::set<int> audited_;   ///< ids já auditados como candidatos a recorde (aceitos ou rejeitados)
 };

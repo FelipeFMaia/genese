@@ -24,6 +24,20 @@
 //                 [--protect-threshold T]      a idade só zera numa mutação de corpo se a fração de células
 //                                       cuja OCUPAÇÃO mudou for > T (padrão 0 = sempre zera)
 //                 [--afpo-newgen]       chama InnovationTracker::newGeneration() a cada geração (padrão: não)
+//                 [--reeval-survivors]  CORREÇÃO DO "SORTUDO NUNCA REAVALIADO" (docs/RELATORIO_E2_2026-11-20.md): a cada geração
+//                                       cada pai válido é simulado DE NOVO (na GPU, no mesmo lote dos filhos) com a frequência
+//                                       × (1 + d), |d| em [1e-9, 1e-8], sorteado por um PCG32 dedicado (semente da rodada, id do
+//                                       indivíduo, nº da reavaliação); a nota de seleção vira a MÉDIA acumulada. As reavaliações
+//                                       entram na coluna `evaluations` (orçamento) e são contadas à parte em `reevaluations`.
+//                                       Custa ~2x a GPU por geração. Padrão desligado (= como sempre). Só AFPO
+//                 [--reeval-max N]      teto de avaliações por indivíduo (a 1ª + reavaliações); 0 = sem teto (padrão)
+//                 [--robust-perturb translate|freq]  como a auditoria do recorde (--robust-record) perturba as notas k >= 1:
+//                                       translação de ~1 mm (padrão, só muda o arredondamento) ou frequência × (1 + d), |d| em
+//                                       [1e-9, 1e-8] (perturba a dinâmica de verdade, como a S2-f)
+//                 [--gpu-replicas R]    (só com --gpu) cada indivíduo é simulado R vezes na GPU (a exata + R−1 com a frequência
+//                                       do ritmo perturbada em ~1e-8) e a nota é a MÉDIA: contra os "campeões-fantasma"
+//                                       (sorteio feliz do float). R vezes mais GPU. Padrão 1 = como sempre
+//                 [--gpu-replica-delta D]  tamanho relativo da perturbação (padrão 1e-8)
 //                 [--save-pop-at G1,G2,...]  grava a população inteira nessas gerações (population_gNNN.jsonl)
 //
 // Saídas:
@@ -33,7 +47,9 @@
 //                            hash da silhueta e do corpo): base para contar inovações de forma
 //   runs/<name>/audit.csv    AFPO com --robust-record: cada candidato a recorde e as K notas da CPU
 //   runs/<name>/population_gNNN.jsonl   AFPO com --save-pop-at: população inteira da geração NNN
-//   runs/<name>/config.txt   parâmetros usados (reprodutibilidade)
+//   runs/<name>/config.txt   parâmetros usados (reprodutibilidade) e PROVENIÊNCIA: gitDescribe (hash do commit, com
+//                            "-dirty" se havia mudança local), gitDiffMd5 (md5 de `git diff HEAD`), gitUntracked (nº de
+//                            arquivos novos fora do git) e exeMd5 (md5 do próprio executável, lido de /proc/self/exe)
 //   <viewer>/<name>_gNNN.json   replays de 10 s dos marcos da linhagem (0, 25, 50, 75%,
 //                               última e, com --snapshot-every N, a cada N gerações)
 // =============================================================================
@@ -46,7 +62,19 @@
 #include <string>
 
 #include "evo/neat.hpp"
+#include "io/md5.hpp"
 #include "io/replay_writer.hpp"
+
+// Proveniência (G4): gitinfo.h é gerado pelo CMake a cada build (cmake/gitinfo.cmake). Sem ele (build
+// fora do CMake), os campos do config.txt ficam "unknown".
+#if __has_include("gitinfo.h")
+#include "gitinfo.h"
+#endif
+#ifndef GENESE_GIT_DESCRIBE
+#define GENESE_GIT_DESCRIBE "unknown"
+#define GENESE_GIT_DIFF_MD5 "unknown"
+#define GENESE_GIT_UNTRACKED -1
+#endif
 
 #ifdef GENESE_WITH_GPU
 #include "gpu_eval.hpp"
@@ -131,6 +159,16 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--genocide-patience")) cfg.genocidePatience = std::max(1, std::atoi(next()));
         else if (!std::strcmp(a, "--protect-threshold")) cfg.protectThreshold = std::atof(next());
         else if (!std::strcmp(a, "--afpo-newgen")) cfg.afpoNewGen = true;
+        else if (!std::strcmp(a, "--reeval-survivors")) cfg.reevalSurvivors = true;
+        else if (!std::strcmp(a, "--reeval-max")) cfg.reevalMax = std::max(0, std::atoi(next()));
+        else if (!std::strcmp(a, "--robust-perturb")) {  // translate (padrão) | freq
+            const std::string m = next();
+            if (m == "translate") cfg.robustPerturb = RobustPerturb::Translate;
+            else if (m == "freq") cfg.robustPerturb = RobustPerturb::Freq;
+            else { std::fprintf(stderr, "--robust-perturb deve ser translate ou freq\n"); return 1; }
+        }
+        else if (!std::strcmp(a, "--gpu-replicas")) cfg.gpuReplicas = std::max(1, std::atoi(next()));
+        else if (!std::strcmp(a, "--gpu-replica-delta")) cfg.gpuReplicaDelta = std::atof(next());
         else if (!std::strcmp(a, "--save-pop-at")) {  // "10,50,100"
             savePopAtText = next();
             std::string tok;
@@ -157,9 +195,9 @@ int main(int argc, char** argv) {
     }
     cfg.world = worldByName(worldName);
     if (cfg.selection != Selection::Afpo &&
-        (cfg.robustRecordK > 0 || cfg.synthMode != SynthMode::Post || cfg.protectThreshold > 0.0 || cfg.afpoNewGen ||
+        (cfg.robustRecordK > 0 || cfg.reevalSurvivors || cfg.synthMode != SynthMode::Post || cfg.protectThreshold > 0.0 || cfg.afpoNewGen ||
          !savePopAt.empty()))
-        std::fprintf(stderr, "AVISO: --robust-record, --synth-mode, --protect-threshold, --afpo-newgen e --save-pop-at "
+        std::fprintf(stderr, "AVISO: --robust-record, --reeval-survivors, --synth-mode, --protect-threshold, --afpo-newgen e --save-pop-at "
                              "só valem com --selection afpo; serão ignorados.\n");
 
     const std::string outDir = runsDir + "/" + name;
@@ -173,7 +211,8 @@ int main(int argc, char** argv) {
                         "selection=%s\nafpoProtection=%d\nmuscleAmp=%.3f\ncenterFalloff=%.3f\nbilateral=%d\n"
                         "robustRecordK=%d\nrobustShift=%.6f\nrobustThreads=%d\nsynthMode=%s\nsynthAge=%s\n"
                         "genocidePatience=%d\nprotectThreshold=%.6f\nafpoNewGen=%d\nsavePopAt=%s\n"
-                        "threads=%d\ngpu=%d\n",
+                        "gitDescribe=%s\ngitDiffMd5=%s\ngitUntracked=%d\nexeMd5=%s\n"
+                        "threads=%d\ngpu=%d\ngpuReplicas=%d\ngpuReplicaDelta=%.3e\nreevalSurvivors=%d\nreevalMax=%d\nrobustPerturb=%s\n",
                      name.c_str(), static_cast<unsigned long long>(cfg.seed), cfg.body.resolution, cfg.populationSize,
                      cfg.generations, cfg.world.name.c_str(), cfg.evalDuration, cfg.variableMutation,
                      cfg.predationSynthesis, cfg.predationRandom, cfg.genocide,
@@ -183,7 +222,10 @@ int main(int argc, char** argv) {
                      cfg.body.centerFalloff, cfg.bilateral ? 1 : 0, cfg.robustRecordK, cfg.robustShift,
                      cfg.robustThreads, cfg.synthMode == SynthMode::Pareto ? "pareto" : "post",
                      cfg.synthAge == SynthAge::Oldest ? "oldest" : "median", cfg.genocidePatience, cfg.protectThreshold,
-                     cfg.afpoNewGen ? 1 : 0, savePopAtText.c_str(), cfg.threads, cfg.batchEvaluator ? 1 : 0);
+                     cfg.afpoNewGen ? 1 : 0, savePopAtText.c_str(), GENESE_GIT_DESCRIBE, GENESE_GIT_DIFF_MD5,
+                     static_cast<int>(GENESE_GIT_UNTRACKED), Md5::ofFile("/proc/self/exe").c_str(),
+                     cfg.threads, cfg.batchEvaluator ? 1 : 0, cfg.gpuReplicas, cfg.gpuReplicaDelta,
+                     cfg.reevalSurvivors ? 1 : 0, cfg.reevalMax, cfg.robustPerturb == RobustPerturb::Freq ? "freq" : "translate");
         std::fclose(c);
     }
     std::FILE* log = std::fopen((outDir + "/log.csv").c_str(), "w");
@@ -191,13 +233,16 @@ int main(int argc, char** argv) {
     if (!log || !bestLog) { std::fprintf(stderr, "não consegui escrever em %s\n", outDir.c_str()); return 1; }
     std::fprintf(log, "generation,best,mean,median,species,best_voxels,best_muscles,best_hidden,best_conns,"
                       "mutation_scale,compat_threshold,evaluations,seconds,event,best_distance,best_age,best_energy,"
-                      "robust_record,robust_rejected,distinct_silhouettes,distinct_bodies,body_mutations,age_resets\n");
+                      "robust_record,robust_rejected,distinct_silhouettes,distinct_bodies,body_mutations,age_resets");
+    // Colunas EXTRAS só com --reeval-survivors (sem a opção o log é idêntico, byte a byte, ao de antes).
+    std::fprintf(log, cfg.reevalSurvivors ? ",reevaluations,best_neval,best_first,mean_neval\n" : "\n");
     // Linhagem (AFPO): uma linha por indivíduo vivo por geração; e auditorias do recorde robusto.
     std::FILE* lineage = nullptr;
     std::FILE* audit = nullptr;
     if (cfg.selection == Selection::Afpo) {
         lineage = std::fopen((outDir + "/lineage.csv").c_str(), "w");
-        if (lineage) std::fprintf(lineage, "generation,id,parent_id,origin,age,fitness,silhouette_hash,body_hash\n");
+        if (lineage) std::fprintf(lineage, "generation,id,parent_id,origin,age,fitness,silhouette_hash,body_hash%s\n",
+                                       cfg.reevalSurvivors ? ",n_eval,first_fitness" : "");
         if (cfg.robustRecordK > 0) {
             audit = std::fopen((outDir + "/audit.csv").c_str(), "w");
             if (audit) std::fprintf(audit, "generation,id,gpu_fitness,recorde_antes,media_cpu,aceito,notas_cpu\n");
@@ -208,10 +253,14 @@ int main(int argc, char** argv) {
     auto writePopulation = [&](const std::string& path, const std::vector<Individual>& pop) {
         if (std::FILE* pf = std::fopen(path.c_str(), "w")) {
             for (const Individual& ind : pop)
+            {
+                char extra[96] = "";  // só com --reeval-survivors: nº de avaliações e a nota da 1ª (GPU); antes de "genome"
+                if (cfg.reevalSurvivors) std::snprintf(extra, sizeof extra, "\"nEval\":%d,\"first\":%.6f,", ind.nEval, ind.firstFitness);
                 std::fprintf(pf, "{\"id\":%d,\"fitness\":%.6f,\"distance\":%.6f,\"valid\":%d,\"voxels\":%d,\"muscles\":%d,"
-                                 "\"rigid\":%d,\"age\":%d,\"energy\":%.5f,\"origin\":\"%s\",\"parent\":%d,\"genome\":%s}\n",
+                                 "\"rigid\":%d,\"age\":%d,\"energy\":%.5f,\"origin\":\"%s\",\"parent\":%d,%s\"genome\":%s}\n",
                              ind.id, ind.fitness, ind.metrics.fitness, ind.valid ? 1 : 0, ind.voxels, ind.muscles, ind.rigid,
-                             ind.age, ind.energy, ind.origin.c_str(), ind.parentId, ind.genome.toJson().c_str());
+                             ind.age, ind.energy, ind.origin.c_str(), ind.parentId, extra, ind.genome.toJson().c_str());
+            }
             std::fclose(pf);
         }
     };
@@ -231,11 +280,15 @@ int main(int argc, char** argv) {
 
     Evolution evo(cfg);
     evo.run([&](const GenerationStats& s, const Evolution& e) {
-        std::fprintf(log, "%d,%.5f,%.5f,%.5f,%d,%d,%d,%d,%d,%.3f,%.3f,%lld,%.1f,%s,%.5f,%d,%.5f,%.5f,%d,%d,%d,%d,%d\n",
+        std::fprintf(log, "%d,%.5f,%.5f,%.5f,%d,%d,%d,%d,%d,%.3f,%.3f,%lld,%.1f,%s,%.5f,%d,%.5f,%.5f,%d,%d,%d,%d,%d",
                      s.generation, s.best, s.mean, s.median, s.species, s.bestVoxels, s.bestMuscles, s.bestHidden,
                      s.bestConns, s.mutationScale, s.compatThreshold, s.evaluations, s.seconds, s.event.c_str(),
                      s.bestDistance, s.bestAge, s.bestEnergy, s.robustRecord, s.robustRejected, s.silhouettes, s.bodies,
                      s.bodyMutations, s.ageResets);
+        if (cfg.reevalSurvivors)
+            std::fprintf(log, ",%lld,%d,%.5f,%.3f\n", s.reevaluations, s.bestNEval, s.bestFirst, s.meanNEval);
+        else
+            std::fprintf(log, "\n");
         std::fflush(log);
         const Individual& b = e.best();
         std::fprintf(bestLog, "{\"generation\":%d,\"fitness\":%.6f,\"voxels\":%d,\"id\":%d,\"parent\":%d,"
@@ -244,9 +297,13 @@ int main(int argc, char** argv) {
         std::fflush(bestLog);
         if (lineage) {
             for (const Individual& ind : e.population())
-                std::fprintf(lineage, "%d,%d,%d,%s,%d,%.6f,%016llx,%016llx\n", s.generation, ind.id, ind.parentId,
+            {
+                std::fprintf(lineage, "%d,%d,%d,%s,%d,%.6f,%016llx,%016llx", s.generation, ind.id, ind.parentId,
                              ind.origin.c_str(), ind.age, ind.fitness, static_cast<unsigned long long>(ind.silhouetteHash),
                              static_cast<unsigned long long>(ind.bodyHash));
+                if (cfg.reevalSurvivors) std::fprintf(lineage, ",%d,%.6f", ind.nEval, ind.firstFitness);
+                std::fprintf(lineage, "\n");
+            }
             std::fflush(lineage);
         }
         if (audit)

@@ -9,6 +9,8 @@
 //               imprime uma linha CSV por genoma: índice, nota, pés, no ar, retidão, caminho.
 //   --csv:      CPU e GPU, mas a saída é CSV (usado por experiments/confirmar_cpu.py, a
 //               "passada de confirmação" no fim de cada rodada feita na GPU).
+//   --replicas R: a GPU simula cada criatura R vezes (a exata + R−1 com a frequência do ritmo perturbada
+//               em ~1e-8) e a nota é a média (EvoConfig::gpuReplicas; padrão 1 = como sempre).
 //   --threads N: quantas avaliações de CPU ao mesmo tempo (padrão: nº de núcleos).
 //   --world W:   mundo da rodada (plains, ice, moon, track). Padrão: plains.
 //   --track-seed N: pista com obstáculos gerada pela semente N (terreno; ver terrain.hpp).
@@ -17,6 +19,7 @@
 //               plano) e confere se a nota, o maxComX e os obstáculos são idênticos aos de
 //               avaliar cada criatura sozinha, com aquela pista no mundo (a GPU é determinística).
 // =============================================================================
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -51,6 +54,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc)
             cfg.world = trackWorld(std::strtoull(argv[++i], nullptr, 10));
         else if (!std::strcmp(argv[i], "--threads") && i + 1 < argc) threads = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--replicas") && i + 1 < argc) cfg.gpuReplicas = std::max(1, std::atoi(argv[++i]));
     }
     std::vector<Individual> cpu, gpu;
     std::ifstream f(argv[1]);

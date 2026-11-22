@@ -362,9 +362,14 @@ double Genome::distance(const Genome& a, const Genome& b) {
 std::string Genome::toJson() const {
     std::string s;
     char buf[160];
-    std::snprintf(buf, sizeof buf, "{\"frequency\":%.17g,\"amplitude\":%.17g,\"ampFixed\":%d,\"bilateral\":%d,\"separated\":%d,\"nodes\":[",
+    std::snprintf(buf, sizeof buf, "{\"frequency\":%.17g,\"amplitude\":%.17g,\"ampFixed\":%d,\"bilateral\":%d,\"separated\":%d,",
                   frequency, amplitude, amplitudeFixed ? 1 : 0, bilateral ? 1 : 0, separated ? 1 : 0);
     s += buf;
+    if (falloff != 0.0) {  // só quando existe: sem queda o JSON é o de sempre, byte a byte
+        std::snprintf(buf, sizeof buf, "\"falloff\":%.17g,", falloff);
+        s += buf;
+    }
+    s += "\"nodes\":[";
     for (size_t i = 0; i < nodes.size(); ++i) {
         std::snprintf(buf, sizeof buf, "%s[%d,%d,\"%s\",%d]", i ? "," : "", nodes[i].id, static_cast<int>(nodes[i].type),
                       activationName(nodes[i].act), static_cast<int>(nodes[i].part));
@@ -395,6 +400,8 @@ bool Genome::fromJson(const std::string& js, Genome& out) {
         out.amplitudeFixed = std::strtol(js.c_str() + xpos + 11, nullptr, 10) != 0;  // ausente: false
     if (const size_t bpos = js.find("\"bilateral\":"); bpos != std::string::npos && bpos < npos)
         out.bilateral = std::strtol(js.c_str() + bpos + 12, nullptr, 10) != 0;  // ausente: false
+    if (const size_t opos = js.find("\"falloff\":"); opos != std::string::npos && opos < npos)
+        out.falloff = std::strtod(js.c_str() + opos + 10, nullptr);  // ausente: 0
     if (const size_t spos = js.find("\"separated\":"); spos != std::string::npos && spos < npos)
         out.separated = std::strtol(js.c_str() + spos + 12, nullptr, 10) != 0;  // ausente: false
     // Nós
@@ -488,6 +495,9 @@ void CppnNetwork::eval(const double* in, double* out) const {
 // Do genoma ao corpo
 // -----------------------------------------------------------------------------
 VoxelGrid expressBody(const Genome& g, const BodySpec& spec) {
+    // Queda radial efetiva: a do GENOMA, se ele a traz (gravada pela rodada; ver Genome::falloff), senão a do
+    // BodySpec (genomas antigos e ferramentas que a recebem por argumento). Com 0 nos dois: sem queda.
+    const double falloff = g.falloff != 0.0 ? g.falloff : spec.centerFalloff;
     const int N = spec.resolution;
     VoxelGrid grid(N, N, N);
     CppnNetwork net(g);
@@ -514,7 +524,7 @@ VoxelGrid expressBody(const Genome& g, const BodySpec& spec) {
                     in[0] = -in[0];
                     out[4] = phaseOut;
                 }
-                if (!(out[0] - spec.centerFalloff * in[3] * in[3] > 0.0)) continue;  // presença (NaN também cai aqui)
+                if (!(out[0] - falloff * in[3] * in[3] > 0.0)) continue;  // presença (NaN também cai aqui)
                 Material m = Material::Soft;
                 if (out[2] > out[1] && out[2] >= out[3]) m = Material::Rigid;
                 else if (out[3] > out[1] && out[3] > out[2]) m = Material::Muscle;

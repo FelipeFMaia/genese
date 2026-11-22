@@ -134,6 +134,13 @@ public:
     /// passada alternada), em vez de serem obrigadas a pulsar juntas. Fica gravado no
     /// genoma para que replays, confirmação e o site desenhem o mesmo corpo.
     bool bilateral = false;
+    /// QUEDA RADIAL do corpo (`--falloff`, presença = saída − falloff·d²; ver BodySpec::centerFalloff),
+    /// GRAVADA no genoma como `bilateral`: ela muda o corpo que a CPPN desenha, então replays, a
+    /// confirmação na CPU (gpu-check, genese-reeval), o inspect e o site (WASM) precisam desenhar o
+    /// MESMO corpo sem ler o config.txt da rodada. 0 = sem queda; genomas sem o campo no JSON ficam
+    /// em 0 (e a queda do BodySpec, se houver, continua valendo: ver expressBody). No JSON só
+    /// aparece quando é diferente de 0, para que genomas sem a opção tenham o JSON de sempre.
+    double falloff = 0.0;
     /// Genoma SEPARADO em corpo e ritmo (ver Part). Mutações e novas ligações respeitam
     /// as partes. false = genomas antigos (uma rede só, sem restrições).
     bool separated = false;
@@ -223,6 +230,7 @@ struct BodySpec {
     /// Evita que o corpo seja "cortado" pelas paredes da grade (faces planas, cara de
     /// caixa): os corpos tendem a ser compactos e os apêndices ficam possíveis.
     double centerFalloff = 0.0;
+    // (O genoma pode trazer a própria queda, Genome::falloff; se for != 0, ela vale no lugar desta.)
 };
 
 /// Constrói o corpo: avalia a CPPN em cada célula da grade, mantém a maior

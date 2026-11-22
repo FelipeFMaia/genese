@@ -23,11 +23,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 #include "body/presets.hpp"
+#include "body/shape_metrics.hpp"
 #include "eval/evaluate.hpp"
 #include "evo/neat.hpp"
 #include "genome/cppn.hpp"
+#include "io/md5.hpp"
 #include "math/detmath.hpp"
 #include "math/rng.hpp"
 
@@ -680,6 +684,289 @@ static void testE2Options() {
     }
 }
 
+// -----------------------------------------------------------------------------
+// Medidas de forma (S3 do E2): ramificação = 1 − V ÷ casco convexo, e altura ÷ comprimento.
+// Escrito e rodado ANTES de abrir os dados do E2 (regra pré-registrada na AUDITORIA_E2 §5.2).
+// -----------------------------------------------------------------------------
+static VoxelGrid fullBox(int nx, int ny, int nz) {
+    VoxelGrid g(nx, ny, nz);
+    for (int z = 0; z < nz; ++z)
+        for (int y = 0; y < ny; ++y)
+            for (int x = 0; x < nx; ++x) g.set(x, y, z, Material::Soft, 0.0);
+    return g;
+}
+
+/// 2 × área do casco convexo 2D (fórmula do cadarço, em inteiros) de um conjunto de pontos:
+/// implementação INDEPENDENTE da usada no núcleo (embrulho de presente, "gift wrapping").
+static long long hullArea2D(std::vector<std::pair<int, int>> pts) {
+    std::sort(pts.begin(), pts.end());
+    pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
+    if (pts.size() < 3) return 0;
+    auto cr = [](std::pair<int, int> o, std::pair<int, int> a, std::pair<int, int> b) {
+        return static_cast<long long>(a.first - o.first) * (b.second - o.second) -
+               static_cast<long long>(a.second - o.second) * (b.first - o.first);
+    };
+    std::vector<std::pair<int, int>> hull;
+    size_t cur = 0;  // o ponto mais à esquerda (e mais baixo) está em pts[0]
+    do {
+        hull.push_back(pts[cur]);
+        size_t nxt = (cur + 1) % pts.size();
+        for (size_t i = 0; i < pts.size(); ++i) {
+            const long long c = cr(pts[cur], pts[nxt], pts[i]);
+            // gira para o ponto mais "à direita"; entre colineares, o mais distante
+            if (c < 0 || (c == 0 && std::abs(pts[i].first - pts[cur].first) + std::abs(pts[i].second - pts[cur].second) >
+                                       std::abs(pts[nxt].first - pts[cur].first) + std::abs(pts[nxt].second - pts[cur].second)))
+                nxt = i;
+        }
+        cur = nxt;
+    } while (cur != 0 && hull.size() <= pts.size());
+    long long a2 = 0;
+    for (size_t i = 0; i < hull.size(); ++i) {
+        const auto& p = hull[i];
+        const auto& q = hull[(i + 1) % hull.size()];
+        a2 += static_cast<long long>(p.first) * q.second - static_cast<long long>(q.first) * p.second;
+    }
+    return std::llabs(a2);
+}
+
+/// Copia a grade permutando os eixos (perm) e/ou espelhando (flip): o casco tem de ser o mesmo.
+static VoxelGrid transformedGrid(const VoxelGrid& g, const int perm[3], const bool flip[3]) {
+    const int dims[3] = {g.nx(), g.ny(), g.nz()};
+    const int nd[3] = {dims[perm[0]], dims[perm[1]], dims[perm[2]]};
+    VoxelGrid o(nd[0], nd[1], nd[2]);
+    for (int z = 0; z < g.nz(); ++z)
+        for (int y = 0; y < g.ny(); ++y)
+            for (int x = 0; x < g.nx(); ++x) {
+                if (!g.filled(x, y, z)) continue;
+                const int c[3] = {x, y, z};
+                int d[3];
+                for (int a = 0; a < 3; ++a) d[a] = flip[a] ? nd[a] - 1 - c[perm[a]] : c[perm[a]];
+                o.set(d[0], d[1], d[2], Material::Soft, 0.0);
+            }
+    return o;
+}
+
+static void testShapeMetrics() {
+    std::printf("[forma] ramificação (1 − V ÷ casco convexo) e altura ÷ comprimento\n");
+    // 1) Corpos feitos à mão: o bloco e a lagarta são caixas (convexos): 0 exato; o quadrúpede
+    //    (tronco + 4 pernas nos cantos) tem 32 voxels num casco de 6×3×4 = 72: 1 − 32/72.
+    const VoxelGrid bloco = presets::bloco(), lagarta = presets::lagarta(), quad = presets::quadrupede();
+    const shape::ShapeStats sb = shape::measure(bloco), sl = shape::measure(lagarta), sq = shape::measure(quad);
+    std::printf("    bloco: ramificação %.4f, alt/comp %.3f | lagarta: %.4f, %.3f | quadrúpede: %.4f, %.3f (casco 6×V = %lld)\n",
+                sb.branching, sb.heightOverLength, sl.branching, sl.heightOverLength, sq.branching, sq.heightOverLength,
+                sq.hull6);
+    CHECK(sb.hull6 == 6 * 64 && sb.branching == 0.0, "bloco: casco 64, ramificação exatamente 0");
+    CHECK(sl.hull6 == 6 * 60 && sl.branching == 0.0, "lagarta: casco 60, ramificação exatamente 0");
+    CHECK(sq.hull6 == 6 * 72 && sq.voxels == 32, "quadrúpede: casco 72, 32 voxels");
+    CHECK(std::fabs(sq.branching - (1.0 - 32.0 / 72.0)) < 1e-15, "quadrúpede: ramificação %.6f", sq.branching);
+    CHECK(sq.branching > 0.5 && sb.branching == 0.0, "o quadrúpede tem de ramificar bem mais que o bloco");
+    CHECK(sb.heightOverLength == 1.0 && std::fabs(sl.heightOverLength - 0.2) < 1e-15 &&
+              std::fabs(sq.heightOverLength - 0.5) < 1e-15,
+          "altura÷comprimento: bloco 1, lagarta 0,2, quadrúpede 0,5");
+    CHECK(shape::branching(VoxelGrid(4, 4, 4)) == 0.0 && shape::convexHullVolume6(VoxelGrid(4, 4, 4)) == 0,
+          "grade vazia: 0");
+
+    // 2) Casos com resposta calculada à mão. (a) Um "L" de 3 voxels (altura 1): o casco é o
+    //    polígono (0,0)(2,0)(2,1)(1,2)(0,2), de área 3,5, então 6V = 21 e ramificação 1/7.
+    VoxelGrid ele(2, 1, 2);
+    ele.set(0, 0, 0, Material::Soft); ele.set(1, 0, 0, Material::Soft); ele.set(0, 0, 1, Material::Soft);
+    CHECK(shape::convexHullVolume6(ele) == 21 && std::fabs(shape::branching(ele) - 1.0 / 7.0) < 1e-15, "L: casco 3,5");
+    //    (b) Cubo 2×2×2 sem um canto: o casco perde só o tetraedro (2,2,2)(2,2,1)(2,1,2)(1,2,2), de
+    //    volume 1/6: V_casco = 8 − 1/6 = 47/6 (6V = 47) e ramificação 1 − 7·6/47 = 5/47.
+    VoxelGrid cubo7 = fullBox(2, 2, 2);
+    cubo7.set(1, 1, 1, Material::Empty);
+    CHECK(shape::convexHullVolume6(cubo7) == 47 && std::fabs(shape::branching(cubo7) - 5.0 / 47.0) < 1e-15,
+          "cubo sem canto: 6V = %lld", shape::convexHullVolume6(cubo7));
+
+    // 3) Corpos aleatórios em "fatias" de altura 1: o casco 3D é o prisma do casco 2D, então
+    //    6·V_casco = 3 · (2 × área 2D), conferido por um algoritmo independente (embrulho).
+    Rng rng(20261119, 1);
+    int checked2d = 0;
+    for (int trial = 0; trial < 300; ++trial) {
+        const int n = 3 + static_cast<int>(rng.uniform() * 7.0);
+        VoxelGrid g(n, 1, n);
+        std::vector<std::pair<int, int>> corners;
+        for (int z = 0; z < n; ++z)
+            for (int x = 0; x < n; ++x)
+                if (rng.chance(0.5)) {
+                    g.set(x, 0, z, Material::Soft);
+                    for (int d = 0; d < 4; ++d) corners.push_back({x + (d & 1), z + ((d >> 1) & 1)});
+                }
+        if (g.countFilled() == 0) continue;
+        CHECK(shape::convexHullVolume6(g) == 3 * hullArea2D(corners), "prisma 2D #%d: casco %lld contra 3×%lld", trial,
+              shape::convexHullVolume6(g), hullArea2D(corners));
+        ++checked2d;
+    }
+    std::printf("    %d corpos 2D aleatórios conferidos contra um casco 2D independente\n", checked2d);
+
+    // 4) Corpos 3D aleatórios: o casco não depende da orientação (6 permutações × espelhos) e
+    //    fica entre o volume do corpo e o da caixa envolvente.
+    int checked3d = 0;
+    for (int trial = 0; trial < 60; ++trial) {
+        VoxelGrid g = randomBody(7, 0.30 + 0.4 * rng.uniform(), rng);
+        if (g.countFilled() == 0) continue;
+        const shape::ShapeStats st = shape::measure(g);
+        const long long box6 = 6LL * st.extentX * st.extentY * st.extentZ;
+        CHECK(6LL * st.voxels <= st.hull6 && st.hull6 <= box6, "casco fora de [V, caixa]: %lld", st.hull6);
+        CHECK(st.branching >= 0.0 && st.branching < 1.0, "ramificação fora de [0,1): %f", st.branching);
+        const int perms[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+        for (const auto& pm : perms)
+            for (int f = 0; f < 8; ++f) {
+                const bool flip[3] = {(f & 1) != 0, (f & 2) != 0, (f & 4) != 0};
+                CHECK(shape::convexHullVolume6(transformedGrid(g, pm, flip)) == st.hull6,
+                      "casco mudou ao girar/espelhar o corpo #%d", trial);
+            }
+        ++checked3d;
+    }
+    std::printf("    %d corpos 3D aleatórios (7³): casco invariante a 48 orientações e dentro de [V, caixa]\n", checked3d);
+}
+
+// -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// Reavaliação dos sobreviventes (--reeval-survivors) e auditoria por frequência (--robust-perturb freq)
+// -----------------------------------------------------------------------------
+static void testReevalSurvivors() {
+    std::printf("[forma+] Reavaliação dos sobreviventes e perturbação de frequência da auditoria\n");
+    // (a) A perturbação da reavaliação: determinística, em [1e-9, 1e-8], com os dois sinais, e depende da
+    //     semente, do id e do nº da reavaliação (um PCG32 dedicado: nada do gerador principal).
+    int pos = 0, neg = 0; bool inRange = true, repeat = true, differs = false;
+    for (int id = 0; id < 100; ++id)
+        for (int n = 1; n < 4; ++n) {
+            const double d = reevalPerturbation(12, id, n);
+            inRange = inRange && std::fabs(d) >= 1e-9 && std::fabs(d) <= 1e-8;
+            repeat = repeat && d == reevalPerturbation(12, id, n);
+            differs = differs || d != reevalPerturbation(13, id, n) || d != reevalPerturbation(12, id + 1, n);
+            (d > 0 ? pos : neg)++;
+        }
+    CHECK(inRange && repeat && differs && pos > 50 && neg > 50, "reevalPerturbation fora do esperado (+%d -%d)", pos, neg);
+
+    // (b) Auditoria por frequência: a nota [0] é a exata (igual à da translação); k >= 1 é a avaliação com a
+    //     frequência × (1 + freqPerturbation(k)); reprodutível e independente do nº de threads.
+    EvoConfig cfg = tinyConfig(1);
+    cfg.robustRecordK = 3;
+    Rng rng(5, 5);
+    InnovationTracker tr;
+    Individual ind;
+    ind.genome = randomViableGenome(rng, tr, 3, false, cfg.body, true);
+    stampRunGenes(ind.genome, cfg);
+    const std::vector<double> tNotes = Evolution::robustNotes(ind, cfg, 1);
+    cfg.robustPerturb = RobustPerturb::Freq;
+    const std::vector<double> f1 = Evolution::robustNotes(ind, cfg, 1), f3 = Evolution::robustNotes(ind, cfg, 3);
+    CHECK(f1 == f3, "a nota robusta por frequência mudou com o número de threads");
+    CHECK(f1[0] == tNotes[0], "a nota k = 0 por frequência deveria ser a exata (igual à da translação)");
+    const VoxelGrid grid = expressBody(ind.genome, cfg.body);
+    OpenLoopController c1 = controllerFor(ind.genome, cfg.sim);
+    c1.frequency *= 1.0 + freqPerturbation(1);
+    const EvalResult r1 = evaluate(grid, c1, cfg.sim, cfg.world, cfg.evalDuration);
+    CHECK(f1[1] == (r1.valid ? r1.fitness : 0.0), "a nota k = 1 deveria ser a avaliação com a frequência perturbada");
+    std::printf("    notas por frequência (K=3): %.6f %.6f %.6f; por translação: %.6f %.6f %.6f\n", f1[0], f1[1], f1[2], tNotes[0], tNotes[1], tNotes[2]);
+
+    // (c) AFPO com e sem a reavaliação.
+    auto afpoCfg = [&](int threads) {
+        EvoConfig q = tinyConfig(threads);
+        q.selection = Selection::Afpo;
+        q.populationSize = 8;
+        q.generations = 6;
+        q.costMuscle = 1.0; q.costSoft = 0.35; q.costRigid = 0.2;
+        return q;
+    };
+    struct Trace { std::vector<double> v; long long evals = 0, reevals = 0; int maxN = 0, badMean = 0, bodyMuts1 = -1; };
+    auto run = [&](EvoConfig q) {
+        Trace t;
+        Evolution e(q);
+        e.run([&](const GenerationStats& st, const Evolution& ev) {
+            t.v.push_back(st.best); t.v.push_back(st.mean); t.v.push_back(st.bestFirst);
+            t.evals = st.evaluations; t.reevals = st.reevaluations;
+            if (st.generation == 1) t.bodyMuts1 = st.bodyMutations;
+            for (const Individual& x : ev.population()) {
+                t.maxN = std::max(t.maxN, x.nEval);
+                t.v.push_back(x.fitness); t.v.push_back(x.nEval);
+                if (q.reevalSurvivors && x.valid && std::fabs(x.fitness - x.sumFit / x.nEval) > 1e-12) ++t.badMean;
+            }
+        });
+        return t;
+    };
+    EvoConfig off = afpoCfg(1), on1 = afpoCfg(1), on4 = afpoCfg(4), onCap = afpoCfg(1);
+    on1.reevalSurvivors = on4.reevalSurvivors = onCap.reevalSurvivors = true;
+    onCap.reevalMax = 2;
+    const Trace tOff = run(off), tOn1 = run(on1), tOn4 = run(on4), tCap = run(onCap);
+    std::printf("    sem reavaliação: %lld avaliações; com: %lld (%lld de reavaliação), nº máx. de avaliações por indivíduo %d; com teto 2: máx. %d\n",
+                tOff.evals, tOn1.evals, tOn1.reevals, tOn1.maxN, tCap.maxN);
+    CHECK(tOn1.v == tOn4.v && tOn1.evals == tOn4.evals, "a reavaliação mudou com o número de threads");
+    CHECK(tOn1.reevals > 0 && tOn1.evals - tOn1.reevals == tOff.evals,
+          "as avaliações dos filhos (evaluations − reevaluations) deveriam ser as mesmas do AFPO sem a opção: %lld − %lld × %lld",
+          tOn1.evals, tOn1.reevals, tOff.evals);
+    CHECK(tOff.reevals == 0 && tOff.maxN == 1, "sem a opção ninguém é reavaliado");
+    CHECK(tOn1.maxN > 1, "algum sobrevivente deveria ter sido reavaliado");
+    CHECK(tOn1.badMean == 0, "a nota deveria ser a média acumulada (soma ÷ nº de avaliações)");
+    CHECK(tCap.maxN <= 2 && tCap.reevals < tOn1.reevals, "o teto --reeval-max deveria limitar as avaliações por indivíduo");
+    CHECK(tOn1.bodyMuts1 == tOff.bodyMuts1, "a reavaliação não deveria mexer na sequência aleatória principal (mutações da geração 1)");
+}
+
+// -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// G2: a queda radial (--falloff) gravada no genoma; G4: md5 para a proveniência
+// -----------------------------------------------------------------------------
+static void testFalloffGenome() {
+    std::printf("[G2/G4] Queda radial no genoma e md5\n");
+    // md5: vetores de teste do RFC 1321.
+    CHECK(Md5::ofText("") == "d41d8cd98f00b204e9800998ecf8427e", "md5 do texto vazio");
+    CHECK(Md5::ofText("abc") == "900150983cd24fb0d6963f7d28e17f72", "md5 de abc");
+    CHECK(Md5::ofText("12345678901234567890123456789012345678901234567890123456789012345678901234567890") ==
+              "57edf4a22be3c955ac49da2e2107b67a", "md5 do vetor de 80 caracteres (dois blocos)");
+
+    BodySpec spec;
+    spec.resolution = 10;
+    spec.minFill = 0.0;
+    Rng rng(77, 3);
+    InnovationTracker tr;
+    int differ = 0, tried = 0;
+    for (int t = 0; t < 40; ++t) {
+        Genome g = Genome::random(rng, tr, 3, false);
+        // (a) JSON: sem a queda o texto é o de sempre (sem a chave); com a queda, ida e volta exata.
+        const std::string j0 = g.toJson();
+        CHECK(j0.find("falloff") == std::string::npos, "genoma sem queda não deveria ter a chave falloff no JSON");
+        Genome back0;
+        CHECK(Genome::fromJson(j0, back0) && back0.falloff == 0.0 && back0.toJson() == j0, "ida e volta sem queda");
+        Genome g8 = g;
+        g8.falloff = 8.0;
+        const std::string j8 = g8.toJson();
+        Genome back8;
+        CHECK(j8.find("\"falloff\":8") != std::string::npos && Genome::fromJson(j8, back8) && back8.falloff == 8.0 &&
+                  back8.toJson() == j8, "ida e volta com queda 8");
+        // (b) O corpo: queda no genoma (BodySpec sem queda) = queda no BodySpec (genoma sem queda), bit a bit;
+        //     os dois ao mesmo tempo não contam em dobro; sem queda, o corpo é o de sempre.
+        BodySpec s8 = spec;
+        s8.centerFalloff = 8.0;
+        const VoxelGrid viaGenome = expressBody(g8, spec), viaSpec = expressBody(g, s8), both = expressBody(g8, s8),
+                        none = expressBody(g, spec);
+        CHECK(viaGenome.sameAs(viaSpec) && viaGenome.bodyHash() == viaSpec.bodyHash(), "queda no genoma ≠ queda no BodySpec");
+        CHECK(both.sameAs(viaGenome), "a queda não pode contar em dobro (genoma e BodySpec juntos)");
+        ++tried;
+        if (!none.sameAs(viaGenome)) ++differ;
+    }
+    CHECK(differ > 5, "a queda 8 deveria mudar o corpo de vários genomas (mudou %d de %d)", differ, tried);
+    // (c) Genoma antigo (sem o campo): é o caso de j0 acima (o formato anterior à queda) e volta com queda 0.
+    // (d) stampRunGenes grava a queda da rodada; imigrantes e a população inicial a levam; os filhos a herdam.
+    EvoConfig cfg = tinyConfig(1);
+    cfg.selection = Selection::Afpo;
+    cfg.populationSize = 8;
+    cfg.generations = 4;
+    cfg.body.resolution = 6;
+    cfg.body.centerFalloff = 8.0;
+    bool allStamped = true;
+    int seen = 0;
+    Evolution e(cfg);
+    e.run([&](const GenerationStats&, const Evolution& ev) {
+        for (const Individual& ind : ev.population()) { allStamped = allStamped && ind.genome.falloff == 8.0; ++seen; }
+    });
+    CHECK(allStamped && seen > 0, "todo genoma da rodada com --falloff 8 deveria trazer falloff = 8 (população, imigrantes, filhos, síntese)");
+}
+
+// -----------------------------------------------------------------------------
+
 int main() {
     testDetMath();
     testRng();
@@ -700,6 +987,9 @@ int main() {
     testBilateral();
     testTerrain();
     testE2Options();
+    testShapeMetrics();
+    testReevalSurvivors();
+    testFalloffGenome();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

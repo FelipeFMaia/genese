@@ -28,7 +28,7 @@
 set -u
 JOBS=$1
 P=${2:-3}
-BIN=./build-cuda/genese-evolve-gpu
+BIN=${BIN:-./build-cuda/genese-evolve-gpu}   # pode ser trocado por variável de ambiente (ex.: executável congelado de uma campanha)
 LOG=runs/$(basename "${JOBS%.*}").log
 STOP=runs/$(basename "${JOBS%.*}").STOP
 

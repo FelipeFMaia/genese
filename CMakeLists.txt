@@ -27,6 +27,7 @@ find_package(Threads REQUIRED)
 # ---- Núcleo (biblioteca estática, sem dependências externas) ----
 add_library(genese_core STATIC
   core/body/voxel_grid.cpp
+  core/body/shape_metrics.cpp
   core/physics/soft_body.cpp
   core/physics/terrain.cpp
   core/eval/evaluate.cpp
@@ -63,6 +64,14 @@ if(EMSCRIPTEN)
   return()
 endif()
 
+# ---- Proveniência (docs/AUDITORIA_FASE3, G4): gitinfo.h com o hash do git, atualizado a CADA build ----
+set(GENESE_GITINFO ${CMAKE_BINARY_DIR}/gitinfo.h)
+execute_process(COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${GENESE_GITINFO}
+                        -P ${CMAKE_SOURCE_DIR}/cmake/gitinfo.cmake)
+add_custom_target(genese_gitinfo
+  COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${GENESE_GITINFO} -P ${CMAKE_SOURCE_DIR}/cmake/gitinfo.cmake
+  BYPRODUCTS ${GENESE_GITINFO} COMMENT "gitinfo.h (hash do git)")
+
 # ---- Programas ----
 add_executable(genese-replay apps/replay/main.cpp)
 target_link_libraries(genese-replay PRIVATE genese_core)
@@ -72,12 +81,18 @@ target_link_libraries(genese-bench PRIVATE genese_core Threads::Threads)
 
 add_executable(genese-evolve apps/evolve/main.cpp)
 target_link_libraries(genese-evolve PRIVATE genese_core Threads::Threads)
+target_include_directories(genese-evolve PRIVATE ${CMAKE_BINARY_DIR})
+add_dependencies(genese-evolve genese_gitinfo)
 
 add_executable(genese-zoo apps/zoo/main.cpp)
 target_link_libraries(genese-zoo PRIVATE genese_core)
 
 add_executable(genese-inspect apps/inspect/main.cpp)
 target_link_libraries(genese-inspect PRIVATE genese_core)
+
+# Reavaliação das populações salvas na CPU com K notas (régua S2/S3 do E2).
+add_executable(genese-reeval apps/reeval/main.cpp)
+target_link_libraries(genese-reeval PRIVATE genese_core Threads::Threads)
 
 add_executable(genese-gallery apps/gallery/main.cpp)
 target_link_libraries(genese-gallery PRIVATE genese_core)
@@ -111,6 +126,8 @@ if(GENESE_CUDA)
   add_executable(genese-evolve-gpu apps/evolve/main.cpp)
   target_compile_definitions(genese-evolve-gpu PRIVATE GENESE_WITH_GPU)
   target_link_libraries(genese-evolve-gpu PRIVATE genese_gpu Threads::Threads)
+  target_include_directories(genese-evolve-gpu PRIVATE ${CMAKE_BINARY_DIR})
+  add_dependencies(genese-evolve-gpu genese_gitinfo)
 
   add_executable(genese-zoo-gpu apps/zoo/main.cpp)
   target_compile_definitions(genese-zoo-gpu PRIVATE GENESE_WITH_GPU)

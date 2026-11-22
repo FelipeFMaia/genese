@@ -55,7 +55,7 @@ Itens marcados com *(futuro)* ainda não existem.
 ├── core/                     # núcleo C++ (sem dependências externas além da STL)
 │   ├── math/                 # vec3, rng (PCG32), detmath (sin/exp/log próprios), rotation
 │   ├── physics/              # soft_body (Jacobi implícito), params (materiais e mundos)
-│   ├── body/                 # grade de voxels, maior componente, simetria; presets feitos à mão
+│   ├── body/                 # grade de voxels, maior componente, simetria; presets feitos à mão; shape_metrics (casco convexo exato, ramificação)
 │   ├── genome/               # CPPN, NEAT (inovações, mutações, cruzamento), expressão do corpo
 │   ├── control/              # nível 1 (fase por músculo); nível 2 (futuro)
 │   ├── evo/                  # neat.* (AG + operadores do professor), map_elites.*
@@ -68,7 +68,8 @@ Itens marcados com *(futuro)* ainda não existem.
 │   ├── gallery/              # `genese-gallery`: corpos de CPPNs aleatórias (sem física)
 │   ├── mutstats/             # `genese-mutstats`: o que cada mutação faz com o corpo (sem física)
 │   ├── replay/               # `genese-replay`: criaturas feitas à mão
-│   └── bench/                # `genese-bench`: custo por avaliação
+│   ├── bench/                # `genese-bench`: custo por avaliação
+│   └── reeval/               # `genese-reeval`: reavaliação na CPU (K notas) das populações salvas (réguas S2 e S3 do E2)
 ├── gpu/                      # física em CUDA: physics_gpu.cuh (kernels), gpu_eval.* (avaliador), sim_batch.cu (validação)
 ├── wasm/                     # live.cpp: bindings embind (criatura ao vivo no navegador)
 ├── web/                      # viewer/ e gallery/ (Three.js); site completo na fase 4
@@ -322,7 +323,7 @@ Protocolo: mesmo orçamento de avaliações por braço; reportar mediana e inter
   - [x] Custos de tamanho e por material (`custo1`, `custo2`).
   - [x] Passo 5: genoma separado + AFPO com proteção; experimento A × B, 3 sementes (`experiments/passo5.sh`). 54/54 testes.
   - [ ] AFPO no zoológico (MAP-Elites) e população final gravada para medir variabilidade.
-  - [x] Passada de confirmação na CPU (`experiments/confirmar_cpu.py`; erro GPU × CPU de 4% em média, até 28%).
+  - [x] Passada de confirmação na CPU (`experiments/confirmar_cpu.py`; sem viés sistemático do float, mas o caos faz uma avaliação isolada diferir até ~12× em 1 a 4% dos campeões, e as elites da GPU saem infladas pela seleção; ver DIARIO 19/11. A antiga frase "4% em média" estava desatualizada).
   - [x] Build WASM (Emscripten 7.0.0) e teste de determinismo nativo × WASM (`tests/determinism_wasm.sh`): idênticos bit a bit.
   - [x] Criatura ao vivo no navegador: `Evaluation` incremental, `wasm/live.cpp` (embind), chave "ao vivo (WASM)" no visualizador; nota do navegador = nota gravada.
   - [x] Rodada longa B, 500 gerações, sementes 4 a 6: 18,3 / 22,1 / 26,3 m na CPU; formas com "pé", ainda sem pernas longas.
