@@ -96,6 +96,11 @@ public:
     /// nos músculos, a fase (os bits exatos do double; a fase de voxels não musculares
     /// não tem efeito e é ignorada, como em sameAs). Mesmo corpo ⇔ mesmo hash.
     uint64_t bodyHash() const;
+    /// A mesma criatura GIRADA 90° em torno do eixo vertical (y): o voxel (x, y, z) vai para
+    /// (z, y, nx−1−x), e a grade resultante é nz × ny × nx. Quatro giros voltam ao original.
+    /// Materiais e fases não mudam: só a direção em que o bicho "anda" em relação ao mundo.
+    /// Usada para alinhar um corpo com o eixo +x da pista (calibração dos obstáculos).
+    VoxelGrid rotatedY90() const;
     /// Fração das células da grade cuja OCUPAÇÃO difere entre as duas grades (vazia ×
     /// cheia; a troca de material não conta). Denominador = células da grade (N³), e não
     /// as ocupadas. Grades de tamanhos diferentes: 1,0. Usada no limiar da proteção do

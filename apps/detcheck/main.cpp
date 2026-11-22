@@ -10,7 +10,9 @@
 //   2. opcionalmente, a nota e as métricas (com 17 dígitos) de genomas lidos de
 //      um .jsonl (ex.: runs/X/best.jsonl), avaliados como na evolução
 //      (Evolution::evaluateOne), o que exercita também a CPPN e a expressão do corpo.
-// Uso:  genese-detcheck [arquivo.jsonl] [--max 3] [--duration 5]
+// Uso:  genese-detcheck [arquivo.jsonl] [--max 3] [--duration 5] [--track-seed N]
+//   --track-seed N: avalia os genomas na PISTA com obstáculos de semente N (e as criaturas feitas à mão
+//   também), em vez da planície; exercita o contato com o terreno nativo × WASM.
 // Rodar a versão nativa e a WASM (node build-wasm/genese-detcheck.js ...) e
 // comparar as saídas com diff: tests/determinism_wasm.sh faz isso.
 // =============================================================================
@@ -47,7 +49,9 @@ int main(int argc, char** argv) {
     std::string path;
     int maxN = 3;
     double duration = 5.0;
+    int trackSeed = 0;
     for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc) { trackSeed = std::atoi(argv[++i]); continue; }
         if (!std::strcmp(argv[i], "--max") && i + 1 < argc) maxN = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--duration") && i + 1 < argc) duration = std::atof(argv[++i]);
         else path = argv[i];
@@ -55,7 +59,7 @@ int main(int argc, char** argv) {
 
     // ---- 1. Criaturas feitas à mão: só física + controle de nível 1 ----
     SimParams p;
-    const WorldParams w = worldByName("plains");
+    const WorldParams w = trackSeed > 0 ? trackWorld(static_cast<uint64_t>(trackSeed)) : worldByName("plains");
     for (const char* nome : {"lagarta", "quadrupede", "bloco"}) {
         SoftBody b(presets::byName(nome), p, defaultController(p));
         evaluate(b, p, w, 4.0);
@@ -68,6 +72,7 @@ int main(int argc, char** argv) {
     cfg.body.resolution = 10;
     cfg.body.minFill = 0.0;  // genomas de arquivo: não aplicar o piso de tamanho
     cfg.evalDuration = duration;
+    cfg.world = w;
     std::ifstream f(path);
     if (!f) { std::fprintf(stderr, "não abriu %s\n", path.c_str()); return 1; }
     std::string line;
@@ -79,8 +84,11 @@ int main(int argc, char** argv) {
         Evolution::evaluateOne(ind, cfg);
         const EvalResult& m = ind.metrics;
         // %.17g: 17 dígitos significativos identificam um double sem ambiguidade.
-        std::printf("genoma %d valido=%d nota=%.17g pes=%.17g retidao=%.17g caminho=%.17g\n", n, ind.valid ? 1 : 0,
-                    ind.fitness, m.feet, m.straightness, m.pathLength);
+        // Também o corpo expresso (voxels e hash: denuncia uma queda radial perdida) e, na pista, os obstáculos.
+        const VoxelGrid body = expressBody(ind.genome, cfg.body);
+        std::printf("genoma %d valido=%d nota=%.17g pes=%.17g retidao=%.17g caminho=%.17g voxels=%d corpo=%016llx obst=%d maxx=%.17g\n", n,
+                    ind.valid ? 1 : 0, ind.fitness, m.feet, m.straightness, m.pathLength, body.countFilled(),
+                    static_cast<unsigned long long>(body.bodyHash()), m.obstaclesPassed, cfg.world.terrain ? m.maxComX : 0.0);
         ++n;
     }
     return 0;

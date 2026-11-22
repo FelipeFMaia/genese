@@ -13,7 +13,9 @@
 //   → Evaluation::step() quadro a quadro → posições para o Three.js.
 //
 // Uso no JavaScript (ver web/viewer/live_worker.js):
-//   const c = new Module.LiveCreature(textoDoGenomaOuNomeDoPreset, 10, 20.0);
+//   const c = new Module.LiveCreature(textoDoGenomaOuNomeDoPreset, 10, 20.0, 0, "padrao");
+//   (4º argumento: semente da PISTA com obstáculos; 0 = planície. 5º: a TrackSpec da pista, "padrao".
+//    Com pista, o cabeçalho traz "terrain" no formato dos replays e o visualizador a desenha.)
 //   if (!c.ok()) erro(c.error());
 //   const cabecalho = JSON.parse(c.header());   // voxels, nº de pontos, ritmo...
 //   while (c.step(2)) { const pos = c.positions().slice(); ... }
@@ -40,7 +42,15 @@ public:
     /// `source`: o texto JSON de um genoma (começa com '{') ou o nome de uma
     /// criatura feita à mão ("lagarta", "quadrupede", "bloco").
     /// `resolution`: a grade usada na evolução (10). `duration`: segundos simulados (20).
-    LiveCreature(const std::string& source, int resolution, double duration) : world_(worldByName("plains")) {
+    /// `trackSeed`: 0 = planície; > 0 = a pista com obstáculos gerada por essa semente (makeTrack) com a
+    /// TrackSpec `trackSpec` ("padrao" é a única hoje: a calibrada da etapa 1 entra com o terreno por
+    /// geração). A queda radial do corpo (Genome::falloff) já vem no genoma: nada a passar aqui.
+    LiveCreature(const std::string& source, int resolution, double duration, int trackSeed, const std::string& trackSpec)
+        : world_(worldByName("plains")) {
+        if (trackSeed > 0) {
+            if (trackSpec != "padrao" && !trackSpec.empty()) { error_ = "TrackSpec desconhecida: " + trackSpec; return; }
+            world_ = trackWorld(static_cast<uint64_t>(trackSeed));
+        }
         VoxelGrid grid;
         OpenLoopController ctrl = defaultController(params_);
         if (!source.empty() && source[0] == '{') {
@@ -74,10 +84,12 @@ public:
         char buf[256];
         std::snprintf(buf, sizeof buf,
                       "{\"version\":1,\"world\":\"%s\",\"voxelSize\":%.6g,\"fps\":30,\"frequency\":%.17g,"
-                      "\"amplitude\":%.17g,\"settleTime\":%.6g,\"rampTime\":%.6g,\"numPoints\":%d,\"voxels\":[",
+                      "\"amplitude\":%.17g,\"settleTime\":%.6g,\"rampTime\":%.6g,\"numPoints\":%d,",
                       world_.name.c_str(), params_.voxelSize, c.frequency, c.amplitude, c.settleTime, c.rampTime,
                       body_->numPoints());
         s += buf;
+        if (world_.terrain) s += "\"terrain\":" + terrainToJson(*world_.terrain) + ",";  // a pista, como nos replays
+        s += "\"voxels\":[";
         const auto& vox = body_->voxels();
         for (size_t i = 0; i < vox.size(); ++i) {
             const auto& v = vox[i];
@@ -112,12 +124,14 @@ public:
     std::string result() const {
         if (!eval_) return "{\"valid\":false,\"reason\":\"" + error_ + "\"}";
         const EvalResult r = eval_->finish();
-        char buf[512];
+        char buf[640];
         std::snprintf(buf, sizeof buf,
                       "{\"done\":%s,\"valid\":%s,\"reason\":\"%s\",\"fitness\":%.17g,\"feet\":%.6g,"
-                      "\"straightness\":%.6g,\"path\":%.6g,\"airborne\":%.6g,\"tilted\":%.6g,\"time\":%.6g}",
+                      "\"straightness\":%.6g,\"path\":%.6g,\"airborne\":%.6g,\"tilted\":%.6g,\"time\":%.6g,"
+                      "\"obstacles\":%d,\"maxComX\":%.17g}",
                       eval_->done() ? "true" : "false", r.valid ? "true" : "false", r.reason.c_str(), r.fitness,
-                      r.feet, r.straightness, r.pathLength, r.airborne, r.tilted, body_->time());
+                      r.feet, r.straightness, r.pathLength, r.airborne, r.tilted, body_->time(),
+                      r.obstaclesPassed, world_.terrain ? r.maxComX : 0.0);
         return buf;
     }
 
@@ -142,7 +156,7 @@ private:
 
 EMSCRIPTEN_BINDINGS(genese_live) {
     emscripten::class_<LiveCreature>("LiveCreature")
-        .constructor<const std::string&, int, double>()
+        .constructor<const std::string&, int, double, int, const std::string&>()
         .function("ok", &LiveCreature::ok)
         .function("error", &LiveCreature::error)
         .function("header", &LiveCreature::header)

@@ -4,10 +4,13 @@
 // Roda fora da thread da tela, para a animação não travar. Recebe o genoma (ou
 // o nome de uma criatura feita à mão), cria um LiveCreature no módulo WASM
 // (wasm/live.cpp, o MESMO código C++ da evolução) e devolve à tela:
-//   {type:'header', header}           voxels, nº de pontos, ritmo dos músculos
+//   {type:'header', header}           voxels, nº de pontos, ritmo dos músculos (e o terreno, se houver pista)
 //   {type:'frames', times, frames}    lotes de quadros (30 por segundo simulado)
 //   {type:'done', result}             nota e métricas finais (iguais às da CPU)
 //   {type:'error', message}
+// Mensagem de entrada: {source, resolution, duration, trackSeed, trackSpec}. trackSeed = 0: planície;
+// > 0: a pista com obstáculos dessa semente (a mesma da evolução; wasm/live.cpp). A queda radial do corpo
+// já vem dentro do genoma (chave "falloff"): nada a configurar.
 // Para trocar de criatura, a tela simplesmente encerra este worker e cria outro.
 // =============================================================================
 import init from './wasm/genese-live.mjs';
@@ -15,9 +18,9 @@ import init from './wasm/genese-live.mjs';
 const ready = init();  // carrega e compila o .wasm uma vez
 
 onmessage = async (e) => {
-  const { source, resolution = 10, duration = 20 } = e.data;
+  const { source, resolution = 10, duration = 20, trackSeed = 0, trackSpec = 'padrao' } = e.data;
   const M = await ready;
-  const c = new M.LiveCreature(source, resolution, duration);
+  const c = new M.LiveCreature(source, resolution, duration, trackSeed, trackSpec);
   if (!c.ok()) {
     postMessage({ type: 'error', message: c.error() });
     c.delete();

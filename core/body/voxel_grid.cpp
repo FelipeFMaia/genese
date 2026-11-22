@@ -157,6 +157,17 @@ uint64_t VoxelGrid::bodyHash() const {
     return h;
 }
 
+VoxelGrid VoxelGrid::rotatedY90() const {
+    VoxelGrid out(nz_, ny_, nx_);
+    for (int z = 0; z < nz_; ++z)
+        for (int y = 0; y < ny_; ++y)
+            for (int x = 0; x < nx_; ++x) {
+                const int i = index(x, y, z);
+                if (mat_[i] != Material::Empty) out.set(z, y, nx_ - 1 - x, mat_[i], phase_[i]);
+            }
+    return out;
+}
+
 double VoxelGrid::occupancyChangedFraction(const VoxelGrid& a, const VoxelGrid& b) {
     if (a.nx_ != b.nx_ || a.ny_ != b.ny_ || a.nz_ != b.nz_ || a.mat_.empty()) return 1.0;
     int diff = 0;

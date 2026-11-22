@@ -5,8 +5,14 @@
 # saída com diff: hashes das posições das criaturas feitas à mão e notas com
 # 17 dígitos de genomas evoluídos. Qualquer diferença de 1 bit aparece.
 # Pré-requisito: build/ (nativo) e build-wasm/ (emcmake) compilados.
-# Uso: tests/determinism_wasm.sh [arquivo.jsonl] [duração em s]
+# Uso: [BUILD=build] [WASM_BUILD=build-wasm] tests/determinism_wasm.sh [arquivo.jsonl] [duração em s]
 #   padrão: o primeiro e o último campeão de runs/p5B_s1/best.jsonl, 20 s.
+# Três casos (nativo × WASM, bit a bit): (1) a planície; (2) os MESMOS genomas com a queda radial
+# (--falloff 8) GRAVADA no genoma (chave "falloff"; o corpo muda e o hash do corpo tem de bater);
+# (3) a PISTA com obstáculos de semente 7 (contato com o terreno). (4) O modo AO VIVO do site
+# (web/viewer/wasm/genese-live.mjs, o que o navegador carrega) dá a MESMA nota que o nativo nos três casos: é
+# o teste que pega um .wasm velho, de antes da queda e da pista (a busca da string "falloff" no binário NÃO serve:
+# o compilador transforma as chaves curtas em constantes de 64 bits no código).
 # =============================================================================
 set -eu
 cd "$(dirname "$0")/.."
@@ -14,12 +20,33 @@ SRC=${1:-runs/p5B_s1/best.jsonl}
 DUR=${2:-20}
 TMP=$(mktemp -d)
 { head -1 "$SRC"; tail -1 "$SRC"; } > "$TMP/g.jsonl"
-./build/genese-detcheck "$TMP/g.jsonl" --max 2 --duration "$DUR" > "$TMP/nativo.txt"
-node build-wasm/genese-detcheck.js "$TMP/g.jsonl" --max 2 --duration "$DUR" > "$TMP/wasm.txt"
+${BUILD:-build}/genese-detcheck "$TMP/g.jsonl" --max 2 --duration "$DUR" > "$TMP/nativo.txt"
+node ${WASM_BUILD:-build-wasm}/genese-detcheck.js "$TMP/g.jsonl" --max 2 --duration "$DUR" > "$TMP/wasm.txt"
 cat "$TMP/nativo.txt"
 if diff "$TMP/nativo.txt" "$TMP/wasm.txt" > "$TMP/diff.txt"; then
-  echo "OK: nativo e WASM idênticos bit a bit"
+  echo "OK (planície): nativo e WASM idênticos bit a bit"
 else
-  echo "FALHOU: nativo e WASM diferem"; cat "$TMP/diff.txt"; exit 1
+  echo "FALHOU (planície): nativo e WASM diferem"; cat "$TMP/diff.txt"; exit 1
+fi
+# (2) queda radial no genoma: injeta "falloff":8 depois de "separated":N, em cada linha.
+sed -E 's/("separated":[01],)/\1"falloff":8,/' "$TMP/g.jsonl" > "$TMP/gf.jsonl"
+grep -q '"falloff":8' "$TMP/gf.jsonl" || { echo "FALHOU: não consegui injetar a queda no genoma de teste"; exit 1; }
+${BUILD:-build}/genese-detcheck "$TMP/gf.jsonl" --max 2 --duration "$DUR" | grep '^genoma' > "$TMP/nativo_f.txt"
+node ${WASM_BUILD:-build-wasm}/genese-detcheck.js "$TMP/gf.jsonl" --max 2 --duration "$DUR" | grep '^genoma' > "$TMP/wasm_f.txt"
+grep '^genoma' "$TMP/nativo.txt" > "$TMP/nativo_0.txt"
+if diff "$TMP/nativo_f.txt" "$TMP/wasm_f.txt" > "$TMP/diff.txt"; then echo "OK (queda 8 no genoma): nativo e WASM idênticos bit a bit"; else echo "FALHOU (queda): nativo e WASM diferem"; cat "$TMP/diff.txt"; exit 1; fi
+if diff "$TMP/nativo_f.txt" "$TMP/nativo_0.txt" > /dev/null; then echo "FALHOU: a queda 8 não mudou o corpo (o genoma não a está usando)"; exit 1; fi
+# (3) a pista com obstáculos de semente 7.
+${BUILD:-build}/genese-detcheck "$TMP/g.jsonl" --max 2 --duration "$DUR" --track-seed 7 > "$TMP/nativo_t.txt"
+node ${WASM_BUILD:-build-wasm}/genese-detcheck.js "$TMP/g.jsonl" --max 2 --duration "$DUR" --track-seed 7 > "$TMP/wasm_t.txt"
+if diff "$TMP/nativo_t.txt" "$TMP/wasm_t.txt" > "$TMP/diff.txt"; then echo "OK (pista 7): nativo e WASM idênticos bit a bit"; else echo "FALHOU (pista): nativo e WASM diferem"; cat "$TMP/diff.txt"; exit 1; fi
+# (4) o modo AO VIVO do site (LiveCreature, wasm/live.cpp) dá a MESMA nota que o nativo, na planície, na pista e com queda.
+if [ -f web/viewer/wasm/genese-live.mjs ]; then
+  for caso in "g.jsonl 0" "gf.jsonl 0" "g.jsonl 7"; do
+    set -- $caso
+    ${BUILD:-build}/genese-detcheck "$TMP/$1" --max 2 --duration "$DUR" --track-seed "$2" | grep '^genoma' | { if [ "$2" != 0 ]; then sed -E 's/ pes=.*(obst=[0-9]+ maxx=[^ ]+)$/ \1/'; else sed -E 's/ pes=.*//'; fi; } > "$TMP/nat_live.txt"
+    node tests/live_wasm.mjs "$TMP/$1" 2 "$DUR" "$2" > "$TMP/web_live.txt"
+    if diff "$TMP/nat_live.txt" "$TMP/web_live.txt" > "$TMP/diff.txt"; then echo "OK (ao vivo, $1, pista $2): LiveCreature = nativo, bit a bit"; else echo "FALHOU (ao vivo, $1, pista $2)"; cat "$TMP/diff.txt"; exit 1; fi
+  done
 fi
 rm -rf "$TMP"

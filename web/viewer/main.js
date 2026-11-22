@@ -194,6 +194,7 @@ const ui = {
   play: document.getElementById('play'), scrub: document.getElementById('scrub'), time: document.getElementById('time'),
   speed: document.getElementById('speed'), pick: document.getElementById('pick'),
   live: document.getElementById('live'),
+  track: document.getElementById('track'),
 };
 ui.play.onclick = () => { playing = !playing; updatePlayButton(); };
 ui.speed.onchange = () => { speed = parseFloat(ui.speed.value); };
@@ -205,6 +206,8 @@ ui.scrub.oninput = () => {
 ui.pick.onchange = () => load(ui.pick.value);
 ui.live.checked = params.get('live') === '1';
 ui.live.onchange = () => load(ui.pick.value);
+ui.track.value = params.get('track') ?? '';   // ?track=N: semente da pista no modo ao vivo (vazio = a do replay)
+ui.track.onchange = () => { if (ui.live.checked) load(ui.pick.value); };
 function updatePlayButton() { ui.play.textContent = playing ? '❚❚ Pausar' : '▶︎ Tocar'; }
 
 // ----------------------------------------------------------------------------
@@ -405,6 +408,9 @@ function startLive(base) {
   const source = base.genome ? JSON.stringify(base.genome) : (base.name || '').split('_')[0];
   const resolution = base.grid ?? Number(params.get('grid') ?? 10);
   const duration = base.times.at(-1);  // a mesma duração do replay, para comparar as notas
+  // Pista do modo ao vivo: a digitada na caixa "pista" (0 = planície) ou, se vazia, a do próprio replay.
+  const replayTrack = base.terrain?.seed ?? 0;
+  const trackSeed = ui.track.value !== '' ? Number(ui.track.value) : replayTrack;
   const worker = new Worker('./live_worker.js', { type: 'module' });
   live = { worker, base, header: null, replay: null, done: false, result: null, pending: null };
   ui.fit.textContent = 'simulando no navegador…';
@@ -433,7 +439,7 @@ function startLive(base) {
       live.result = m.result;
       const r = m.result;
       let txt = r.valid ? `${r.fitness.toFixed(2)} m (ao vivo)` : `inválido (${r.reason})`;
-      if (base.genome && typeof base.fitness === 'number' && r.valid) {
+      if (base.genome && typeof base.fitness === 'number' && r.valid && trackSeed === replayTrack) {  // só compara na MESMA pista do replay
         txt += Math.abs(r.fitness - base.fitness) < 1e-4 ? ' ✓ igual ao gravado' : ` ≠ gravado ${base.fitness.toFixed(2)}`;
       }
       ui.fit.textContent = txt;
@@ -443,7 +449,7 @@ function startLive(base) {
     }
   };
   worker.onerror = (e) => { ui.fit.textContent = `erro no worker: ${e.message}`; };
-  worker.postMessage({ source, resolution, duration });
+  worker.postMessage({ source, resolution, duration, trackSeed, trackSpec: 'padrao' });
 }
 
 async function init() {

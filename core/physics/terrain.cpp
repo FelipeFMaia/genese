@@ -111,6 +111,62 @@ Terrain makeTrack(uint64_t seed, const TrackSpec& spec) {
     return t;
 }
 
+Terrain makeSingleObstacle(Obstacle::Kind kind, double size, const TrackSpec& spec) {
+    Terrain t = makeFlat(spec);
+    t.seed = 0;  // feita à mão, não sorteada
+    const double c = t.cell;
+    const long n = static_cast<long>(t.height.size());
+    const long i = t.cellOf(spec.startFlat);
+    Obstacle ob;
+    ob.kind = kind;
+    ob.xStart = t.cellLeft(i);
+    ob.size = size;
+    auto fill = [&](long a, long b, double h) {
+        for (long k = a; k < b && k < n; ++k)
+            if (k >= 0) t.height[static_cast<size_t>(k)] = h;
+    };
+    long end = i + 1;
+    switch (kind) {
+        case Obstacle::Kind::Step:
+            fill(i, n, size);  // sobe e fica
+            break;
+        case Obstacle::Kind::Fence:
+            end = i + cellsFor(0.15, c);
+            fill(i, end, size);
+            break;
+        case Obstacle::Kind::Gap: {
+            end = i + cellsFor(size, c);
+            fill(i, end, -spec.holeDepth);
+            ob.size = static_cast<double>(end - i) * c;  // a largura de fato (múltiplo da célula)
+            break;
+        }
+        case Obstacle::Kind::Bumps: {
+            Rng rng(0x42554D5053ULL /* "BUMPS" */, 1u);
+            const long len = cellsFor(0.8, c);
+            end = i + len;
+            for (long k = 0; k < len; k += 2) fill(i + k, i + k + 2, size * rng.uniform());
+            break;
+        }
+    }
+    ob.xEnd = t.cellLeft(end);
+    t.obstacles.push_back(ob);
+    return t;
+}
+
+Terrain makePit(double halfWidth, double depth, const TrackSpec& spec) {
+    Terrain t = makeFlat(spec);
+    const long a = t.cellOf(-halfWidth), b = t.cellOf(halfWidth);
+    for (long k = a; k < b; ++k)
+        if (k >= 0 && k < static_cast<long>(t.height.size())) t.height[static_cast<size_t>(k)] = -depth;
+    Obstacle ob;
+    ob.kind = Obstacle::Kind::Gap;
+    ob.xStart = t.cellLeft(a);
+    ob.xEnd = t.cellLeft(b);
+    ob.size = ob.xEnd - ob.xStart;
+    t.obstacles.push_back(ob);
+    return t;
+}
+
 std::string terrainToJson(const Terrain& t) {
     std::string s;
     char buf[160];

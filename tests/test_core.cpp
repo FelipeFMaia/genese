@@ -29,6 +29,7 @@
 #include "body/presets.hpp"
 #include "body/shape_metrics.hpp"
 #include "eval/evaluate.hpp"
+#include "eval/terrain_probe.hpp"
 #include "evo/neat.hpp"
 #include "genome/cppn.hpp"
 #include "io/md5.hpp"
@@ -967,6 +968,65 @@ static void testFalloffGenome() {
 
 // -----------------------------------------------------------------------------
 
+// -----------------------------------------------------------------------------
+// Terreno, etapas 1 e 2 do plano (docs/PLANO_TERRENO_2026-11-22.md): rotação do corpo, pista de um
+// obstáculo só e teste de ABUSO da parede (o corpo não pode "subir" por uma parede nem escalar um poço)
+// -----------------------------------------------------------------------------
+static void testTerrainCalibration() {
+    std::printf("[terreno 1-2] Rotação do corpo, pista de um obstáculo, abuso da parede\n");
+    // (a) Rotação de 90° em torno de y: 4 giros = identidade; preserva contagens; troca x e z.
+    const VoxelGrid quad = presets::quadrupede();   // 6 × 3 × 4
+    const VoxelGrid r1 = quad.rotatedY90();
+    CHECK(r1.nx() == quad.nz() && r1.ny() == quad.ny() && r1.nz() == quad.nx(), "dimensões após o giro");
+    CHECK(r1.countFilled() == quad.countFilled() && r1.count(Material::Muscle) == quad.count(Material::Muscle) &&
+              r1.count(Material::Rigid) == quad.count(Material::Rigid), "o giro deveria preservar as contagens");
+    VoxelGrid r4 = quad;
+    for (int i = 0; i < 4; ++i) r4 = r4.rotatedY90();
+    CHECK(r4.sameAs(quad) && r4.bodyHash() == quad.bodyHash(), "quatro giros de 90° deveriam voltar ao original");
+    CHECK(!r1.sameAs(quad), "um giro de 90° do quadrúpede (6×3×4) deveria mudar a grade");
+
+    // (b) Pista de UM obstáculo, de tamanho exato, em x = 1,5 m? (o início plano é o da TrackSpec: 1,0 m por padrão)
+    const TrackSpec spec;
+    const Terrain step = makeSingleObstacle(Obstacle::Kind::Step, 0.10, spec);
+    CHECK(step.obstacles.size() == 1 && step.heightAt(spec.startFlat - 0.1) == 0.0 && step.heightAt(spec.startFlat + 0.3) == 0.10 &&
+              step.heightAt(spec.startFlat + 20.0) == 0.10, "degrau de 10 cm: sobe e permanece");
+    const Terrain fence = makeSingleObstacle(Obstacle::Kind::Fence, 0.20, spec);
+    CHECK(fence.heightAt(spec.startFlat + 0.05) == 0.20 && fence.heightAt(spec.startFlat + 0.30) == 0.0 &&
+              std::fabs(fence.obstacles[0].xEnd - fence.obstacles[0].xStart - 0.15) < 1e-9, "cerca de 20 cm, 15 cm de espessura");
+    const Terrain gap = makeSingleObstacle(Obstacle::Kind::Gap, 0.30, spec);
+    CHECK(gap.heightAt(spec.startFlat + 0.1) == -spec.holeDepth && gap.heightAt(spec.startFlat + 0.5) == 0.0 &&
+              std::fabs(gap.obstacles[0].size - 0.30) < 1e-9, "buraco de 30 cm");
+    const Terrain b1 = makeSingleObstacle(Obstacle::Kind::Bumps, 0.08, spec), b2 = makeSingleObstacle(Obstacle::Kind::Bumps, 0.08, spec);
+    double bmax = 0.0;
+    for (double h : b1.height) bmax = std::max(bmax, h);
+    CHECK(b1.height == b2.height && bmax <= 0.08 && bmax > 0.0, "lombadas determinísticas e dentro do tamanho");
+    const Terrain pit = makePit(1.5, 1.0, spec);
+    CHECK(pit.heightAt(0.0) == -1.0 && pit.heightAt(1.7) == 0.0 && pit.heightAt(-1.7) == 0.0, "poço de 3 m por 1 m");
+
+    // (c) ABUSO DA PAREDE: uma parede de 1 m (degrau para cima). Corpos pequenos feitos à mão não
+    //     podem passar por ela nem ficar "pendurados" nela por mais de 1 s, nem sair de um poço de 1 m.
+    const SimParams sp;
+    WorldParams wall = worldByName("plains");
+    wall.name = "track";
+    wall.terrain = std::make_shared<Terrain>(makeSingleObstacle(Obstacle::Kind::Step, 1.0, spec));
+    WorldParams hole = worldByName("plains");
+    hole.name = "track";
+    hole.terrain = std::make_shared<Terrain>(pit);
+    for (const std::string& nome : {std::string("lagarta"), std::string("quadrupede")}) {
+        const VoxelGrid g = presets::byName(nome);
+        const OpenLoopController c = defaultController(sp);
+        const TrackProbe w = probeOnTerrain(g, c, sp, wall, 12.0, wall.terrain->obstacles[0].xStart);
+        const TrackProbe h = probeOnTerrain(g, c, sp, hole, 12.0);
+        std::printf("    %s: parede 1 m: pendurado %.2f s (ponto mais baixo máx. %.3f m), CM máx. x %.2f m (parede em %.2f); poço: CM máx. y tardio %.2f m\n",
+                    nome.c_str(), w.liftedSeconds, w.maxLowestY, w.maxComX, wall.terrain->obstacles[0].xStart, h.maxComYLate);
+        CHECK(w.liftedSeconds < 1.0, "%s: não deveria ficar pendurado na parede (%.2f s)", nome.c_str(), w.liftedSeconds);
+        CHECK(w.maxComX < wall.terrain->obstacles[0].xEnd, "%s: não deveria passar por uma parede de 1 m (x máx. %.2f)", nome.c_str(), w.maxComX);
+        CHECK(h.maxComYLate < -0.2, "%s: não deveria escapar do poço de 1 m (y tardio %.2f)", nome.c_str(), h.maxComYLate);
+    }
+}
+
+// -----------------------------------------------------------------------------
+
 int main() {
     testDetMath();
     testRng();
@@ -990,6 +1050,7 @@ int main() {
     testShapeMetrics();
     testReevalSurvivors();
     testFalloffGenome();
+    testTerrainCalibration();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

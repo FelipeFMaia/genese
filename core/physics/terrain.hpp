@@ -74,6 +74,19 @@ struct TrackSpec {
 /// Gera uma pista a partir da semente (determinístico: mesma semente, mesma pista).
 Terrain makeTrack(uint64_t seed, const TrackSpec& spec = TrackSpec());
 
+/// Pista com UM ÚNICO obstáculo, de tamanho exato, em x = spec.startFlat (calibração dos obstáculos,
+/// docs/PLANO_TERRENO_2026-11-22.md, etapa 1; nada de sorteio):
+///   Step  : degrau para CIMA de `size` m que permanece;
+///   Fence : cerca de `size` m de altura e 15 cm de espessura (o meio do intervalo da TrackSpec);
+///   Gap   : buraco de `size` m de largura (fundo a spec.holeDepth abaixo);
+///   Bumps : 0,8 m de lombadas, uma altura nova a cada 10 cm, com alturas fixas em [0, size]
+///           (sequência determinística, a mesma para todos os corpos).
+Terrain makeSingleObstacle(Obstacle::Kind kind, double size, const TrackSpec& spec = TrackSpec());
+
+/// Poço para o teste de fuga: chão plano com um buraco de profundidade `depth` entre x = −halfWidth e
+/// x = +halfWidth (o corpo começa no centro e cai). Se escalar a parede o "exploit" fica visível.
+Terrain makePit(double halfWidth, double depth, const TrackSpec& spec = TrackSpec());
+
 /// Terreno plano (H ≡ 0) do mesmo tamanho de uma pista: usado no teste de que o
 /// contato com terreno reproduz exatamente o chão plano antigo.
 Terrain makeFlat(const TrackSpec& spec = TrackSpec());

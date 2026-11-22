@@ -1,0 +1,11 @@
+# Corpos da calibração dos obstáculos (analysis/trackcal_corpos.py). rótulo|população|id
+lagarta
+quadrupede
+E2_atual_s8_id12674|runs/E2_atual_s8/population_g470.jsonl|12674
+E2_atual_s7_id12757|runs/E2_atual_s7/population_g470.jsonl|12757
+E2_puro_s6_id12875|runs/E2_puro_s6/population.jsonl|12875
+E2_puro_s11_id12649|runs/E2_puro_s11/population.jsonl|12649
+E2_corr_s8_id12192|runs/E2_corr_s8/population_g470.jsonl|12192
+E2_corr_s10_id12025|runs/E2_corr_s10/population_g470.jsonl|12025
+E2_lim_s6_id12633|runs/E2_lim_s6/population_g470.jsonl|12633
+E2_lim_s10_id9966|runs/E2_lim_s10/population_g470.jsonl|9966

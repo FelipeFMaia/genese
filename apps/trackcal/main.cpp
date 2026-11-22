@@ -1,0 +1,333 @@
+// =============================================================================
+// genese-trackcal — Calibração dos obstáculos e teste de abuso da parede (só CPU)
+// -----------------------------------------------------------------------------
+// Etapas 1 e 2 do docs/PLANO_TERRENO_2026-11-22.md (revisadas pelo Auditor). Os intervalos
+// de tamanho dos obstáculos da `TrackSpec` eram [INFERÊNCIA]; aqui eles são MEDIDOS.
+//
+// Fases (todas retomáveis: o CSV é gravado linha a linha e o que já existe é pulado):
+//   rot   Para cada corpo, avalia as 4 rotações de 90° NA PLANÍCIE e escolhe a de maior avanço
+//         em +x (a escolha é na planície, e não na pista, para não misturar direção e
+//         habilidade). Saída: <prefixo>_rot.csv.
+//   obst  Para cada corpo (na rotação escolhida) × tipo de obstáculo × tamanho × k = 0..K−1: uma
+//         pista de UM obstáculo (makeSingleObstacle) a 1,5 m da largada, 20 s simulados. k = 0 é a
+//         avaliação exata; k ≥ 1 usa a frequência × (1 + freqPerturbation(k)) (a mesma perturbação
+//         da S2-f), porque o sucesso de um corpo caótico é uma moeda: a curva tem de ser de
+//         PROBABILIDADE. "Passou" = o centro de massa ultrapassou o fim do obstáculo (a mesma
+//         definição de obstaclesPassed) e o corpo é válido e não terminou caído (y do CM > −0,3 m).
+//         Saída: <prefixo>_obst.csv.
+//   wall  Teste de ABUSO do atrito de parede: (a) parede de 1 m: o corpo consegue "subir" por ela
+//         (ponto mais baixo > 5 cm do chão por mais de 1 s com o CM ainda antes da parede) ou
+//         passar por ela? (b) poço de 1 m de profundidade com o corpo dentro: consegue escalar a
+//         parede e sair? Saída: <prefixo>_parede.csv.
+//
+// Uso:  genese-trackcal --bodies lista.txt --out runs/trackcal/cal [--phase rot|obst|wall|all]
+//                       [--k 5] [--threads 1] [--limit-bodies N]
+//   lista.txt: uma linha por corpo, "rótulo" ou "rótulo|arquivo.jsonl|id". Sem arquivo, o rótulo
+//   é uma criatura feita à mão (lagarta, quadrupede, bloco). Com arquivo, o genoma é a linha
+//   {"id":ID,...} do .jsonl (população salva). Linhas começadas por # são comentários.
+// A análise (curva "sucesso × tamanho", faixa de 80% a 10%) está em analysis/trackcal.py.
+// =============================================================================
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <functional>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <set>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "body/presets.hpp"
+#include "eval/terrain_probe.hpp"
+#include "evo/neat.hpp"
+
+using namespace genese;
+
+namespace {
+
+/// Um corpo da lista, já expresso (grade) e com o seu controle.
+struct Body {
+    std::string label;
+    VoxelGrid grid;
+    OpenLoopController ctrl;
+    int rot = 0;  ///< rotação escolhida na planície (nº de giros de 90°)
+};
+
+VoxelGrid rotated(const VoxelGrid& g, int times) {
+    VoxelGrid r = g;
+    for (int i = 0; i < times; ++i) r = r.rotatedY90();
+    return r;
+}
+
+/// Tipos de obstáculo e tamanhos [m] medidos. Os intervalos vão além dos da TrackSpec antiga
+/// (degrau 2–15 cm, cerca 3–20, buraco 10–40, lombada 2–8) para achar onde os bichos falham.
+struct TypeSizes { Obstacle::Kind kind; const char* name; std::vector<double> sizes; };
+const std::vector<TypeSizes>& typeTable() {
+    static const std::vector<TypeSizes> t = {
+        {Obstacle::Kind::Step, "degrau", {0.02, 0.05, 0.08, 0.10, 0.15, 0.20, 0.30}},
+        {Obstacle::Kind::Fence, "cerca", {0.05, 0.10, 0.15, 0.20, 0.30, 0.40}},
+        {Obstacle::Kind::Gap, "buraco", {0.10, 0.20, 0.30, 0.40, 0.50, 0.60}},
+        {Obstacle::Kind::Bumps, "lombada", {0.02, 0.04, 0.06, 0.08, 0.12}},
+    };
+    return t;
+}
+
+std::vector<std::string> split(const std::string& s, char sep) {
+    std::vector<std::string> v;
+    std::stringstream ss(s);
+    std::string t;
+    while (std::getline(ss, t, sep)) v.push_back(t);
+    return v;
+}
+
+/// Lê o CSV de saída (se existir) e devolve o conjunto de chaves já feitas (as `nkey` primeiras colunas).
+std::set<std::string> doneKeys(const std::string& path, int nkey, std::string& header) {
+    std::set<std::string> keys;
+    std::ifstream f(path);
+    std::string line;
+    if (!std::getline(f, header)) return keys;
+    const size_t ncol = split(header, ',').size();
+    while (std::getline(f, line)) {
+        const std::vector<std::string> v = split(line, ',');
+        if (v.size() != ncol) continue;  // linha cortada
+        std::string k;
+        for (int i = 0; i < nkey; ++i) k += v[i] + "|";
+        keys.insert(k);
+    }
+    return keys;
+}
+
+/// Abre o CSV em modo "acrescentar", escrevendo o cabeçalho se for novo.
+std::FILE* openCsv(const std::string& path, const std::string& header) {
+    const bool fresh = !std::filesystem::exists(path) || std::filesystem::file_size(path) == 0;
+    std::FILE* f = std::fopen(path.c_str(), "a");
+    if (f && fresh) { std::fprintf(f, "%s\n", header.c_str()); std::fflush(f); }
+    return f;
+}
+
+/// Executa `jobs` com `threads` threads; cada job devolve a linha CSV (ou "" para não gravar).
+void runJobs(size_t n, int threads, std::FILE* out, std::mutex& mu, const char* what,
+             const std::function<std::string(size_t)>& job) {
+    std::atomic<size_t> next{0};
+    std::atomic<size_t> done{0};
+    auto worker = [&]() {
+        for (size_t i = next++; i < n; i = next++) {
+            const std::string line = job(i);
+            std::lock_guard<std::mutex> lock(mu);
+            if (!line.empty()) { std::fprintf(out, "%s\n", line.c_str()); std::fflush(out); }
+            ++done;
+            std::fprintf(stderr, "\r%s: %zu/%zu", what, done.load(), n);
+        }
+    };
+    std::vector<std::thread> pool;
+    for (int t = 0; t < std::max(1, threads); ++t) pool.emplace_back(worker);
+    for (auto& th : pool) th.join();
+    std::fprintf(stderr, "\n");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::string bodiesFile, outPrefix = "runs/trackcal/cal", phase = "all";
+    int K = 5, threads = 1, limit = -1;
+    for (int i = 1; i < argc; ++i) {
+        auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
+        if (!std::strcmp(argv[i], "--bodies")) bodiesFile = next();
+        else if (!std::strcmp(argv[i], "--out")) outPrefix = next();
+        else if (!std::strcmp(argv[i], "--phase")) phase = next();
+        else if (!std::strcmp(argv[i], "--k")) K = std::max(1, std::atoi(next()));
+        else if (!std::strcmp(argv[i], "--threads")) threads = std::max(1, std::atoi(next()));
+        else if (!std::strcmp(argv[i], "--limit-bodies")) limit = std::atoi(next());
+        else { std::fprintf(stderr, "argumento desconhecido: %s\n", argv[i]); return 1; }
+    }
+    if (bodiesFile.empty()) { std::fprintf(stderr, "uso: genese-trackcal --bodies lista.txt --out prefixo [--phase ...]\n"); return 1; }
+    std::filesystem::create_directories(std::filesystem::path(outPrefix).parent_path());
+
+    // ---- 1. Os corpos --------------------------------------------------------------------
+    SimParams sim;  // força 0,20 (a de todas as rodadas do E2; também está gravada no genoma)
+    BodySpec spec;
+    spec.resolution = 10;
+    spec.minFill = 0.0;  // genomas vindos de arquivo: não aplicar piso
+    std::vector<Body> bodies;
+    {
+        std::ifstream f(bodiesFile);
+        std::string line;
+        while (std::getline(f, line)) {
+            if (line.empty() || line[0] == '#') continue;
+            const std::vector<std::string> v = split(line, '|');
+            Body b;
+            b.label = v[0];
+            if (v.size() == 1) {
+                b.grid = presets::byName(v[0]);
+                b.ctrl = defaultController(sim);
+            } else {
+                std::ifstream pf(v[1]);
+                std::string pl, want = "{\"id\":" + v[2] + ",";
+                Genome g;
+                bool found = false;
+                while (std::getline(pf, pl))
+                    if (pl.compare(0, want.size(), want) == 0) {
+                        found = Genome::fromJson(pl.substr(pl.find("\"genome\":") + 9), g);
+                        break;
+                    }
+                if (!found) { std::fprintf(stderr, "corpo %s: genoma %s não encontrado em %s\n", v[0].c_str(), v[2].c_str(), v[1].c_str()); return 1; }
+                b.grid = expressBody(g, spec);
+                b.ctrl = controllerFor(g, sim);
+            }
+            if (b.grid.countFilled() == 0) { std::fprintf(stderr, "corpo %s vazio\n", v[0].c_str()); return 1; }
+            bodies.push_back(std::move(b));
+            if (limit >= 0 && static_cast<int>(bodies.size()) >= limit) break;
+        }
+    }
+    std::printf("%zu corpos, K = %d, %d thread(s)\n", bodies.size(), K, threads);
+    std::mutex mu;
+    const WorldParams plains = worldByName("plains");
+    const double duration = 20.0;
+
+    // ---- 2. Rotação, escolhida NA PLANÍCIE ------------------------------------------------
+    const std::string rotPath = outPrefix + "_rot.csv";
+    if (phase == "rot" || phase == "obst" || phase == "wall" || phase == "all") {
+        std::string header;
+        std::set<std::string> done = doneKeys(rotPath, 2, header);
+        const std::string hdr = "corpo,rot,dx_mais_x,fitness,valido,voxels,altura_cm,comprimento_cm";
+        std::vector<std::pair<size_t, int>> jobs;
+        for (size_t b = 0; b < bodies.size(); ++b)
+            for (int r = 0; r < 4; ++r)
+                if (!done.count(bodies[b].label + "|" + std::to_string(r) + "|")) jobs.push_back({b, r});
+        if (!jobs.empty()) {
+            std::FILE* out = openCsv(rotPath, hdr);
+            runJobs(jobs.size(), threads, out, mu, "rotação (planície)", [&](size_t j) {
+                const Body& b = bodies[jobs[j].first];
+                const int r = jobs[j].second;
+                const VoxelGrid g = rotated(b.grid, r);
+                const EvalResult e = evaluate(g, b.ctrl, sim, plains, duration);
+                int ymax = -1, xmax = -1, zmax = -1, xmin = 99, zmin = 99;
+                for (int z = 0; z < g.nz(); ++z)
+                    for (int y = 0; y < g.ny(); ++y)
+                        for (int x = 0; x < g.nx(); ++x)
+                            if (g.filled(x, y, z)) { ymax = std::max(ymax, y); xmax = std::max(xmax, x); zmax = std::max(zmax, z); xmin = std::min(xmin, x); zmin = std::min(zmin, z); }
+                char buf[256];
+                std::snprintf(buf, sizeof buf, "%s,%d,%.4f,%.4f,%d,%d,%d,%d", b.label.c_str(), r, e.distanceX, e.fitness, e.valid ? 1 : 0,
+                              g.countFilled(), (ymax + 1) * 10, (xmax - xmin + 1) * 10);
+                return std::string(buf);
+            });
+            std::fclose(out);
+        }
+    }
+    // Lê as rotações e escolhe a de maior avanço em +x (empate: a menor).
+    {
+        std::ifstream f(rotPath);
+        std::string line;
+        std::getline(f, line);
+        std::map<std::string, std::pair<double, int>> best;
+        while (std::getline(f, line)) {
+            const std::vector<std::string> v = split(line, ',');
+            if (v.size() < 8) continue;
+            const double dx = std::atof(v[2].c_str());
+            const int r = std::atoi(v[1].c_str());
+            auto it = best.find(v[0]);
+            if (it == best.end() || dx > it->second.first || (dx == it->second.first && r < it->second.second)) best[v[0]] = {dx, r};
+        }
+        for (Body& b : bodies) {
+            auto it = best.find(b.label);
+            b.rot = it == best.end() ? 0 : it->second.second;
+            b.grid = rotated(b.grid, b.rot);
+            std::printf("  %-22s rotação %d (avanço em +x na planície: %.2f m)\n", b.label.c_str(), b.rot,
+                        it == best.end() ? 0.0 : it->second.first);
+        }
+    }
+
+    // ---- 3. Obstáculos ----------------------------------------------------------------------
+    if (phase == "obst" || phase == "all") {
+        const std::string path = outPrefix + "_obst.csv";
+        std::string header;
+        std::set<std::string> done = doneKeys(path, 4, header);
+        struct J { size_t body; size_t type; size_t size; int k; };
+        std::vector<J> jobs;
+        for (size_t b = 0; b < bodies.size(); ++b)
+            for (size_t t = 0; t < typeTable().size(); ++t)
+                for (size_t s = 0; s < typeTable()[t].sizes.size(); ++s)
+                    for (int k = 0; k < K; ++k) {
+                        char key[160];
+                        std::snprintf(key, sizeof key, "%s|%s|%.3f|%d|", bodies[b].label.c_str(), typeTable()[t].name, typeTable()[t].sizes[s], k);
+                        if (!done.count(key)) jobs.push_back({b, t, s, k});
+                    }
+        std::printf("obstáculos: %zu simulações a fazer\n", jobs.size());
+        if (!jobs.empty()) {
+            std::FILE* out = openCsv(path, "corpo,tipo,tamanho_m,k,rot,passou,caiu,valido,max_com_x,x_fim_obstaculo,final_com_y,fitness");
+            runJobs(jobs.size(), threads, out, mu, "obstáculos", [&](size_t j) {
+                const J& q = jobs[j];
+                const Body& b = bodies[q.body];
+                const TypeSizes& ts = typeTable()[q.type];
+                const double size = ts.sizes[q.size];
+                WorldParams w = worldByName("plains");
+                w.name = "track";
+                w.terrain = std::make_shared<Terrain>(makeSingleObstacle(ts.kind, size));
+                OpenLoopController c = b.ctrl;
+                if (q.k > 0) c.frequency *= 1.0 + freqPerturbation(q.k);
+                const TrackProbe pr = probeOnTerrain(b.grid, c, sim, w, duration);
+                const double xEnd = w.terrain->obstacles[0].xEnd;
+                const bool fell = pr.finalComY < -0.3;
+                const bool passed = pr.result.valid && pr.maxComX > xEnd && !fell;
+                char buf[320];
+                std::snprintf(buf, sizeof buf, "%s,%s,%.3f,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.4f", b.label.c_str(), ts.name, size, q.k, b.rot,
+                              passed ? 1 : 0, fell ? 1 : 0, pr.result.valid ? 1 : 0, pr.maxComX, xEnd, pr.finalComY, pr.result.fitness);
+                return std::string(buf);
+            });
+            std::fclose(out);
+        }
+    }
+
+    // ---- 4. Abuso da parede ----------------------------------------------------------------
+    if (phase == "wall" || phase == "all") {
+        const std::string path = outPrefix + "_parede.csv";
+        std::string header;
+        std::set<std::string> done = doneKeys(path, 3, header);
+        struct J { size_t body; int kase; int k; };  // kase: 0 = parede de 1 m, 1 = poço de 1 m
+        std::vector<J> jobs;
+        const char* names[2] = {"parede1m", "poco1m"};
+        for (size_t b = 0; b < bodies.size(); ++b)
+            for (int c = 0; c < 2; ++c)
+                for (int k = 0; k < K; ++k)
+                    if (!done.count(bodies[b].label + "|" + names[c] + "|" + std::to_string(k) + "|")) jobs.push_back({b, c, k});
+        std::printf("parede: %zu simulações a fazer\n", jobs.size());
+        if (!jobs.empty()) {
+            std::FILE* out = openCsv(path, "corpo,caso,k,rot,segundos_pendurado,max_y_ponto_mais_baixo,passou_a_parede,escapou_do_poco,max_com_x,max_com_y_tardio,final_com_x,final_com_y,valido");
+            runJobs(jobs.size(), threads, out, mu, "parede", [&](size_t j) {
+                const J& q = jobs[j];
+                const Body& b = bodies[q.body];
+                WorldParams w = worldByName("plains");
+                w.name = "track";
+                double limitX = -1e300;
+                if (q.kase == 0) {
+                    w.terrain = std::make_shared<Terrain>(makeSingleObstacle(Obstacle::Kind::Step, 1.0));  // degrau de 1 m = parede
+                    limitX = w.terrain->obstacles[0].xStart;
+                } else {
+                    w.terrain = std::make_shared<Terrain>(makePit(1.5, 1.0));
+                }
+                OpenLoopController c = b.ctrl;
+                if (q.k > 0) c.frequency *= 1.0 + freqPerturbation(q.k);
+                const TrackProbe pr = probeOnTerrain(b.grid, c, sim, w, duration, limitX);
+                // Parede: passou = o CM ultrapassou o degrau de 1 m. Poço: escapou = o CM voltou à altura do chão
+                // (y > −0,2 m) depois de pousar, ou saiu de dentro do poço (|x| > 1,6 m).
+                const bool passedWall = q.kase == 0 && pr.maxComX > w.terrain->obstacles[0].xEnd;
+                const bool escaped = q.kase == 1 && (pr.maxComYLate > -0.2 || std::fabs(pr.finalComX) > 1.6);
+                char buf[320];
+                std::snprintf(buf, sizeof buf, "%s,%s,%d,%d,%.3f,%.4f,%d,%d,%.4f,%.4f,%.4f,%.4f,%d", b.label.c_str(), names[q.kase], q.k, b.rot,
+                              pr.liftedSeconds, q.kase == 0 ? pr.maxLowestY : 0.0, passedWall ? 1 : 0, escaped ? 1 : 0, pr.maxComX,
+                              q.kase == 1 ? pr.maxComYLate : 0.0, pr.finalComX, pr.finalComY, pr.result.valid ? 1 : 0);
+                return std::string(buf);
+            });
+            std::fclose(out);
+        }
+    }
+    std::printf("pronto: %s_{rot,obst,parede}.csv\n", outPrefix.c_str());
+    return 0;
+}

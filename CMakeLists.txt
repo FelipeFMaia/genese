@@ -31,6 +31,7 @@ add_library(genese_core STATIC
   core/physics/soft_body.cpp
   core/physics/terrain.cpp
   core/eval/evaluate.cpp
+  core/eval/terrain_probe.cpp
   core/io/replay_writer.cpp
   core/genome/cppn.cpp
   core/evo/neat.cpp
@@ -93,6 +94,10 @@ target_link_libraries(genese-inspect PRIVATE genese_core)
 # Reavaliação das populações salvas na CPU com K notas (régua S2/S3 do E2).
 add_executable(genese-reeval apps/reeval/main.cpp)
 target_link_libraries(genese-reeval PRIVATE genese_core Threads::Threads)
+
+# Calibração dos obstáculos e teste da parede (docs/PLANO_TERRENO_2026-11-22.md, etapas 1 e 2).
+add_executable(genese-trackcal apps/trackcal/main.cpp)
+target_link_libraries(genese-trackcal PRIVATE genese_core Threads::Threads)
 
 add_executable(genese-gallery apps/gallery/main.cpp)
 target_link_libraries(genese-gallery PRIVATE genese_core)
