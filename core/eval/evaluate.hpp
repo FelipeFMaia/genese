@@ -18,7 +18,8 @@
 // (as criaturas de Karl Sims aprenderam a ganhar energia de erros numéricos).
 // A avaliação é anulada (valid = false, fitness = 0) se:
 //   • algum valor virou NaN ou infinito;
-//   • algum ponto passou de maxSpeed (velocidade fisicamente absurda);
+//   • algum ponto passou de maxSpeed (velocidade fisicamente absurda; regra Legacy) ou, na regra V2,
+//     de explosionSpeed, ou o centro de massa andou mais que comMaxSpeed numa janela (ver SimParams::speedRule);
 //   • algum voxel ficou com volume < minVolumeRatio do repouso (corpo "invertido").
 // =============================================================================
 #pragma once
@@ -48,6 +49,8 @@ struct EvalResult {
     std::string reason;        ///< motivo da desclassificação, se houver
     double distanceX = 0.0;    ///< deslocamento só no eixo x [m] (útil em mundos com direção)
     double maxSpeedSeen = 0.0; ///< maior velocidade de ponto observada [m/s]
+    int spikeFrames = 0;       ///< quadros com algum ponto acima de SimParams::maxSpeed (métrica; só invalida na regra Legacy)
+    double maxComWindowSpeed = 0.0; ///< maior velocidade horizontal MÉDIA do centro de massa em janelas de SimParams::comWindow [m/s]
     double minVolumeSeen = 1.0;///< menor razão de volume observada
     int frames = 0;            ///< quadros simulados
     Vec3 comStart, comEnd;
@@ -100,6 +103,7 @@ private:
     Quat q_, qWindow_, qStart_;  // orientação "média" do corpo (Müller et al. 2016)
     int tiltedFrames_ = 0, tiltMeasured_ = 0, airborneFrames_ = 0, measuredFrames_ = 0;
     double workAtStart_ = 0.0, feetSum_ = 0.0;
+    Vec3 winCom_;  // centro de massa no início da janela atual (detector de ganho impossível, regra V2)
 };
 
 /// Simula `duration` segundos (incluindo o assentamento) e devolve a avaliação.

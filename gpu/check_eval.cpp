@@ -12,6 +12,7 @@
 //   --replicas R: a GPU simula cada criatura R vezes (a exata + R−1 com a frequência do ritmo perturbada
 //               em ~1e-8) e a nota é a média (EvoConfig::gpuReplicas; padrão 1 = como sempre).
 //   --threads N: quantas avaliações de CPU ao mesmo tempo (padrão: nº de núcleos).
+//   --speed-rule legacy|v2: regra do detector de velocidade (SimParams::speedRule; padrão legacy), na CPU e na GPU.
 //   --world W:   mundo da rodada (plains, ice, moon, track). Padrão: plains.
 //   --track-seed N: pista com obstáculos gerada pela semente N (terreno; ver terrain.hpp).
 //   --mixed-test: SÓ GPU. Verifica o terreno POR CRIATURA: avalia o arquivo todo num único lote
@@ -53,6 +54,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--world") && i + 1 < argc) cfg.world = worldByName(argv[++i]);  // mundo da rodada
         else if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc)
             cfg.world = trackWorld(std::strtoull(argv[++i], nullptr, 10));
+        else if (!std::strcmp(argv[i], "--speed-rule") && i + 1 < argc) cfg.sim.speedRule = !std::strcmp(argv[++i], "v2") ? SpeedRule::V2 : SpeedRule::Legacy;
         else if (!std::strcmp(argv[i], "--threads") && i + 1 < argc) threads = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--replicas") && i + 1 < argc) cfg.gpuReplicas = std::max(1, std::atoi(argv[++i]));
     }

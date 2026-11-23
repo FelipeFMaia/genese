@@ -133,7 +133,7 @@ struct Batch {
     double *offX, *offZ;       // por criatura
     int recenter;              // 1 = ligado
     // ANTI-TRAPAÇA (como em evaluate.cpp), conferido ao fim de cada quadro. Bits:
-    // 1 = velocidade impossível, 2 = voxel invertido, 4 = NaN/inf. Um OR atômico não
+    // 1 = velocidade impossível, 2 = voxel invertido, 4 = NaN/inf, 8 = ganho de distância impossível (V2). Um OR atômico não
     // depende da ordem das threads, então o resultado continua determinístico.
     unsigned int* flags;       // por criatura
     // MÉTRICAS DE COMPORTAMENTO (kernel cada-ponto; mesmas regras de evaluate.cpp).
@@ -142,6 +142,11 @@ struct Batch {
     double *lastComX, *lastComZ, *pathLen, *feetSum;  // por criatura
     int *airFrames, *measFrames;                      // por criatura
     double* maxComX;                                  // por criatura: maior x global do centro de massa (pista)
+    // DETECTOR DE VELOCIDADE V2 (SimParams::speedRule; ver evaluate.cpp). Por criatura: centro de massa
+    // (x, z globais) no início da janela de 0,5 s, maior velocidade média de janela vista, e nº de quadros
+    // com algum ponto acima de SimParams::maxSpeed (métrica "pico"; só invalida na regra Legacy).
+    double *winComX, *winComZ, *maxWinSpeed;
+    int* spikeFrames;
     // TERRENO (perfil de altura H(x), ver core/physics/terrain.hpp). Um perfil por CRIATURA:
     // terrOf[c] = índice do perfil (-1 = chão plano y = 0); os perfis ficam concatenados em
     // terrH, com terrOff/terrN/terrX0/terrCell por perfil. terrOf == nullptr = lote todo plano
@@ -162,6 +167,12 @@ struct Common {
     int measureCom = 0;          ///< 1 = medir o centro de massa neste quadro (depois do assentamento)
     int startPath = 0;           ///< 1 = este é o quadro do fim do assentamento (início do caminho)
     int doFeet = 0;              ///< 1 = contar os pés neste quadro (a CPU conta a cada 2)
+    // Detector V2 (ver SimParams): speedV2 = 1 liga o teto de explosão (maxSpeed já vem como explosionSpeed) e o
+    // detector do centro de massa. spikeSpeed2 = (SimParams::maxSpeed)² conta os "picos" como métrica.
+    int speedV2 = 0;
+    double spikeSpeed2 = 1e60;
+    int windowEnd = 0;           ///< 1 = este quadro fecha uma janela de velocidade do centro de massa
+    double winSeconds = 0.5, comMaxSpeed = 1e30;
 };
 
 // -----------------------------------------------------------------------------
@@ -583,6 +594,8 @@ __global__ void __launch_bounds__(256) stepFrameGatherKernel(Batch<T> B, Common 
     V3<T>* xGlobal = B.x + p0;
     for (int i = tid; i < np; i += nt) xa[i] = xGlobal[i];
     for (int q = tid; q < nv * 8; q += nt) corners[q] = static_cast<unsigned short>(B.voxelCorners[v0 * 8 + q]);
+    __shared__ int spikeAny;  // algum ponto acima de spikeSpeed neste quadro (métrica)
+    if (tid == 0) spikeAny = 0;
     __syncthreads();
     // Coordenadas locais: em float, a 8 m da origem a resolução é ~1 µm, da ordem dos
     // micro-deslocamentos que decidem se o pé gruda ou escorrega (atrito). Medido: sem
@@ -665,7 +678,10 @@ __global__ void __launch_bounds__(256) stepFrameGatherKernel(Batch<T> B, Common 
         const V3<T> q = x[i], vv = vel[i];
         if (!(isfinite(q.x) && isfinite(q.y) && isfinite(q.z))) atomicOr(B.flags + b, 4u);
         else if (double(dot(vv, vv)) > P.maxSpeed * P.maxSpeed) atomicOr(B.flags + b, 1u);
+        if (double(dot(vv, vv)) > P.spikeSpeed2) atomicOr(&spikeAny, 1);
     }
+    __syncthreads();
+    if (tid == 0 && spikeAny) B.spikeFrames[b] += 1;
     if (P.checkVolume)
         for (int vv = tid; vv < nv; vv += nt) {
             V3<T> c8[8], grad[8];
@@ -703,6 +719,16 @@ __global__ void __launch_bounds__(256) stepFrameGatherKernel(Batch<T> B, Common 
                 B.pathLen[b] += sqrt(dx * dx + dz * dz);
             }
             if (!P.startPath && cx > B.maxComX[b]) B.maxComX[b] = cx;  // pista: o mais longe que chegou
+            // Janela de velocidade do centro de massa (detector V2; mesmas janelas da CPU, em evaluate.cpp).
+            if (P.startPath) { B.winComX[b] = cx; B.winComZ[b] = cz; }
+            else if (P.windowEnd) {
+                const double wx = cx - B.winComX[b], wz = cz - B.winComZ[b];
+                const double sp = sqrt(wx * wx + wz * wz) / P.winSeconds;
+                if (sp > B.maxWinSpeed[b]) B.maxWinSpeed[b] = sp;
+                B.winComX[b] = cx;
+                B.winComZ[b] = cz;
+                if (P.speedV2 && sp > P.comMaxSpeed) atomicOr(B.flags + b, 8u);
+            }
             B.lastComX[b] = cx;
             B.lastComZ[b] = cz;
         }
@@ -888,6 +914,10 @@ struct DeviceBatch {
         b.airFrames = upload(std::vector<int>(n, 0));
         b.measFrames = upload(std::vector<int>(n, 0));
         b.maxComX = upload(std::vector<double>(n, -1e300));  // como EvalResult::maxComX
+        b.winComX = upload(std::vector<double>(n, 0.0));
+        b.winComZ = upload(std::vector<double>(n, 0.0));
+        b.maxWinSpeed = upload(std::vector<double>(n, 0.0));
+        b.spikeFrames = upload(std::vector<int>(n, 0));
     }
 
     /// Sobe os perfis de terreno: perCreature[c] = terreno da criatura c (nullptr = chão

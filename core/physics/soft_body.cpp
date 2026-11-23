@@ -332,6 +332,12 @@ void SoftBody::updateMuscleScales(double t) {
         const double targetNew = volRest0_[vi] * sNew * sNew * sNew;
         const double dW = -p_.stiffVolume * (V - targetOld) * (targetNew - targetOld);
         if (dW > 0.0) muscleWork_ += dW;
+        if (trackNetWork_) {  // trabalho líquido exato, nas posições convergidas (xPrev_), com o volume de integração de 1 ponto
+            Vec3 c0[8];
+            for (int c = 0; c < 8; ++c) c0[c] = xPrev_[voxels_[vi].corner[c]];
+            const double V0 = centerVolume(c0, nullptr);
+            muscleNetWork_ += 0.5 * p_.stiffVolume * ((V0 - targetNew) * (V0 - targetNew) - (V0 - targetOld) * (V0 - targetOld));
+        }
         muscleScale_[k] = sNew;
     }
 
@@ -347,6 +353,11 @@ void SoftBody::updateMuscleScales(double t) {
         const double len = dot(d, d) * sp.invLen;  // |d| = |d|²·(1/|d|), sem raiz
         const double dW = -sp.k * (len - sp.rest) * (newRest - sp.rest);
         if (dW > 0.0) muscleWork_ += dW;
+        if (trackNetWork_) {
+            const Vec3 d0 = xPrev_[sp.a] - xPrev_[sp.b];
+            const double L0 = std::sqrt(dot(d0, d0));
+            muscleNetWork_ += 0.5 * sp.k * ((L0 - newRest) * (L0 - newRest) - (L0 - sp.rest) * (L0 - sp.rest));
+        }
         sp.rest = newRest;
     }
 }
@@ -692,6 +703,35 @@ Vec3 SoftBody::centerOfMass() const {
     Vec3 c;
     for (size_t i = 0; i < x_.size(); ++i) c += x_[i] * mass_[i];
     return totalMass_ > 0.0 ? c / totalMass_ : c;
+}
+
+double SoftBody::elasticEnergy() const { return elasticEnergyAt(restState()); }
+
+SoftBody::RestState SoftBody::restState() const {
+    RestState rs;
+    rs.springRest.reserve(springs_.size());
+    for (const Spring& c : springs_) rs.springRest.push_back(c.rest);
+    rs.muscleScale = muscleScale_;
+    return rs;
+}
+
+double SoftBody::elasticEnergyAt(const RestState& rs) const {
+    double e = 0.0;
+    for (size_t ci = 0; ci < springs_.size(); ++ci) {
+        const Spring& c = springs_[ci];
+        const double L = length(x_[c.a] - x_[c.b]);
+        e += 0.5 * c.k * (L - rs.springRest[ci]) * (L - rs.springRest[ci]);
+    }
+    for (size_t vi = 0; vi < voxels_.size(); ++vi) {
+        const double s = volMuscleRef_[vi] >= 0 ? rs.muscleScale[volMuscleRef_[vi]] : 1.0;
+        const double C = voxelVolume(voxels_[vi]) - volRest0_[vi] * s * s * s;
+        e += 0.5 * p_.stiffVolume * C * C;
+    }
+    return e;
+}
+
+void SoftBody::addVelocity(const Vec3& dv) {
+    for (Vec3& v : v_) v += dv;
 }
 
 double SoftBody::maxSpeed() const {

@@ -96,6 +96,24 @@ public:
     Vec3 centerOfMass() const;
     double maxSpeed() const;          ///< maior velocidade entre os pontos [m/s]
     double kineticEnergy() const;     ///< [J]
+    /// Energia elástica armazenada [J]: Σ_molas ½·k·(|xa−xb| − repouso)² + Σ_voxels ½·k_vol·(V − V0·s³)².
+    /// Só para os testes de energia (docs/AUDITORIA_TERRENO_2026-11-23.md, §4.3): não entra na simulação.
+    double elasticEnergy() const;
+    /// Soma `dv` à velocidade de todos os pontos (um impulso rígido; só para testes).
+    void addVelocity(const Vec3& dv);
+    /// Estado de "repouso" do corpo (o que os músculos mexem): comprimento de repouso de cada mola e escala de cada músculo.
+    struct RestState { std::vector<double> springRest, muscleScale; };
+    RestState restState() const;
+    /// Energia elástica com os repousos e escalas de `rs` e as POSIÇÕES ATUAIS. A diferença
+    /// elasticEnergyAt(estado novo) − elasticEnergyAt(estado antigo), nas mesmas posições, é o trabalho líquido exato
+    /// que os músculos fizeram entre os dois estados (usada só pelos testes de balanço de energia).
+    double elasticEnergyAt(const RestState& rs) const;
+    /// Liga a contabilidade do trabalho LÍQUIDO EXATO dos músculos, sub-passo a sub-passo: ao mudar o repouso, o trabalho é
+    /// a variação da energia elástica NAS POSIÇÕES CONVERGIDAS do sub-passo anterior (xPrev), com sinal (e não nas
+    /// posições previstas pela inércia, que já andaram v·h). Padrão desligado: custo zero e nenhuma mudança no resultado
+    /// (só os testes de energia ligam). Balanço: E(t) − E(0) = W_líquido(t) − dissipação, com dissipação ≥ 0.
+    void enableNetWorkAccounting() { trackNetWork_ = true; }
+    double muscleNetWork() const { return muscleNetWork_; }
     bool allFinite() const;           ///< false se algum ponto virou NaN/inf
     /// Menor razão volume_atual / volume_de_repouso entre os voxels
     /// (< 0 indica voxel invertido, ou seja, física quebrada).
@@ -129,6 +147,8 @@ private:
     std::vector<double> mass_;
     double totalMass_ = 0.0;
     double muscleWork_ = 0.0;
+    bool trackNetWork_ = false;   ///< ver enableNetWorkAccounting()
+    double muscleNetWork_ = 0.0;
 
     std::vector<Voxel> voxels_;
     std::vector<int> muscleVoxels_;     ///< índices (em voxels_) dos voxels de músculo

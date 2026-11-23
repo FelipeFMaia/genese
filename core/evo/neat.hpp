@@ -243,7 +243,18 @@ struct EvoConfig {
     /// da geração (pela média acumulada) é simulado nelas, em TODAS, só quando é um indivíduo novo no topo
     /// (cache por id); o recorde (melhor de todos, mutação variável, genocídio) é a média dessas notas.
     /// Essas simulações NÃO entram em `evaluations` (como a auditoria do recorde robusto).
-    int trackValidation = 3;
+    int trackValidation = 5;
+    /// Nota NORMALIZADA POR GERAÇÃO (docs/AUDITORIA_TERRENO_2026-11-23.md, E3-1; padrão ligado). Com uma pista comum por geração, o filho
+    /// (1 nota, na pista desta geração) concorreria com pais cuja nota é a média de muitas pistas: numa pista fácil todos os filhos
+    /// ganhariam, numa difícil todos perderiam (a seleção premiaria "nascer na geração certa"). Aqui, em cada geração, a nota de cada
+    /// simulado na pista g (filhos, imigrantes, síntese, genocídio e pais reavaliados) é o seu PERCENTIL (posição de meio-empate, em
+    /// (0, 1)) entre todos os simulados NA MESMA pista; `sumFit` acumula os percentis e a nota de seleção é a média deles. A nota bruta
+    /// (metros) continua guardada à parte (`Individual::sumRaw`). Um deslocamento comum d_g de todas as notas da pista não muda
+    /// nada (teste de invariância). false = a média das notas brutas (o desenho de antes da auditoria, só para comparação).
+    bool trackNormalize = true;
+    /// true = as pistas de treino e de validação são PLANAS (`makeFlat`, sem obstáculos), o resto idêntico: o braço de controle TR0
+    /// (E3-5): isola o efeito dos obstáculos mantendo a nota em +x, o recorde por validação, a reavaliação e o detector. `--track-spec flat`.
+    bool trackFlat = false;
 
     // ----- Réplicas perturbadas na GPU (docs/DIARIO.md, 19/11/2026: campeões-fantasma) -----
     /// R = 1 (padrão): cada indivíduo é simulado UMA vez na GPU, como sempre. R >= 2: cada indivíduo
@@ -306,6 +317,8 @@ struct Individual {
     uint64_t silhouetteHash = 0; ///< AFPO: hash da silhueta (ocupação) do corpo
     uint64_t bodyHash = 0;       ///< AFPO: hash do corpo completo (ocupação, material, fase dos músculos)
     int bornGen = 0;             ///< AFPO: geração da 1ª avaliação (com --track-per-gen, identifica a pista de nascimento)
+    bool dead = false;           ///< --track-per-gen: corpo inviável (vazio ou sem músculo): único caso de invalidez DEFINITIVA (E3-2)
+    double sumRaw = 0.0;         ///< --track-per-gen: soma das notas BRUTAS (m) nas pistas vistas (inválida = 0); média = sumRaw / nEval
 };
 
 /// Uma auditoria de recorde (--robust-record): as K notas da CPU de um candidato.
@@ -345,6 +358,7 @@ struct GenerationStats {
     double meanNEval = 1.0;      ///< nº médio de avaliações por indivíduo da população
     // ----- Só com --track-per-gen -----
     uint64_t trackSeed = 0;      ///< semente da pista de treino desta geração (a pista é makeTrack(trackSeed, trackSpec))
+    double bestRawMean = 0.0;    ///< nota bruta média (m) do melhor da geração nas pistas que ele viu (`best` é um percentil se trackNormalize)
 };
 
 class Evolution {
@@ -402,6 +416,7 @@ private:
     std::set<int> audited_;   ///< ids já auditados como candidatos a recorde (aceitos ou rejeitados)
     std::vector<std::shared_ptr<const Terrain>> valTracks_;  ///< pistas de validação (--track-per-gen), criadas uma vez
     std::set<int> validated_;  ///< ids já validados como topo da geração (--track-per-gen)
+    std::vector<double> trackRef_;  ///< notas brutas ordenadas dos simulados na pista da geração (referência do percentil)
 };
 
 }  // namespace genese

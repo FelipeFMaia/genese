@@ -132,6 +132,28 @@ void Evolution::evaluateAll(std::vector<Individual*>& todo) {
 // -----------------------------------------------------------------------------
 // Construção
 // -----------------------------------------------------------------------------
+namespace {
+/// A pista de semente `seed` da rodada: makeTrack com o TrackSpec da rodada, ou, no braço de controle TR0 (--track-spec flat),
+/// o chão PLANO sob o mesmo mecanismo (a semente fica gravada na pista, para o registro e os testes).
+std::shared_ptr<const Terrain> trackFor(const EvoConfig& cfg, uint64_t seed) {
+    if (cfg.trackFlat) {
+        Terrain t = makeFlat(cfg.trackSpec);
+        t.seed = seed;
+        return std::make_shared<Terrain>(std::move(t));
+    }
+    return std::make_shared<Terrain>(makeTrack(seed, cfg.trackSpec));
+}
+
+/// Percentil de meio-empate de `raw` em `ref` (ordenado crescente, tamanho N): (L + E/2) / N, com L = nº de notas
+/// estritamente menores e E = nº de iguais. `member` = a própria nota está em `ref` (E já a conta); senão ela entra como
+/// mais uma ((L + (E+1)/2) / (N+1)). Fica em (0, 1): o pior é ~0,5/N, o melhor ~1 − 0,5/N.
+double percentileOf(const std::vector<double>& ref, double raw, bool member) {
+    const auto lo = std::lower_bound(ref.begin(), ref.end(), raw), hi = std::upper_bound(ref.begin(), ref.end(), raw);
+    const double L = static_cast<double>(lo - ref.begin()), E = static_cast<double>(hi - lo), N = static_cast<double>(ref.size());
+    return member ? (L + 0.5 * E) / N : (L + 0.5 * (E + 1.0)) / (N + 1.0);
+}
+}  // namespace
+
 Evolution::Evolution(const EvoConfig& cfg) : cfg_(cfg), rng_(cfg.seed, 7u) {
     // Pista por geração (--track-per-gen): a reavaliação dos pais é a própria fonte de variação (a pista
     // muda a cada geração), o recorde vem das pistas de validação e não da auditoria por perturbação, e
@@ -144,7 +166,7 @@ Evolution::Evolution(const EvoConfig& cfg) : cfg_(cfg), rng_(cfg.seed, 7u) {
         cfg_.reevalSurvivors = true;
         cfg_.robustRecordK = 0;
         for (int j = 0; j < std::max(1, cfg_.trackValidation); ++j)
-            valTracks_.push_back(std::make_shared<Terrain>(makeTrack(validationTrackSeed(j), cfg_.trackSpec)));
+            valTracks_.push_back(trackFor(cfg_, validationTrackSeed(j)));
     }
 }
 
@@ -606,6 +628,8 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             ind->firstFitness = ind->fitness;  // a nota da 1ª avaliação (GPU), guardada para a análise
             ind->nEval = 1;
             ind->bornGen = generation_;  // geração da 1ª avaliação (com --track-per-gen: a pista de nascimento)
+            ind->dead = ind->voxels == 0 || ind->muscles == 0;  // corpo inviável: invalidez definitiva (só vale com --track-per-gen)
+            ind->sumRaw = ind->fitness;                         // nota bruta da 1ª avaliação (inválida = 0)
             ind->energy = energyOf(*ind);
             // Hashes da silhueta e do corpo (lineage.csv, contagem de formas distintas). Não
             // consome números aleatórios e não altera nada da evolução.
@@ -616,8 +640,12 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
     };
     // Distância do Pareto: a da avaliação única (como sempre) ou, com --reeval-survivors, a MÉDIA acumulada.
     const bool reeval = cfg_.reevalSurvivors;
-    auto objOf = [reeval](const Individual& ind) {
-        return Obj{ind.valid ? (reeval ? ind.fitness : ind.metrics.fitness) : -1.0, ind.age, ind.energy, ind.id};
+    // Com pista por geração (E3-2) a invalidez de UMA simulação é só nota 0 naquela pista: o indivíduo continua na briga
+    // (e é reavaliado); só o corpo inviável (`dead`) morre de vez.
+    const bool trackMode0 = cfg_.trackPerGen > 0;
+    auto objOf = [reeval, trackMode0](const Individual& ind) {
+        const bool alive = trackMode0 ? !ind.dead : ind.valid;
+        return Obj{alive ? (reeval ? ind.fitness : ind.metrics.fitness) : -1.0, ind.age, ind.energy, ind.id};
     };
 
     for (generation_ = 0; generation_ < cfg_.generations; ++generation_) {
@@ -629,10 +657,16 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             // A pista desta geração, comum a TODOS os que forem simulados nela (inclusive os pais reavaliados e
             // os que entram depois do Pareto). cfg_.world.terrain é o que o avaliador em lote (GPU) e a CPU leem.
             st.trackSeed = trackSeedForGeneration(cfg_.seed, generation_);
-            cfg_.world.terrain = std::make_shared<Terrain>(makeTrack(st.trackSeed, cfg_.trackSpec));
+            cfg_.world.terrain = trackFor(cfg_, st.trackSeed);
         }
         if (generation_ == 0) {
             evaluateNew(pop_);
+            trackRef_.clear();
+            if (trackMode && cfg_.trackNormalize) {  // a população inicial inteira é a referência da pista 0
+                for (const Individual& k : pop_) if (!k.dead) trackRef_.push_back(k.valid ? k.fitness : 0.0);
+                std::sort(trackRef_.begin(), trackRef_.end());
+                for (Individual& k : pop_) k.sumFit = k.fitness = k.dead ? 0.0 : percentileOf(trackRef_, k.valid ? k.fitness : 0.0, true);
+            }
         } else {
             for (Individual& ind : pop_) ++ind.age;
             // (1b) --afpo-newgen: zera o registro de divisões de nó, como o AG de espécies faz
@@ -691,7 +725,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             if (reeval) {
                 for (size_t i = 0; i < pop_.size(); ++i) {
                     const Individual& p = pop_[i];
-                    if (!p.valid) continue;                                  // inválido (exato): continua inválido
+                    if (trackMode ? p.dead : !p.valid) continue;             // inválido (exato): continua inválido; com pista, só o corpo inviável
                     if (cfg_.reevalMax > 0 && p.nEval >= cfg_.reevalMax) continue;  // já tem avaliações demais
                     Individual t;
                     t.genome = p.genome;
@@ -703,9 +737,21 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
                 }
             }
             evaluateNew(kids, reeval ? &rev : nullptr);
+            // Nota BRUTA desta pista de cada simulado (inválida = 0) e, com --track-per-gen, a referência para o percentil.
+            trackRef_.clear();
+            if (trackMode && cfg_.trackNormalize) {
+                for (const Individual& k : kids) if (!k.dead) trackRef_.push_back(k.valid ? k.fitness : 0.0);
+                for (const Individual& r : rev) trackRef_.push_back(r.valid ? r.fitness : 0.0);
+                std::sort(trackRef_.begin(), trackRef_.end());
+                for (Individual& k : kids) {  // o filho começa com o percentil da 1ª pista (sumFit/fitness eram a nota bruta)
+                    k.sumFit = k.fitness = k.dead ? 0.0 : percentileOf(trackRef_, k.valid ? k.fitness : 0.0, true);
+                }
+            }
             for (size_t j = 0; j < rev.size(); ++j) {
                 Individual& p = pop_[revOf[j]];
-                p.sumFit += rev[j].valid ? rev[j].fitness : 0.0;  // reavaliação inválida (anti-trapaça) vale 0
+                const double raw = rev[j].valid ? rev[j].fitness : 0.0;  // reavaliação inválida (anti-trapaça) vale 0
+                p.sumRaw += raw;
+                p.sumFit += trackMode && cfg_.trackNormalize ? percentileOf(trackRef_, raw, true) : raw;
                 ++p.nEval;
                 p.fitness = p.sumFit / static_cast<double>(p.nEval);
                 ++reevaluations_;
@@ -746,6 +792,9 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             }
             if (!fresh.empty()) {
                 evaluateNew(fresh);
+                if (trackMode && cfg_.trackNormalize)  // entram na MESMA referência da pista da geração (como mais um simulado)
+                    for (Individual& k : fresh)
+                        k.sumFit = k.fitness = k.dead ? 0.0 : percentileOf(trackRef_, k.valid ? k.fitness : 0.0, false);
                 for (size_t k = 0; k < fresh.size(); ++k) pop_[slots[k]] = fresh[k];
             }
         }
@@ -760,7 +809,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             // validado se for um indivíduo NOVO no topo (cache por id) e válido. O recorde é a média das notas nas
             // pistas fixas de validação (inválida = 0); aceito se superar o recorde vigente. Registro: audit.csv.
             bool improved = false;
-            if (b.valid && !validated_.count(b.id)) {
+            if (!b.dead && !validated_.count(b.id)) {
                 validated_.insert(b.id);
                 AuditRecord ar;
                 ar.generation = generation_;
@@ -875,6 +924,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             double sumN = 0.0;
             for (const Individual& ind : pop_) sumN += ind.nEval;
             st.meanNEval = sumN / static_cast<double>(pop_.size());
+            st.bestRawMean = b.sumRaw / static_cast<double>(b.nEval);
         }
         st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         onGeneration(st, *this);

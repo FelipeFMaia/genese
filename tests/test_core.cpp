@@ -26,6 +26,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <fstream>
 #include <utility>
 #include <vector>
 
@@ -1056,7 +1058,12 @@ namespace {
 /// arredondamento. Registra, por chamada, a semente do terreno e os ids.
 struct FakeEval {
     bool trackDependent = true;
-    struct Call { uint64_t terrainSeed; std::vector<int> ids; };
+    /// Deslocamento COMUM de todas as notas de uma pista (a "sorte da pista" d_g da auditoria, E3-1); vazio = 0.
+    std::function<double(uint64_t)> shift;
+    /// Indivíduo `invalidId` fica INVÁLIDO (nota 0, corpo viável) só na pista de semente `invalidSeed` (E3-2).
+    int invalidId = -1;
+    uint64_t invalidSeed = 0;
+    struct Call { uint64_t terrainSeed; std::vector<int> ids; std::vector<double> raws; std::vector<char> dead; };
     std::vector<Call> calls;
     static double value(const Individual& ind, uint64_t seed, bool dep) {
         const std::string j = ind.genome.toJson();
@@ -1075,10 +1082,13 @@ struct FakeEval {
             ind->muscles = g.count(Material::Muscle);
             ind->rigid = g.count(Material::Rigid);
             ind->evaluated = true;
-            ind->valid = ind->voxels > 0 && ind->muscles > 0;
-            ind->fitness = ind->valid ? value(*ind, call.terrainSeed, trackDependent) : 0.0;
+            const bool viable = ind->voxels > 0 && ind->muscles > 0;
+            ind->valid = viable && !(ind->id == invalidId && call.terrainSeed == invalidSeed);
+            ind->fitness = ind->valid ? value(*ind, call.terrainSeed, trackDependent) + (shift ? shift(call.terrainSeed) : 0.0) : 0.0;
             ind->metrics.fitness = ind->fitness;
             call.ids.push_back(ind->id);
+            call.raws.push_back(ind->fitness);
+            call.dead.push_back(viable ? 0 : 1);
         }
         calls.push_back(std::move(call));
         return true;
@@ -1109,6 +1119,8 @@ static void testTrackPerGen() {
         q.costMuscle = 1.0; q.costSoft = 0.35; q.costRigid = 0.2;
         q.trackPerGen = track;
         q.trackSpec = calibratedTrackSpec();
+        q.trackNormalize = false;  // estes testes (a a e) cobrem a média das notas BRUTAS; a normalização tem o seu teste
+        q.trackValidation = 3;
         return q;
     };
     struct Out { std::vector<uint64_t> trackSeeds; long long evals = 0, reevals = 0; std::vector<AuditRecord> audits;
@@ -1246,32 +1258,327 @@ static void testTrackPerGen() {
 }
 
 // -----------------------------------------------------------------------------
+// Terreno: nota normalizada por geração (E3-1), invalidade por simulação (E3-2) e o braço TR0 (--track-spec flat, E3-5)
+// -----------------------------------------------------------------------------
+static void testTrackNormalize() {
+    std::printf("[terreno E3] Percentil por geração, invariância à sorte da pista, invalidade por pista, TR0 plano\n");
+    auto cfgOf = [&](int track, bool normalize, bool flat) {
+        EvoConfig q = tinyConfig(1);
+        q.selection = Selection::Afpo;
+        q.populationSize = 8;
+        q.generations = 6;
+        q.seed = 5;
+        q.costMuscle = 1.0; q.costSoft = 0.35; q.costRigid = 0.2;
+        q.trackPerGen = track;
+        q.trackSpec = calibratedTrackSpec();
+        q.trackNormalize = normalize;
+        q.trackFlat = flat;
+        q.trackValidation = 3;
+        return q;
+    };
+    struct Out { std::vector<std::vector<int>> ids; std::vector<Individual> last; std::vector<double> rec; };
+    auto run = [&](EvoConfig q, FakeEval& fk) {
+        Out o;
+        q.batchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c) { return fk(v, c); };
+        Evolution e(q);
+        e.run([&](const GenerationStats& st, const Evolution& ev) {
+            std::vector<int> ids;
+            for (const Individual& x : ev.population()) ids.push_back(x.id);
+            o.ids.push_back(ids);
+            o.rec.push_back(st.robustRecord);
+            o.last = ev.population();
+        });
+        return o;
+    };
 
-int main() {
-    testDetMath();
-    testRng();
-    testGeometry();
-    testRestStability();
-    testDeterminism();
-    testSymmetricBlock();
-    testComponents();
-    testSymmetryIndex();
-    testMirrorSymmetry();
-    testStress();
-    testGenome();
-    testEvolutionReproducible();
-    testSmallMutation();
-    testSizeCost();
-    testSeparatedGenome();
-    testAfpo();
-    testBilateral();
-    testTerrain();
-    testE2Options();
-    testShapeMetrics();
-    testReevalSurvivors();
-    testFalloffGenome();
-    testTerrainCalibration();
-    testTrackPerGen();
+    // (a) INVARIÂNCIA (E3-1): somar a TODAS as notas de uma pista de treino um deslocamento grande e diferente por geração
+    //     (a "sorte da pista", ±10 m; as pistas de VALIDAÇÃO, fixas, não são deslocadas) não pode mudar NADA: a sequência de
+    //     populações (ids) tem de ser idêntica à de deslocamento 0. Sem a normalização (--no-track-normalize) o deslocamento
+    //     muda a seleção: filho (1 pista) × pai (média de várias), é o defeito que a normalização corrige.
+    FakeEval f0, f1, f2, f3;
+    for (FakeEval* f : {&f0, &f1, &f2, &f3}) f->trackDependent = false;
+    auto luck = [](uint64_t seed) { return ((seed >> 60) == 1u) ? (((seed >> 7) % 21) - 10.0) : 0.0; };  // inteiro em [−10, 10], só no treino
+    f1.shift = luck;
+    f3.shift = luck;
+    const Out base = run(cfgOf(1, true, false), f0), shifted = run(cfgOf(1, true, false), f1);
+    bool sameIds = base.ids == shifted.ids && base.rec == shifted.rec;
+    CHECK(sameIds, "com a normalização, a sorte da pista mudou a sequência de populações (E3-1)");
+    const Out rawBase = run(cfgOf(1, false, false), f2), rawShifted = run(cfgOf(1, false, false), f3);
+    const bool rawDiffers = rawBase.ids != rawShifted.ids;
+    std::printf("    invariância à sorte da pista: com percentil %s; sem normalizar %s\n", sameIds ? "IDÊNTICA" : "diferente (FALHA)",
+                rawDiffers ? "a seleção muda (o defeito que a normalização corrige)" : "não mudou nesta semente (sem poder de diagnóstico)");
+    CHECK(rawDiffers, "o controle deste teste precisa de poder: sem normalizar, a sorte da pista deveria mudar a seleção");
+
+    // (b) A nota de selecão é a MÉDIA DOS PERCENTIS: recalculada à parte, a partir do registro das chamadas (a 1ª chamada
+    //     de cada geração é o lote principal, a referência do percentil; as seguintes na mesma pista, como o genocídio/a
+    //     síntese pós-Pareto, entram como mais um). Percentil de meio-empate, só entre os corpos viáveis.
+    {
+        FakeEval fk;
+        fk.trackDependent = true;
+        EvoConfig q = cfgOf(1, true, false);
+        const Out o = run(q, fk);
+        // por geração (semente de treino g): raw de cada id nas chamadas daquela pista
+        std::map<uint64_t, std::vector<size_t>> callsOf;
+        for (size_t c = 0; c < fk.calls.size(); ++c) if ((fk.calls[c].terrainSeed >> 60) == 1u) callsOf[fk.calls[c].terrainSeed].push_back(c);
+        auto pct = [](std::vector<double> ref, double raw, bool member) {
+            std::sort(ref.begin(), ref.end());
+            double L = 0, E = 0;
+            for (double r : ref) { if (r < raw) ++L; else if (r == raw) ++E; }
+            const double N = static_cast<double>(ref.size());
+            return member ? (L + 0.5 * E) / N : (L + 0.5 * (E + 1.0)) / (N + 1.0);
+        };
+        int bad = 0, checked = 0;
+        for (const Individual& x : o.last) {
+            if (x.dead) continue;
+            double sum = 0.0;
+            for (int g = x.bornGen; g < q.generations; ++g) {
+                const uint64_t seed = trackSeedForGeneration(q.seed, g);
+                const std::vector<size_t>& cs = callsOf[seed];
+                std::vector<double> ref;
+                const FakeEval::Call& main = fk.calls[cs[0]];
+                for (size_t i = 0; i < main.ids.size(); ++i) if (!main.dead[i]) ref.push_back(main.raws[i]);
+                double raw = -1.0;
+                bool member = false;
+                for (size_t ci = 0; ci < cs.size() && raw < 0; ++ci)
+                    for (size_t i = 0; i < fk.calls[cs[ci]].ids.size(); ++i)
+                        if (fk.calls[cs[ci]].ids[i] == x.id) { raw = fk.calls[cs[ci]].raws[i]; member = ci == 0; break; }
+                sum += pct(ref, raw, member);
+            }
+            const double expect = sum / (q.generations - x.bornGen);
+            ++checked;
+            if (std::fabs(expect - x.fitness) > 1e-9 || x.fitness <= 0.0 || x.fitness >= 1.0) ++bad;
+        }
+        CHECK(checked > 0 && bad == 0, "a nota deveria ser a média dos percentis por geração em (0, 1): %d de %d fora", bad, checked);
+    }
+
+    // (c) INVALIDEZ POR PISTA (E3-2): o indivíduo X (id 3, da população inicial) fica inválido SÓ na pista da geração 0.
+    //     Ele tem de ser reavaliado na geração 1 (antes ficava morto para sempre) e, se sobreviver, a média inclui o 0 da 1ª pista.
+    {
+        FakeEval fk;
+        fk.invalidId = 3;
+        fk.invalidSeed = trackSeedForGeneration(5, 0);
+        EvoConfig q = cfgOf(1, true, false);
+        run(q, fk);
+        const uint64_t s1 = trackSeedForGeneration(5, 1);
+        bool reevaluated = false;
+        for (const FakeEval::Call& c : fk.calls)
+            if (c.terrainSeed == s1) for (int id : c.ids) if (id == 3) reevaluated = true;
+        CHECK(reevaluated, "o indivíduo inválido só na pista 0 deveria ser reavaliado na pista 1 (E3-2)");
+    }
+
+    // (d) TR0: --track-spec flat usa pistas PLANAS (sem obstáculos, altura 0) sob o mesmo mecanismo; a semente continua registrada.
+    {
+        FakeEval fk;
+        fk.trackDependent = false;
+        EvoConfig q = cfgOf(1, true, true);
+        q.batchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c) {
+            bool flat = c.world.terrain && c.world.terrain->obstacles.empty();
+            for (double h : c.world.terrain->height) flat = flat && h == 0.0;
+            CHECK(flat, "TR0: a pista deveria ser plana e sem obstáculos");
+            return fk(v, c);
+        };
+        Evolution e(q);
+        std::vector<uint64_t> seeds;
+        e.run([&](const GenerationStats& st, const Evolution&) { seeds.push_back(st.trackSeed); });
+        CHECK(seeds.size() == 6 && seeds[3] == trackSeedForGeneration(5, 3), "TR0 mantém as sementes de pista por geração");
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Detector de velocidade V2 (docs/AUDITORIA_TERRENO_2026-11-23.md, §4.3)
+// -----------------------------------------------------------------------------
+namespace {
+/// Energia total E = cinética + elástica + potencial [J].
+double totalEnergy(const SoftBody& b, double g) {
+    double pe = 0.0;
+    const std::vector<double>& m = b.masses();
+    for (size_t i = 0; i < m.size(); ++i) pe += m[i] * g * b.positions()[i].y;
+    return b.kineticEnergy() + b.elasticEnergy() + pe;
+}
+/// Mundo de teste: planície (kind < 0) ou pista com um obstáculo de `size` m a 1,0 m da largada.
+WorldParams obstacleWorld(int kind, double size) {
+    WorldParams w = worldByName("plains");
+    if (kind >= 0) {
+        const Obstacle::Kind kk[4] = {Obstacle::Kind::Step, Obstacle::Kind::Fence, Obstacle::Kind::Gap, Obstacle::Kind::Bumps};
+        w.name = "track";
+        w.terrain = std::make_shared<Terrain>(makeSingleObstacle(kk[kind], size));
+    }
+    return w;
+}
+}  // namespace
+
+static void testSpeedV2() {
+    std::printf("[detector v2] Energia passiva e ativa, falsos e verdadeiros positivos\n");
+    // Corpos: 3 feitos à mão + 1 CPPN sorteada (grade 8, parecida com as das rodadas, mas leve).
+    std::vector<std::pair<std::string, VoxelGrid>> corpos;
+    for (const char* n : {"lagarta", "quadrupede", "bloco"}) corpos.push_back({n, presets::byName(n)});
+    {
+        Rng rng(77, 3);
+        InnovationTracker tr;
+        BodySpec bs;
+        bs.resolution = 8;
+        const Genome g = randomViableGenome(rng, tr, 3, false, bs, true);
+        corpos.push_back({"cppn", expressBody(g, bs)});
+    }
+    // Os mundos: planície (controle), degrau de 2 e 8 cm, cerca de 10 cm, parede de 1 m.
+    struct M { const char* nome; int kind; double size; };
+    const M mundos[] = {{"planicie", -1, 0}, {"degrau2", 0, 0.02}, {"degrau8", 0, 0.08}, {"cerca10", 1, 0.10}, {"parede1m", 0, 1.0}};
+
+    // (a) PASSIVO: músculos desligados, o corpo é lançado a 4 m/s contra o obstáculo. Sem fonte de energia, E nunca pode
+    //     passar de E0: o PICO de E − E0 tem de ficar ≤ 0,1% de E0 e ≤ o do chão plano + 1 J. (A "soma dos ganhos de
+    //     quadro a quadro" da auditoria é sensível ao tremor do Jacobi, que existe também na planície: reportada, mas
+    //     só o pico e a queda líquida decidem; ver o DIARIO.)
+    SimParams sp;
+    for (auto& cb : corpos) {
+        double planPeak = 0.0;
+        for (const M& m : mundos) {
+            WorldParams w = obstacleWorld(m.kind, m.size);
+            OpenLoopController c;
+            c.amplitude = 0.0;
+            SoftBody body(cb.second, sp, c);
+            for (int f = 0; f < 30; ++f) body.stepFrame(w);
+            body.addVelocity(Vec3(4.0, 0.0, 0.0));
+            const double e0 = totalEnergy(body, w.gravity);
+            double prev = e0, gain = 0.0, peak = -1e300;
+            for (int f = 0; f < 120; ++f) {
+                body.stepFrame(w);
+                const double e = totalEnergy(body, w.gravity);
+                if (e > prev) gain += e - prev;
+                peak = std::max(peak, e - e0);
+                prev = e;
+            }
+            if (m.kind < 0) planPeak = peak;
+            std::printf("    passivo %-10s %-9s E0 %9.1f J  pico E−E0 %8.3f J  E final %9.1f J  (soma dos ganhos %.2f J)\n", cb.first.c_str(), m.nome, e0, peak, prev, gain);
+            CHECK(peak <= 0.001 * e0, "%s/%s: E subiu %.3f J acima de E0 (> 0,1%% = %.2f J)", cb.first.c_str(), m.nome, peak, 0.001 * e0);
+            CHECK(peak <= planPeak + 1.0, "%s/%s: pico %.3f J > planície %.3f J + 1 J", cb.first.c_str(), m.nome, peak, planPeak);
+            CHECK(prev < e0, "%s/%s: a energia deveria cair (E final %.1f ≥ E0 %.1f)", cb.first.c_str(), m.nome, prev, e0);
+        }
+    }
+
+    // (b) ATIVO: com músculos, o trabalho líquido EXATO dos músculos (SoftBody::enableNetWorkAccounting: variação da energia
+    //     elástica causada só pela mudança dos repousos, nas posições convergidas de cada sub-passo) é a ÚNICA fonte de
+    //     energia: E(t) − E0 − W(t) nunca pode ficar acima de +0,5% de max(E), na planície e em obstáculos.
+    for (auto& cb : corpos) {
+        for (const M& m : {mundos[0], mundos[2], mundos[3]}) {
+            WorldParams w = obstacleWorld(m.kind, m.size);
+            SoftBody body(cb.second, sp, defaultController(sp));
+            body.enableNetWorkAccounting();
+            for (int f = 0; f < 30; ++f) body.stepFrame(w);  // assentamento (músculos ainda desligados)
+            const double e0 = totalEnergy(body, w.gravity), w0 = body.muscleNetWork();
+            double emax = e0, worst = -1e300;
+            for (int f = 0; f < 480; ++f) {  // 8 s
+                body.stepFrame(w);
+                const double e = totalEnergy(body, w.gravity);
+                emax = std::max(emax, e);
+                worst = std::max(worst, e - e0 - (body.muscleNetWork() - w0));
+            }
+            std::printf("    ativo   %-10s %-9s pico de E − E0 − W = %9.3f J (%.3f%% de max E = %.0f J)\n", cb.first.c_str(), m.nome, worst, 100.0 * worst / emax, emax);
+            CHECK(worst <= 0.005 * emax, "%s/%s: energia criada: %.3f J > 0,5%% de max(E) = %.1f J", cb.first.c_str(), m.nome, worst, emax);
+        }
+    }
+
+    // (c) Identidade da regra Legacy e coerência da V2 quando nada dispara: mesma nota, 0 picos.
+    {
+        WorldParams w = obstacleWorld(-1, 0);
+        SimParams v2 = sp;
+        v2.speedRule = SpeedRule::V2;
+        const OpenLoopController c = defaultController(sp);
+        const EvalResult a = evaluate(presets::lagarta(), c, sp, w, 6.0), b = evaluate(presets::lagarta(), c, v2, w, 6.0);
+        CHECK(a.valid && b.valid && a.fitness == b.fitness && b.spikeFrames == 0, "V2 e Legacy deveriam dar a mesma nota quando nada dispara");
+        CHECK(sp.speedRule == SpeedRule::Legacy, "o padrão do detector é Legacy");
+    }
+
+    // (d) FALSOS POSITIVOS ELIMINADOS (só se os arquivos das rodadas existem): E2_lim_s6 (rot. 3, degrau 2 cm) e
+    //     E2_puro_s6 (rot. 0, degrau 5 cm) são INVÁLIDOS na regra Legacy e VÁLIDOS na V2, com as notas da auditoria
+    //     (30,516 e 31,353 m, com o limite de velocidade desligado).
+    struct Fp { const char* file; const char* id; int rot; double size; double nota; };
+    for (const Fp& fp : {Fp{"runs/E2_lim_s6/population_g470.jsonl", "12633", 3, 0.02, 30.516}, Fp{"runs/E2_puro_s6/population.jsonl", "12875", 0, 0.05, 31.353}}) {
+        std::ifstream f(fp.file);
+        std::string line, want = std::string("{\"id\":") + fp.id + ",";
+        Genome g;
+        bool found = false;
+        while (f && std::getline(f, line))
+            if (line.compare(0, want.size(), want) == 0) { found = Genome::fromJson(line.substr(line.find("\"genome\":") + 9), g); break; }
+        if (!found) { std::printf("    [pulado] %s id %s não encontrado (arquivo de rodada ausente)\n", fp.file, fp.id); continue; }
+        BodySpec bs;
+        bs.resolution = 10;
+        bs.minFill = 0.0;
+        VoxelGrid grid = expressBody(g, bs);
+        for (int i = 0; i < fp.rot; ++i) grid = grid.rotatedY90();
+        WorldParams w = obstacleWorld(0, fp.size);
+        SimParams v2 = sp;
+        v2.speedRule = SpeedRule::V2;
+        const OpenLoopController c = controllerFor(g, sp);
+        const EvalResult leg = evaluate(grid, c, sp, w, 20.0), nov = evaluate(grid, c, v2, w, 20.0);
+        std::printf("    %s: Legacy válido=%d (%s); V2 válido=%d nota %.3f, picos %d, vmax %.1f m/s, CM janela máx %.2f m/s\n", fp.id, leg.valid ? 1 : 0,
+                    leg.reason.c_str(), nov.valid ? 1 : 0, nov.fitness, nov.spikeFrames, nov.maxSpeedSeen, nov.maxComWindowSpeed);
+        CHECK(!leg.valid, "o id %s deveria ser inválido na regra Legacy (o falso positivo)", fp.id);
+        CHECK(nov.valid && std::fabs(nov.fitness - fp.nota) < 0.01, "o id %s deveria ser válido na V2 com nota %.3f (deu %.3f)", fp.id, fp.nota, nov.fitness);
+    }
+
+    // (e) VERDADEIROS POSITIVOS MANTIDOS: configuração instável de propósito continua invalidada; um impulso
+    //     impossível no centro de massa dispara o detector da janela.
+    {
+        WorldParams w = obstacleWorld(-1, 0);
+        SimParams bad = sp;
+        bad.speedRule = SpeedRule::V2;
+        bad.substeps = 5;  // passo grande demais: o Jacobi diverge
+        bad.stiffRigid = sp.stiffRigid * 100.0;
+        const EvalResult r = evaluate(presets::quadrupede(), defaultController(sp), bad, w, 10.0);
+        std::printf("    instável de propósito (5 sub-passos, osso × 100): válido=%d (%s)\n", r.valid ? 1 : 0, r.reason.c_str());
+        CHECK(!r.valid, "uma configuração instável deveria continuar invalidada pela V2");
+        SimParams v2 = sp;
+        v2.speedRule = SpeedRule::V2;
+        SoftBody body(presets::lagarta(), v2, defaultController(v2));
+        Evaluation ev(body, v2, w, 6.0);
+        while (!ev.settled()) ev.step();
+        body.addVelocity(Vec3(12.0, 0.0, 0.0));  // 12 m/s horizontais no corpo inteiro: ganho de distância impossível
+        while (ev.step()) {}
+        const EvalResult r2 = ev.finish();
+        std::printf("    impulso de 12 m/s: válido=%d (%s), CM janela máx %.2f m/s\n", r2.valid ? 1 : 0, r2.reason.c_str(), r2.maxComWindowSpeed);
+        CHECK(!r2.valid && r2.reason == "ganho de distância impossível", "o impulso deveria disparar o detector do centro de massa (%s)", r2.reason.c_str());
+    }
+}
+
+// -----------------------------------------------------------------------------
+
+/// Só roda os testes cujo nome contém algum dos argumentos da linha de comando (sem argumentos: todos).
+/// Ex.: ./genese-tests SpeedV2 TrackPerGen
+static std::vector<std::string> g_only;
+static bool want(const char* name) {
+    if (g_only.empty()) return true;
+    for (const std::string& o : g_only) if (std::string(name).find(o) != std::string::npos) return true;
+    return false;
+}
+
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) g_only.push_back(argv[i]);
+    if (want("testDetMath")) testDetMath();
+    if (want("testRng")) testRng();
+    if (want("testGeometry")) testGeometry();
+    if (want("testRestStability")) testRestStability();
+    if (want("testDeterminism")) testDeterminism();
+    if (want("testSymmetricBlock")) testSymmetricBlock();
+    if (want("testComponents")) testComponents();
+    if (want("testSymmetryIndex")) testSymmetryIndex();
+    if (want("testMirrorSymmetry")) testMirrorSymmetry();
+    if (want("testStress")) testStress();
+    if (want("testGenome")) testGenome();
+    if (want("testEvolutionReproducible")) testEvolutionReproducible();
+    if (want("testSmallMutation")) testSmallMutation();
+    if (want("testSizeCost")) testSizeCost();
+    if (want("testSeparatedGenome")) testSeparatedGenome();
+    if (want("testAfpo")) testAfpo();
+    if (want("testBilateral")) testBilateral();
+    if (want("testTerrain")) testTerrain();
+    if (want("testE2Options")) testE2Options();
+    if (want("testShapeMetrics")) testShapeMetrics();
+    if (want("testReevalSurvivors")) testReevalSurvivors();
+    if (want("testFalloffGenome")) testFalloffGenome();
+    if (want("testTerrainCalibration")) testTerrainCalibration();
+    if (want("testTrackPerGen")) testTrackPerGen();
+    if (want("testTrackNormalize")) testTrackNormalize();
+    if (want("testSpeedV2")) testSpeedV2();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

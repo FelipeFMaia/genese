@@ -46,7 +46,14 @@ public:
     /// TrackSpec `trackSpec` ("padrao" é a única hoje: a calibrada da etapa 1 entra com o terreno por
     /// geração). A queda radial do corpo (Genome::falloff) já vem no genoma: nada a passar aqui.
     LiveCreature(const std::string& source, int resolution, double duration, int trackSeed, const std::string& trackSpec)
+        : LiveCreature(source, resolution, duration, trackSeed, trackSpec, "legacy") {}
+    /// `speedRule`: "legacy" (padrão; as rodadas até 22/11) ou "v2" (SimParams::speedRule): a MESMA regra do
+    /// detector de velocidade da rodada que gerou o genoma, para a nota do navegador ser a gravada.
+    LiveCreature(const std::string& source, int resolution, double duration, int trackSeed, const std::string& trackSpec,
+                 const std::string& speedRule)
         : world_(worldByName("plains")) {
+        if (speedRule == "v2") params_.speedRule = SpeedRule::V2;
+        else if (speedRule != "legacy" && !speedRule.empty()) { error_ = "regra de velocidade desconhecida: " + speedRule; return; }
         if (trackSeed > 0) {
             if (trackSpec != "padrao" && !trackSpec.empty()) { error_ = "TrackSpec desconhecida: " + trackSpec; return; }
             world_ = trackWorld(static_cast<uint64_t>(trackSeed));
@@ -157,6 +164,7 @@ private:
 EMSCRIPTEN_BINDINGS(genese_live) {
     emscripten::class_<LiveCreature>("LiveCreature")
         .constructor<const std::string&, int, double, int, const std::string&>()
+        .constructor<const std::string&, int, double, int, const std::string&, const std::string&>()
         .function("ok", &LiveCreature::ok)
         .function("error", &LiveCreature::error)
         .function("header", &LiveCreature::header)

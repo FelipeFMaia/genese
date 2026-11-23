@@ -90,7 +90,16 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
     // 52; com margem 1,0, as discordâncias ficam simétricas, 5 × 4). Na pista, a GPU usa
     // o mesmo limite da CPU; quem passar aqui e falhar lá é pego na confirmação na CPU
     // (experiments/confirmar_cpu.py), obrigatória no fim de toda rodada.
-    P.maxSpeed = cfg.sim.maxSpeed * (cfg.world.terrain ? 1.0 : kGpuSpeedMargin);
+    // Regra do detector (SimParams::speedRule). V2: sem a margem de 85% (o teto de explosão, 60 m/s, fica longe
+    // do regime normal de 15 a 19 m/s, então a discordância float × double perto do limite é rara) e com o
+    // detector do centro de massa. Legacy: como sempre (margem de 85% fora de pista).
+    const bool speedV2 = cfg.sim.speedRule == SpeedRule::V2;
+    P.maxSpeed = speedV2 ? cfg.sim.explosionSpeed : cfg.sim.maxSpeed * (cfg.world.terrain ? 1.0 : kGpuSpeedMargin);
+    P.speedV2 = speedV2 ? 1 : 0;
+    P.spikeSpeed2 = cfg.sim.maxSpeed * cfg.sim.maxSpeed;
+    const int winFrames = std::max(1, static_cast<int>(std::lround(cfg.sim.comWindow / cfg.sim.frameDt)));
+    P.winSeconds = winFrames * cfg.sim.frameDt;
+    P.comMaxSpeed = cfg.sim.comMaxSpeed;
     P.minVolumeRatio = cfg.sim.minVolumeRatio;
 
     const int totalFrames = static_cast<int>(std::lround(cfg.evalDuration / cfg.sim.frameDt));
@@ -108,6 +117,7 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
         P.checkVolume = (f % kVolumeCheckEvery == 0) ? 1 : 0;
         P.measureCom = f >= settleFrames ? 1 : 0;
         P.startPath = f == settleFrames ? 1 : 0;
+        P.windowEnd = (f > settleFrames && (f - settleFrames) % winFrames == 0) ? 1 : 0;
         P.doFeet = (f > settleFrames && (f - settleFrames) % 2 == 0) ? 1 : 0;
         genese_gpu::stepFrameGatherKernel<float><<<db.b.n, kThreads, shm>>>(db.b, P);
         CUDA_OK(cudaGetLastError());
@@ -129,10 +139,13 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
     const std::vector<Vec3> pos = db.positions();
     std::vector<unsigned int> flags(N);
     CUDA_OK(cudaMemcpy(flags.data(), db.b.flags, flags.size() * sizeof(unsigned int), cudaMemcpyDeviceToHost));
-    std::vector<double> pathLen(N), feetSum(N), maxComX(N);
+    std::vector<double> pathLen(N), feetSum(N), maxComX(N), maxWinSpeed(N);
+    std::vector<int> spikeF(N);
     std::vector<int> airF(N), measF(N);
     CUDA_OK(cudaMemcpy(pathLen.data(), db.b.pathLen, pathLen.size() * sizeof(double), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(maxComX.data(), db.b.maxComX, maxComX.size() * sizeof(double), cudaMemcpyDeviceToHost));
+    CUDA_OK(cudaMemcpy(maxWinSpeed.data(), db.b.maxWinSpeed, maxWinSpeed.size() * sizeof(double), cudaMemcpyDeviceToHost));
+    CUDA_OK(cudaMemcpy(spikeF.data(), db.b.spikeFrames, spikeF.size() * sizeof(int), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(feetSum.data(), db.b.feetSum, feetSum.size() * sizeof(double), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(airF.data(), db.b.airFrames, airF.size() * sizeof(int), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(measF.data(), db.b.measFrames, measF.size() * sizeof(int), cudaMemcpyDeviceToHost));
@@ -145,8 +158,11 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
         r.comEnd = genese_gpu::com(pos.data() + db.pOff[c], db.mass[c], db.totalMass[c]);
         // Mesma prioridade de motivos da CPU (NaN, depois velocidade, depois volume).
         if (flags[c] & 4u) { r.valid = false; r.reason = "NaN/inf na simulação"; }
-        else if (flags[c] & 1u) { r.valid = false; r.reason = "velocidade impossível"; }
+        else if (flags[c] & 1u) { r.valid = false; r.reason = speedV2 ? "explosão numérica" : "velocidade impossível"; }
         else if (flags[c] & 2u) { r.valid = false; r.reason = "voxel invertido"; }
+        else if (flags[c] & 8u) { r.valid = false; r.reason = "ganho de distância impossível"; }
+        r.spikeFrames = spikeF[c];
+        r.maxComWindowSpeed = maxWinSpeed[c];
         if (r.valid) {
             const double dx = r.comEnd.x - r.comStart.x, dz = r.comEnd.z - r.comStart.z;
             r.distanceX = dx;

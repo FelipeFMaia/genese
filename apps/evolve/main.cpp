@@ -39,13 +39,19 @@
 //                                       (sorteio feliz do float). R vezes mais GPU. Padrão 1 = como sempre
 //                 [--gpu-replica-delta D]  tamanho relativo da perturbação (padrão 1e-8)
 //                 [--save-pop-at G1,G2,...]  grava a população inteira nessas gerações (population_gNNN.jsonl)
+//                 [--speed-rule legacy|v2]  detector de velocidade da avaliação: legacy (padrão; um ponto acima de 25 m/s invalida) ou
+//                                       v2 (25 m/s vira só a métrica `spikeFrames`; invalida NaN, voxel invertido, ponto acima de 60 m/s e
+//                                       centro de massa com mais de 5 m/s em janelas de 0,5 s; ver SimParams::speedRule). Vai no config.txt
 //                 [--track-per-gen 1]   TERRENO CEGO (docs/PLANO_TERRENO_2026-11-22.md, etapa 3): a cada geração sorteia-se UMA pista de
 //                                       obstáculos (semente derivada da semente da rodada), comum a todos os simulados na geração (filhos,
 //                                       imigrantes, síntese e os pais, reavaliados na pista nova com a frequência exata). Nota = média
 //                                       acumulada nas pistas vistas; liga --reeval-survivors; o recorde vem de 3 pistas fixas de validação
-//                                       (--robust-record fica desligado). Só AFPO, só K = 1. 0 = desligado (padrão = como sempre)
-//                 [--track-spec default|calibrated]  parâmetros do gerador de pistas: o TrackSpec() padrão (pista antiga) ou o calibrado
-//                                       (calibratedTrackSpec(), DIARIO 23/11). Padrão: default
+//                                       (--robust-record fica desligado). A nota de seleção é a média dos PERCENTIS da nota em cada pista (E3-1: `best`, `mean` e `median` do log.csv
+//                                       são percentis em (0, 1); a nota bruta em metros está em `best_raw_mean`). Só AFPO, só K = 1. 0 = desligado (padrão = como sempre)
+//                 [--track-spec default|calibrated|flat]  parâmetros do gerador de pistas: o TrackSpec() padrão (pista antiga), o calibrado
+//                                       (calibratedTrackSpec(), DIARIO 23/11) ou `flat` = pistas PLANAS (braço de controle TR0: mesma máquina, sem
+//                                       obstáculos). Padrão: default
+//                 [--no-track-normalize]  nota = média das notas brutas em vez da média dos PERCENTIS por geração (E3-1; só para comparação)
 //                 [--track-set campo=valor,...]  sobrescreve campos do TrackSpec (length, startFlat, stepMin, stepMax, fenceMin, fenceMax,
 //                                       holeMin, holeMax, bumpMin, bumpMax, easy, ...); todos vão no config.txt
 //                 [--track-validation N]  nº de pistas de validação do recorde (padrão 3)
@@ -68,6 +74,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <set>
 #include <string>
 
@@ -92,16 +99,19 @@
 
 using namespace genese;
 
-/// Simula o genoma por 10 s com gravação e escreve o replay para o visualizador.
+/// Simula o genoma por 10 s com gravação e escreve o replay para o visualizador. O subtítulo vem de `subtitleOf`, que
+/// recebe o resultado DESTA gravação (E3-6: o número do subtítulo é o do vídeo, e não o da avaliação de nascimento,
+/// que num terreno por geração é em outra pista).
 static void writeGenomeReplay(const Individual& ind, const EvoConfig& cfg, const WorldParams& world, const std::string& dir,
-                              const std::string& name, const std::string& title, const std::string& subtitle) {
+                              const std::string& name, const std::string& title,
+                              const std::function<std::string(const EvalResult&)>& subtitleOf) {
     const VoxelGrid grid = expressBody(ind.genome, cfg.body);
     if (grid.countFilled() == 0) return;
     const OpenLoopController ctrl = controllerFor(ind.genome, cfg.sim);
     SoftBody body(grid, cfg.sim, ctrl);
     Recorder rec;
     const EvalResult r = evaluate(body, cfg.sim, world, 10.0, &rec);
-    writeReplayJson(dir + "/" + name + ".json", ReplayMeta{name, title, subtitle, ind.genome.toJson()}, world,
+    writeReplayJson(dir + "/" + name + ".json", ReplayMeta{name, title, subtitleOf(r), ind.genome.toJson()}, world,
                     cfg.sim, body, rec, r);
 }
 
@@ -195,12 +205,22 @@ int main(int argc, char** argv) {
         }
         else if (!std::strcmp(a, "--track-spec")) {
             const std::string m = next();
-            if (m == "default") cfg.trackSpec = TrackSpec();
+            if (m == "flat") { cfg.trackSpec = calibratedTrackSpec(); cfg.trackFlat = true; }  // TR0: pistas planas (E3-5); o resto igual
+            else if (m == "default") cfg.trackSpec = TrackSpec();
             else if (m == "calibrated") cfg.trackSpec = calibratedTrackSpec();
-            else { std::fprintf(stderr, "--track-spec deve ser default ou calibrated\n"); return 1; }
+            else { std::fprintf(stderr, "--track-spec deve ser default, calibrated ou flat\n"); return 1; }
         }
         else if (!std::strcmp(a, "--track-set")) trackSets.push_back(next());  // aplicado depois do --track-spec (ordem independente)
+        else if (!std::strcmp(a, "--no-track-normalize")) cfg.trackNormalize = false;  // média das notas brutas (desenho antes da auditoria; só para comparação)
         else if (!std::strcmp(a, "--track-validation")) cfg.trackValidation = std::max(1, std::atoi(next()));
+        else if (!std::strcmp(a, "--explosion-speed")) cfg.sim.explosionSpeed = std::atof(next());  // teto de explosão da regra V2 [m/s]
+        else if (!std::strcmp(a, "--com-max-speed")) cfg.sim.comMaxSpeed = std::atof(next());  // teto da velocidade média do centro de massa (V2) [m/s]
+        else if (!std::strcmp(a, "--speed-rule")) {  // legacy (padrão) | v2 (docs/AUDITORIA_TERRENO_2026-11-23.md, §4)
+            const std::string m = next();
+            if (m == "v2") cfg.sim.speedRule = SpeedRule::V2;
+            else if (m == "legacy") cfg.sim.speedRule = SpeedRule::Legacy;
+            else { std::fprintf(stderr, "--speed-rule deve ser legacy ou v2\n"); return 1; }
+        }
         else if (!std::strcmp(a, "--bilateral")) cfg.bilateral = true;  // corpo espelhado (empurrão)
         else if (!std::strcmp(a, "--falloff")) cfg.body.centerFalloff = std::atof(next());  // presença − k·d² (contra as paredes)
         else if (!std::strcmp(a, "--muscle-amp")) cfg.sim.muscleAmplitude = std::atof(next());  // força fixa (fração linear)
@@ -284,16 +304,19 @@ int main(int argc, char** argv) {
                      static_cast<int>(GENESE_GIT_UNTRACKED), Md5::ofFile("/proc/self/exe").c_str(),
                      cfg.threads, cfg.batchEvaluator ? 1 : 0, cfg.gpuReplicas, cfg.gpuReplicaDelta,
                      cfg.reevalSurvivors ? 1 : 0, cfg.reevalMax, cfg.robustPerturb == RobustPerturb::Freq ? "freq" : "translate");
+        std::fprintf(c, "speedRule=%s\nexplosionSpeed=%.17g\ncomWindow=%.17g\ncomMaxSpeed=%.17g\nspikeSpeed=%.17g\n",
+                     cfg.sim.speedRule == SpeedRule::V2 ? "v2" : "legacy", cfg.sim.explosionSpeed, cfg.sim.comWindow,
+                     cfg.sim.comMaxSpeed, cfg.sim.maxSpeed);
         if (cfg.trackPerGen > 0) {  // só com a opção: o config.txt das outras rodadas não muda
             const TrackSpec& t = cfg.trackSpec;
-            std::fprintf(c, "trackPerGen=%d\ntrackValidation=%d\ntrackSeedRule=trackSeedForGeneration(seed,geracao) [log.csv: track_seed]\n"
+            std::fprintf(c, "trackNormalize=%d\ntrackFlat=%d\nlogNote=com --track-per-gen, best/mean/median do log.csv sao PERCENTIS por geracao (best_raw_mean = metros)\ntrackPerGen=%d\ntrackValidation=%d\ntrackSeedRule=trackSeedForGeneration(seed,geracao) [log.csv: track_seed]\n"
                             "trackValidationSeeds=%llu..%llu\n"
                             "trackSpec.length=%.17g\ntrackSpec.startFlat=%.17g\ntrackSpec.behind=%.17g\ntrackSpec.gapMin=%.17g\n"
                             "trackSpec.gapMax=%.17g\ntrackSpec.stepMin=%.17g\ntrackSpec.stepMax=%.17g\ntrackSpec.fenceMin=%.17g\n"
                             "trackSpec.fenceMax=%.17g\ntrackSpec.fenceThickMin=%.17g\ntrackSpec.fenceThickMax=%.17g\n"
                             "trackSpec.holeMin=%.17g\ntrackSpec.holeMax=%.17g\ntrackSpec.holeDepth=%.17g\ntrackSpec.bumpMin=%.17g\n"
                             "trackSpec.bumpMax=%.17g\ntrackSpec.maxLevel=%.17g\ntrackSpec.easy=%.17g\n",
-                         cfg.trackPerGen, cfg.trackValidation, static_cast<unsigned long long>(validationTrackSeed(0)),
+                         cfg.trackNormalize ? 1 : 0, cfg.trackFlat ? 1 : 0, cfg.trackPerGen, cfg.trackValidation, static_cast<unsigned long long>(validationTrackSeed(0)),
                          static_cast<unsigned long long>(validationTrackSeed(cfg.trackValidation - 1)), t.length, t.startFlat,
                          t.behind, t.gapMin, t.gapMax, t.stepMin, t.stepMax, t.fenceMin, t.fenceMax, t.fenceThickMin,
                          t.fenceThickMax, t.holeMin, t.holeMax, t.holeDepth, t.bumpMin, t.bumpMax, t.maxLevel, t.easy);
@@ -308,14 +331,14 @@ int main(int argc, char** argv) {
                       "robust_record,robust_rejected,distinct_silhouettes,distinct_bodies,body_mutations,age_resets");
     // Colunas EXTRAS só com --reeval-survivors (sem a opção o log é idêntico, byte a byte, ao de antes).
     std::fprintf(log, cfg.reevalSurvivors ? ",reevaluations,best_neval,best_first,mean_neval" : "");
-    std::fprintf(log, cfg.trackPerGen > 0 ? ",track_seed\n" : "\n");  // só com --track-per-gen: a semente da pista da geração
+    std::fprintf(log, cfg.trackPerGen > 0 ? ",track_seed,best_raw_mean\n" : "\n");  // só com --track-per-gen: a semente da pista da geração
     // Linhagem (AFPO): uma linha por indivíduo vivo por geração; e auditorias do recorde robusto.
     std::FILE* lineage = nullptr;
     std::FILE* audit = nullptr;
     if (cfg.selection == Selection::Afpo) {
         lineage = std::fopen((outDir + "/lineage.csv").c_str(), "w");
         if (lineage) std::fprintf(lineage, "generation,id,parent_id,origin,age,fitness,silhouette_hash,body_hash%s%s\n",
-                                       cfg.reevalSurvivors ? ",n_eval,first_fitness" : "", cfg.trackPerGen > 0 ? ",born_gen" : "");
+                                       cfg.reevalSurvivors ? ",n_eval,first_fitness" : "", cfg.trackPerGen > 0 ? ",born_gen,raw_mean" : "");
         if (cfg.robustRecordK > 0 || cfg.trackPerGen > 0) {  // com pista por geração: as validações do recorde (gpu_fitness = nota de treino; media_cpu = média nas pistas de validação, pelo avaliador da rodada)
             audit = std::fopen((outDir + "/audit.csv").c_str(), "w");
             if (audit) std::fprintf(audit, "generation,id,gpu_fitness,recorde_antes,media_cpu,aceito,notas_cpu\n");
@@ -327,11 +350,15 @@ int main(int argc, char** argv) {
         if (std::FILE* pf = std::fopen(path.c_str(), "w")) {
             for (const Individual& ind : pop)
             {
-                char extra[128] = "";  // só com --reeval-survivors: nº de avaliações e a nota da 1ª (GPU); antes de "genome"
+                char extra[256] = "";  // só com --reeval-survivors: nº de avaliações e a nota da 1ª (GPU); antes de "genome"
                 if (cfg.reevalSurvivors) std::snprintf(extra, sizeof extra, "\"nEval\":%d,\"first\":%.6f,", ind.nEval, ind.firstFitness);
+                if (cfg.sim.speedRule == SpeedRule::V2) {  // regra V2: a métrica de picos (quadros com algum ponto > 25 m/s), da 1ª avaliação
+                    const size_t used = std::strlen(extra);
+                    std::snprintf(extra + used, sizeof extra - used, "\"spikes\":%d,", ind.metrics.spikeFrames);
+                }
                 if (cfg.trackPerGen > 0) {  // com pista por geração: a geração de nascimento (a pista da 1ª avaliação)
                     const size_t used = std::strlen(extra);
-                    std::snprintf(extra + used, sizeof extra - used, "\"bornGen\":%d,", ind.bornGen);
+                    std::snprintf(extra + used, sizeof extra - used, "\"bornGen\":%d,\"rawMean\":%.6f,", ind.bornGen, ind.sumRaw / ind.nEval);
                 }
                 std::fprintf(pf, "{\"id\":%d,\"fitness\":%.6f,\"distance\":%.6f,\"valid\":%d,\"voxels\":%d,\"muscles\":%d,"
                                  "\"rigid\":%d,\"age\":%d,\"energy\":%.5f,\"origin\":\"%s\",\"parent\":%d,%s\"genome\":%s}\n",
@@ -364,7 +391,7 @@ int main(int argc, char** argv) {
                      s.bodyMutations, s.ageResets);
         if (cfg.reevalSurvivors)
             std::fprintf(log, ",%lld,%d,%.5f,%.3f", s.reevaluations, s.bestNEval, s.bestFirst, s.meanNEval);
-        if (cfg.trackPerGen > 0) std::fprintf(log, ",%llu", static_cast<unsigned long long>(s.trackSeed));
+        if (cfg.trackPerGen > 0) std::fprintf(log, ",%llu,%.5f", static_cast<unsigned long long>(s.trackSeed), s.bestRawMean);
         std::fprintf(log, "\n");
         std::fflush(log);
         const Individual& b = e.best();
@@ -379,7 +406,7 @@ int main(int argc, char** argv) {
                              ind.origin.c_str(), ind.age, ind.fitness, static_cast<unsigned long long>(ind.silhouetteHash),
                              static_cast<unsigned long long>(ind.bodyHash));
                 if (cfg.reevalSurvivors) std::fprintf(lineage, ",%d,%.6f", ind.nEval, ind.firstFitness);
-                if (cfg.trackPerGen > 0) std::fprintf(lineage, ",%d", ind.bornGen);
+                if (cfg.trackPerGen > 0) std::fprintf(lineage, ",%d,%.6f", ind.bornGen, ind.sumRaw / ind.nEval);
                 std::fprintf(lineage, "\n");
             }
             std::fflush(lineage);
@@ -401,14 +428,28 @@ int main(int argc, char** argv) {
                     s.species, s.bestVoxels, s.bestMuscles, s.bestHidden, s.mutationScale, s.seconds, s.event.c_str());
         std::fflush(stdout);
         if (replays && milestones.count(s.generation)) {
-            char nm[64], title[64], sub[160];
+            char nm[64], title[64];
             std::snprintf(nm, sizeof nm, "%s_g%03d", name.c_str(), s.generation);
             std::snprintf(title, sizeof title, "Geração %d", s.generation);
-            std::snprintf(sub, sizeof sub, "evoluída por CPPN-NEAT · %d voxels · %d nós ocultos · %.2f m em %.0f s na evolução",
-                          b.voxels, b.genome.hiddenCount(), b.metrics.fitness, cfg.evalDuration);  // distância bruta
             WorldParams rw = cfg.world;  // com pista por geração: o replay mostra a pista em que o melhor foi avaliado
-            if (cfg.trackPerGen > 0) rw.terrain = std::make_shared<Terrain>(makeTrack(s.trackSeed, cfg.trackSpec));
-            writeGenomeReplay(b, cfg, rw, viewerDir, nm, title, sub);
+            if (cfg.trackPerGen > 0) {
+                Terrain t = cfg.trackFlat ? makeFlat(cfg.trackSpec) : makeTrack(s.trackSeed, cfg.trackSpec);
+                t.seed = s.trackSeed;
+                rw.terrain = std::make_shared<Terrain>(std::move(t));
+            }
+            const int vox = b.voxels, hid = b.genome.hiddenCount();
+            const double rawMean = b.sumRaw / std::max(1, b.nEval), dur = cfg.evalDuration, born = b.metrics.fitness;
+            const bool trackRun = cfg.trackPerGen > 0;
+            writeGenomeReplay(b, cfg, rw, viewerDir, nm, title, [&](const EvalResult& r) {
+                char sub[200];
+                if (trackRun)  // a nota da GRAVAÇÃO (10 s, nesta pista) e a média bruta do treino
+                    std::snprintf(sub, sizeof sub, "evoluída por CPPN-NEAT · %d voxels · %d nós ocultos · %.2f m em 10 s nesta pista (média bruta no treino: %.2f m)",
+                                  vox, hid, r.fitness, rawMean);
+                else
+                    std::snprintf(sub, sizeof sub, "evoluída por CPPN-NEAT · %d voxels · %d nós ocultos · %.2f m em %.0f s na evolução",
+                                  vox, hid, born, dur);  // distância bruta
+                return std::string(sub);
+            });
             writeReplayIndex(viewerDir);  // o visualizador já lista o snapshot novo
         }
     });

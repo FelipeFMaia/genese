@@ -156,6 +156,10 @@ EvoConfig configFrom(const std::map<std::string, std::string>& c, int K) {
     cfg.body.centerFalloff = std::atof(get("centerFalloff", "0").c_str());
     cfg.sim.muscleAmplitude = std::atof(get("muscleAmp", "0.2").c_str());
     cfg.world = worldByName(get("world", "plains"));
+    if (get("speedRule", "legacy") == "v2") cfg.sim.speedRule = SpeedRule::V2;
+    cfg.sim.explosionSpeed = std::atof(get("explosionSpeed", "60").c_str());
+    cfg.sim.comMaxSpeed = std::atof(get("comMaxSpeed", "5").c_str());
+    cfg.sim.comWindow = std::atof(get("comWindow", "0.5").c_str());  // a regra do detector da rodada (config.txt)
     cfg.evalDuration = std::atof(get("duration", "20").c_str());
     cfg.robustRecordK = K;
     cfg.robustShift = std::atof(get("robustShift", "0.001").c_str());

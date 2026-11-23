@@ -6,12 +6,12 @@
 // `genese-detcheck`, "genoma i valido=V nota=N" com 17 dígitos. tests/determinism_wasm.sh compara
 // com a saída nativa: qualquer diferença de 1 bit aparece. Confere também que, com pista, o
 // cabeçalho traz o terreno (é o que o visualizador desenha).
-// Uso: node tests/live_wasm.mjs arquivo.jsonl [máx=2] [duração=20] [semente da pista=0]
+// Uso: node tests/live_wasm.mjs arquivo.jsonl [máx=2] [duração=20] [semente da pista=0] [regra=legacy|v2]
 // =============================================================================
 import fs from 'node:fs';
 import init from '../web/viewer/wasm/genese-live.mjs';
 
-const [file, maxArg = '2', durArg = '20', trackArg = '0'] = process.argv.slice(2);
+const [file, maxArg = '2', durArg = '20', trackArg = '0', rule = 'legacy'] = process.argv.slice(2);
 const max = Number(maxArg), duration = Number(durArg), track = Number(trackArg);
 const M = await init();
 let n = 0;
@@ -22,7 +22,7 @@ for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
   // O texto do genoma é o resto da linha (como no leitor nativo); o JSON.parse/stringify garante que o
   // site, que faz o mesmo, recebe exatamente o mesmo genoma.
   const genome = JSON.parse(line.slice(i + 9).replace(/\}\s*$/, ''));
-  const c = new M.LiveCreature(JSON.stringify(genome), 10, duration, track, 'padrao');
+  const c = new M.LiveCreature(JSON.stringify(genome), 10, duration, track, 'padrao', rule);
   if (!c.ok()) {
     // Corpo inviável (vazio ou sem músculo): o nativo (Evolution::evaluateOne) devolve inválido, nota 0.
     if (c.error() === 'corpo vazio' || c.error() === 'sem músculo') {

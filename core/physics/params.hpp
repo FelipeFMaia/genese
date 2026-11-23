@@ -20,6 +20,9 @@ namespace genese {
 /// Método de solução das restrições (ver soft_body.cpp, passo (3)).
 enum class SolverMode { Jacobi, GaussSeidel };
 
+/// Regra do detector de velocidade (ver SimParams::speedRule).
+enum class SpeedRule : uint8_t { Legacy = 0, V2 = 1 };
+
 struct SimParams {
     // ----- Geometria e massa -----
     double voxelSize = 0.1;     ///< aresta do voxel [m]
@@ -70,7 +73,21 @@ struct SimParams {
     double rampTime = 0.25;    ///< rampa suave para ligar os músculos [s]
 
     // ----- Detectores de trapaça / instabilidade -----
-    double maxSpeed = 25.0;       ///< acima disso é explosão numérica (chicotes legítimos chegam a ~10 m/s) [m/s]
+    /// Regra do detector de velocidade (docs/AUDITORIA_TERRENO_2026-11-23.md, §3 e §4):
+    ///   Legacy (padrão, TODAS as rodadas até 22/11): um ponto acima de `maxSpeed` invalida a avaliação.
+    ///   V2: o limite de `maxSpeed` vira só uma MÉTRICA (`EvalResult::spikeFrames`); invalida
+    ///       (a) NaN/inf e voxel invertido, como antes; (b) um ponto acima de `explosionSpeed` (explosão
+    ///       numérica de verdade); (c) velocidade horizontal do centro de massa, em janelas de `comWindow`
+    ///       segundos depois do assentamento, acima de `comMaxSpeed` (ganho de distância impossível: o que
+    ///       importa para a nota). Motivo: os corpos vibram a 15 a 19 m/s mesmo na planície e, ao bater num
+    ///       obstáculo, um pico de 2 a 3 ms cruzava 25 m/s sem mexer no centro de massa (falso positivo).
+    SpeedRule speedRule = SpeedRule::Legacy;
+    /// Legacy: acima disso é explosão numérica. V2: limiar do "pico" contado como métrica. Os campeões
+    /// vibram a 15 a 19 m/s na planície (medido em 19 e 23/11; o comentário antigo dizia ~10 m/s).
+    double maxSpeed = 25.0;       ///< [m/s]
+    double explosionSpeed = 60.0; ///< V2: acima disso é explosão numérica (a 60 m/s um ponto anda 2,5 cm por sub-passo) [m/s]
+    double comWindow = 0.5;       ///< V2: janela da velocidade média do centro de massa [s]
+    double comMaxSpeed = 5.0;     ///< V2: velocidade horizontal média do centro de massa acima disso é impossível [m/s]
     double minVolumeRatio = 0.15; ///< voxel com volume < 15% do de repouso está "invertido"
 };
 

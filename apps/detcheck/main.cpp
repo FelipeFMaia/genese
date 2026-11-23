@@ -11,6 +11,7 @@
 //      um .jsonl (ex.: runs/X/best.jsonl), avaliados como na evolução
 //      (Evolution::evaluateOne), o que exercita também a CPPN e a expressão do corpo.
 // Uso:  genese-detcheck [arquivo.jsonl] [--max 3] [--duration 5] [--track-seed N]
+//   --speed-rule legacy|v2: regra do detector de velocidade (padrão legacy).
 //   --track-seed N: avalia os genomas na PISTA com obstáculos de semente N (e as criaturas feitas à mão
 //   também), em vez da planície; exercita o contato com o terreno nativo × WASM.
 // Rodar a versão nativa e a WASM (node build-wasm/genese-detcheck.js ...) e
@@ -50,8 +51,10 @@ int main(int argc, char** argv) {
     int maxN = 3;
     double duration = 5.0;
     int trackSeed = 0;
+    bool speedV2 = false;  // --speed-rule v2 (SimParams::speedRule)
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc) { trackSeed = std::atoi(argv[++i]); continue; }
+        if (!std::strcmp(argv[i], "--speed-rule") && i + 1 < argc) { speedV2 = !std::strcmp(argv[++i], "v2"); continue; }
         if (!std::strcmp(argv[i], "--max") && i + 1 < argc) maxN = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--duration") && i + 1 < argc) duration = std::atof(argv[++i]);
         else path = argv[i];
@@ -59,6 +62,7 @@ int main(int argc, char** argv) {
 
     // ---- 1. Criaturas feitas à mão: só física + controle de nível 1 ----
     SimParams p;
+    if (speedV2) p.speedRule = SpeedRule::V2;
     const WorldParams w = trackSeed > 0 ? trackWorld(static_cast<uint64_t>(trackSeed)) : worldByName("plains");
     for (const char* nome : {"lagarta", "quadrupede", "bloco"}) {
         SoftBody b(presets::byName(nome), p, defaultController(p));
@@ -73,6 +77,7 @@ int main(int argc, char** argv) {
     cfg.body.minFill = 0.0;  // genomas de arquivo: não aplicar o piso de tamanho
     cfg.evalDuration = duration;
     cfg.world = w;
+    cfg.sim = p;  // a mesma regra do detector (--speed-rule)
     std::ifstream f(path);
     if (!f) { std::fprintf(stderr, "não abriu %s\n", path.c_str()); return 1; }
     std::string line;

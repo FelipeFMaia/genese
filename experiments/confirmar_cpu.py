@@ -98,7 +98,8 @@ def main():
     print("%s: %d campeões distintos + %d da população final; avaliando na CPU e na GPU..."
           % (pasta, n_campeoes, len(itens) - n_campeoes), flush=True)
     saida = subprocess.run([BIN, tmp, "--csv", "--max", str(len(itens)), "--threads", threads,
-                            "--duration", cfg.get("duration", "20"), "--world", cfg.get("world", "plains")],
+                            "--duration", cfg.get("duration", "20"), "--world", cfg.get("world", "plains"),
+                            "--speed-rule", cfg.get("speedRule", "legacy")],  # a regra do detector da rodada (config.txt)
                            capture_output=True, text=True)
     os.remove(tmp)
     if saida.returncode != 0:

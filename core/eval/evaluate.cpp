@@ -113,11 +113,32 @@ bool Evaluation::step() {
     if (!body_.allFinite()) { r_.valid = false; r_.reason = "NaN/inf na simulação"; done_ = true; return false; }
     const double vmax = body_.maxSpeed();
     r_.maxSpeedSeen = std::max(r_.maxSpeedSeen, vmax);
-    if (vmax > params_.maxSpeed) { r_.valid = false; r_.reason = "velocidade impossível"; done_ = true; return false; }
+    const bool v2 = params_.speedRule == SpeedRule::V2;
+    if (v2) {
+        // Regra V2: o limite de maxSpeed é só métrica; só a explosão de verdade (explosionSpeed) invalida.
+        if (vmax > params_.maxSpeed) ++r_.spikeFrames;
+        if (vmax > params_.explosionSpeed) { r_.valid = false; r_.reason = "explosão numérica"; done_ = true; return false; }
+    } else if (vmax > params_.maxSpeed) {
+        r_.valid = false; r_.reason = "velocidade impossível"; done_ = true; return false;
+    }
     if (f % kVolumeCheckEvery == 0) {
         const double mv = body_.minVolumeRatio();
         r_.minVolumeSeen = std::min(r_.minVolumeSeen, mv);
         if (mv < params_.minVolumeRatio) { r_.valid = false; r_.reason = "voxel invertido"; done_ = true; return false; }
+    }
+    // Ganho de distância impossível: velocidade horizontal MÉDIA do centro de massa em janelas de comWindow
+    // segundos, contadas a partir do fim do assentamento (as mesmas janelas na GPU). Mede-se sempre (métrica);
+    // só a regra V2 invalida. Um catapultamento que dá nota é pego aqui; um pico de um ponto, não.
+    {
+        const int winFrames = std::max(1, static_cast<int>(std::lround(params_.comWindow / params_.frameDt)));
+        if (f == settleFrames_) winCom_ = com;
+        else if (f > settleFrames_ && (f - settleFrames_) % winFrames == 0) {
+            const double wx = com.x - winCom_.x, wz = com.z - winCom_.z;
+            const double sp = std::sqrt(wx * wx + wz * wz) / (winFrames * params_.frameDt);
+            r_.maxComWindowSpeed = std::max(r_.maxComWindowSpeed, sp);
+            winCom_ = com;
+            if (v2 && sp > params_.comMaxSpeed) { r_.valid = false; r_.reason = "ganho de distância impossível"; done_ = true; return false; }
+        }
     }
 
     if (rec_ && f % rec_->everyNFrames == 0) recordFrame(body_, *rec_);

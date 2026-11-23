@@ -49,4 +49,15 @@ if [ -f web/viewer/wasm/genese-live.mjs ]; then
     if diff "$TMP/nat_live.txt" "$TMP/web_live.txt" > "$TMP/diff.txt"; then echo "OK (ao vivo, $1, pista $2): LiveCreature = nativo, bit a bit"; else echo "FALHOU (ao vivo, $1, pista $2)"; cat "$TMP/diff.txt"; exit 1; fi
   done
 fi
+# (5) o detector de velocidade V2 (SimParams::speedRule): nativo × WASM na planície e na pista, e o ao vivo.
+for tk in 0 7; do
+  ${BUILD:-build}/genese-detcheck "$TMP/g.jsonl" --max 2 --duration "$DUR" --track-seed "$tk" --speed-rule v2 | grep '^genoma' > "$TMP/nativo_v2.txt"
+  node ${WASM_BUILD:-build-wasm}/genese-detcheck.js "$TMP/g.jsonl" --max 2 --duration "$DUR" --track-seed "$tk" --speed-rule v2 | grep '^genoma' > "$TMP/wasm_v2.txt"
+  if diff "$TMP/nativo_v2.txt" "$TMP/wasm_v2.txt" > "$TMP/diff.txt"; then echo "OK (regra V2, pista $tk): nativo e WASM idênticos bit a bit"; else echo "FALHOU (regra V2, pista $tk)"; cat "$TMP/diff.txt"; exit 1; fi
+  if [ -f web/viewer/wasm/genese-live.mjs ]; then
+    { if [ "$tk" != 0 ]; then sed -E 's/ pes=.*(obst=[0-9]+ maxx=[^ ]+)$/ \1/' "$TMP/nativo_v2.txt"; else sed -E 's/ pes=.*//' "$TMP/nativo_v2.txt"; fi; } > "$TMP/nat_live2.txt"
+    node tests/live_wasm.mjs "$TMP/g.jsonl" 2 "$DUR" "$tk" v2 > "$TMP/web_live2.txt"
+    if diff "$TMP/nat_live2.txt" "$TMP/web_live2.txt" > "$TMP/diff.txt"; then echo "OK (ao vivo, regra V2, pista $tk): LiveCreature = nativo, bit a bit"; else echo "FALHOU (ao vivo, V2, pista $tk)"; cat "$TMP/diff.txt"; exit 1; fi
+  fi
+done
 rm -rf "$TMP"
