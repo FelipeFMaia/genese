@@ -24,9 +24,12 @@
 //         passar por ela? (b) poço de 1 m de profundidade com o corpo dentro: consegue escalar a
 //         parede e sair? Saída: <prefixo>_parede.csv.
 //
-// Uso:  genese-trackcal --bodies lista.txt --out runs/trackcal/cal [--phase rot|obst|wall|speed|all]
+// Uso:  genese-trackcal --bodies lista.txt --out runs/trackcal/cal [--phase rot|obst|wall|speed|bank|all]
 //                       [--k 5] [--threads 1] [--limit-bodies N] [--speed-rule legacy|v2] [--explosion-speed M/S]
 //                       [--start-flats 1.5,1.65,1.8,1.95,2.1] [--types degrau,cerca,buraco,lombada]
+//   bank:  (E-0 da auditoria e banco de teste) cada corpo (na rotação escolhida) em cada uma das --bank pistas do banco
+//         `testTrackSeed(0..N−1)` (makeTrack com o TrackSpec de --spec: calibrated|default|flat), 20 s, CPU double. Saída: <prefixo>_banco.csv
+//         (corpo, pista, nota, validade, obstáculos vencidos, picos...), a entrada de analysis/e0_variancia.py.
 //   speed: (só V2, medição 4.3.6 da auditoria) para cada corpo, na planície e em 4 obstáculos médios, SEM invalidar por velocidade
 //         (teto de explosão e do centro de massa desligados): maior velocidade de ponto, quadros acima de 25 m/s e maior
 //         velocidade do centro de massa em janelas de 0,5 s. Fixa os limiares de 60 m/s e 5 m/s. Saída: <prefixo>_speed.csv.
@@ -150,6 +153,8 @@ int main(int argc, char** argv) {
     double explosionSpeed = -1.0;  // --explosion-speed (V2): teto de explosão; <0 = o padrão de SimParams
     std::vector<double> startFlats;  // --start-flats: réplicas = fases de contato
     std::set<std::string> onlyTypes;
+    int bank = 20;                  // --bank N: nº de pistas do banco de teste (fase bank)
+    std::string specName = "calibrated";  // --spec default|calibrated|flat: TrackSpec das pistas da fase bank
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
         if (!std::strcmp(argv[i], "--bodies")) bodiesFile = next();
@@ -160,6 +165,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--limit-bodies")) limit = std::atoi(next());
         else if (!std::strcmp(argv[i], "--speed-rule")) speedV2 = !std::strcmp(next(), "v2");
         else if (!std::strcmp(argv[i], "--explosion-speed")) explosionSpeed = std::atof(next());
+        else if (!std::strcmp(argv[i], "--bank")) bank = std::max(1, std::atoi(next()));
+        else if (!std::strcmp(argv[i], "--spec")) specName = next();
         else if (!std::strcmp(argv[i], "--start-flats")) { for (const std::string& t : split(next(), ',')) startFlats.push_back(std::atof(t.c_str())); }
         else if (!std::strcmp(argv[i], "--types")) { for (const std::string& t : split(next(), ',')) onlyTypes.insert(t); }
         else { std::fprintf(stderr, "argumento desconhecido: %s\n", argv[i]); return 1; }
@@ -213,7 +220,7 @@ int main(int argc, char** argv) {
 
     // ---- 2. Rotação, escolhida NA PLANÍCIE ------------------------------------------------
     const std::string rotPath = outPrefix + "_rot.csv";
-    if (phase == "rot" || phase == "obst" || phase == "wall" || phase == "speed" || phase == "all") {
+    if (phase == "rot" || phase == "obst" || phase == "wall" || phase == "speed" || phase == "bank" || phase == "all") {
         std::string header;
         std::set<std::string> done = doneKeys(rotPath, 2, header);
         const std::string hdr = "corpo,rot,dx_mais_x,fitness,valido,voxels,altura_cm,comprimento_cm";
@@ -350,6 +357,38 @@ int main(int argc, char** argv) {
         }
     }
 
+    // ---- 3c. Banco de pistas de teste (E-0 e etapa 4) --------------------------------------------
+    if (phase == "bank") {
+        TrackSpec bspec = specName == "default" ? TrackSpec() : calibratedTrackSpec();
+        const std::string path = outPrefix + "_banco.csv";
+        std::string header;
+        std::set<std::string> done = doneKeys(path, 2, header);
+        std::vector<std::pair<size_t, int>> jobs;
+        for (size_t b = 0; b < bodies.size(); ++b)
+            for (int j = 0; j < bank; ++j)
+                if (!done.count(bodies[b].label + "|" + std::to_string(j) + "|")) jobs.push_back({b, j});
+        std::printf("banco: %zu simulações a fazer (spec %s)\n", jobs.size(), specName.c_str());
+        if (!jobs.empty()) {
+            std::FILE* out = openCsv(path, "corpo,pista,semente,rot,valido,nota,obstaculos,max_com_x,spikes,vmax,com_janela_max,motivo");
+            runJobs(jobs.size(), threads, out, mu, "banco", [&](size_t j) {
+                const Body& b = bodies[jobs[j].first];
+                const int tj = jobs[j].second;
+                const uint64_t seed = testTrackSeed(tj);
+                WorldParams w = worldByName("plains");
+                w.name = "track";
+                if (specName == "flat") { Terrain t = makeFlat(bspec); t.seed = seed; w.terrain = std::make_shared<Terrain>(std::move(t)); }
+                else w.terrain = std::make_shared<Terrain>(makeTrack(seed, bspec));
+                const TrackProbe pr = probeOnTerrain(b.grid, b.ctrl, sim, w, duration);
+                char buf[300];
+                std::snprintf(buf, sizeof buf, "%s,%d,%llu,%d,%d,%.4f,%d,%.4f,%d,%.3f,%.3f,%s", b.label.c_str(), tj, static_cast<unsigned long long>(seed), b.rot,
+                              pr.result.valid ? 1 : 0, pr.result.fitness, pr.result.obstaclesPassed, pr.maxComX, pr.result.spikeFrames,
+                              pr.result.maxSpeedSeen, pr.result.maxComWindowSpeed, pr.result.valid ? "ok" : pr.result.reason.c_str());
+                return std::string(buf);
+            });
+            std::fclose(out);
+        }
+    }
+
     // ---- 4. Abuso da parede ----------------------------------------------------------------
     if (phase == "wall" || phase == "all") {
         const std::string path = outPrefix + "_parede.csv";
@@ -393,6 +432,6 @@ int main(int argc, char** argv) {
             std::fclose(out);
         }
     }
-    std::printf("pronto: %s_{rot,obst,parede,speed}.csv\n", outPrefix.c_str());
+    std::printf("pronto: %s_{rot,obst,parede,speed,banco}.csv\n", outPrefix.c_str());
     return 0;
 }

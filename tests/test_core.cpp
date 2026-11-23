@@ -36,6 +36,7 @@
 #include "eval/evaluate.hpp"
 #include "eval/terrain_probe.hpp"
 #include "evo/neat.hpp"
+#include "evo/run_config.hpp"
 #include "genome/cppn.hpp"
 #include "io/md5.hpp"
 #include "math/detmath.hpp"
@@ -1385,6 +1386,43 @@ static void testTrackNormalize() {
 }
 
 // -----------------------------------------------------------------------------
+// Etapa 4: banco de pistas de teste (20 pistas inéditas, faixa disjunta do treino) e leitor do config.txt
+// -----------------------------------------------------------------------------
+static void testTrackBank() {
+    std::printf("[terreno 4] Banco de pistas de teste: determinístico, distinto, disjunto; config.txt reproduz a rodada\n");
+    const TrackSpec cal = calibratedTrackSpec();
+    std::vector<uint64_t> hashes;
+    bool det = true, disjoint = true, nonflat = true;
+    for (int j = 0; j < 20; ++j) {
+        const uint64_t sd = testTrackSeed(j);
+        const Terrain a = makeTrack(sd, cal), b = makeTrack(sd, cal);
+        det = det && a.height == b.height && a.obstacles.size() == b.obstacles.size();
+        disjoint = disjoint && (sd >> 60) == 3u && sd != validationTrackSeed(j) && (trackSeedForGeneration(12, j) >> 60) != 3u;
+        nonflat = nonflat && !a.obstacles.empty();
+        uint64_t h = 1469598103934665603ULL;
+        for (double v : a.height) { uint64_t u; std::memcpy(&u, &v, 8); h = (h ^ u) * 1099511628211ULL; }
+        hashes.push_back(h);
+    }
+    std::sort(hashes.begin(), hashes.end());
+    CHECK(det, "o banco de pistas tem de ser determinístico");
+    CHECK(disjoint && nonflat, "o banco (marca 0x3) é disjunto do treino (0x1) e da validação (0x2) e tem obstáculos");
+    CHECK(std::adjacent_find(hashes.begin(), hashes.end()) == hashes.end(), "as 20 pistas do banco têm de ser distintas");
+    // O config.txt de uma rodada com pista por geração reconstrói o TrackSpec (17 dígitos) e o braço (plano ou não) sem perda.
+    std::map<std::string, std::string> c;
+    char buf[64];
+    auto put = [&](const char* k, double v) { std::snprintf(buf, sizeof buf, "%.17g", v); c[k] = buf; };
+    c["trackPerGen"] = "1"; c["trackFlat"] = "1"; c["speedRule"] = "v2"; c["seed"] = "12"; c["grid"] = "10"; c["duration"] = "20";
+    put("trackSpec.startFlat", cal.startFlat); put("trackSpec.stepMax", cal.stepMax); put("trackSpec.holeMin", cal.holeMin); put("comMaxSpeed", 4.5);
+    EvoConfig cfg;
+    const bool track = applyRunConfig(c, cfg);
+    CHECK(track && cfg.trackFlat && cfg.sim.speedRule == SpeedRule::V2 && cfg.trackSpec.startFlat == cal.startFlat &&
+              cfg.trackSpec.stepMax == cal.stepMax && cfg.trackSpec.holeMin == cal.holeMin && cfg.sim.comMaxSpeed == 4.5 && cfg.seed == 12,
+          "o config.txt deveria reproduzir o TrackSpec, o braço plano, a regra do detector e a semente");
+    const std::shared_ptr<const Terrain> flat = trackOf(cfg, testTrackSeed(0));
+    CHECK(flat->obstacles.empty() && flat->seed == testTrackSeed(0), "TR0: a pista do banco é plana, com a semente registrada");
+}
+
+// -----------------------------------------------------------------------------
 // Detector de velocidade V2 (docs/AUDITORIA_TERRENO_2026-11-23.md, §4.3)
 // -----------------------------------------------------------------------------
 namespace {
@@ -1578,6 +1616,7 @@ int main(int argc, char** argv) {
     if (want("testTerrainCalibration")) testTerrainCalibration();
     if (want("testTrackPerGen")) testTrackPerGen();
     if (want("testTrackNormalize")) testTrackNormalize();
+    if (want("testTrackBank")) testTrackBank();
     if (want("testSpeedV2")) testSpeedV2();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

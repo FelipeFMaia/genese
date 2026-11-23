@@ -15,6 +15,13 @@
 //   --speed-rule legacy|v2: regra do detector de velocidade (SimParams::speedRule; padrão legacy), na CPU e na GPU.
 //   --world W:   mundo da rodada (plains, ice, moon, track). Padrão: plains.
 //   --track-seed N: pista com obstáculos gerada pela semente N (terreno; ver terrain.hpp).
+//   --config runs/X/config.txt: aplica o que a RODADA gravou e muda a avaliação (grade, queda radial, força do músculo, duração, regra do
+//               detector de velocidade e, com --track-per-gen, o TrackSpec e se a pista é plana): evolução/core/run_config.hpp.
+//   --track-spec default|calibrated|flat: o TrackSpec das pistas de --bank/--track-seeds (sem --config; padrão: o do config ou calibrated).
+//   --track-seeds a,b,c / --bank N: MODO PISTAS (etapa 4 do terreno): cada genoma é avaliado em CADA pista (as sementes dadas, ou as N do
+//               banco de teste `testTrackSeed(0..N−1)`, faixa disjunta do treino) na CPU (double) e na GPU (float, um perfil por criatura),
+//               com a saída em CSV longo: genoma, pista, nota/validade/picos/obstáculos de cada lado. Sem threads em comum: o resultado é
+//               o mesmo com 1 ou N threads (cada simulação é independente).
 //   --mixed-test: SÓ GPU. Verifica o terreno POR CRIATURA: avalia o arquivo todo num único lote
 //               em que a criatura k anda na pista de semente 1 + k % 4 (e uma em cada 5 em chão
 //               plano) e confere se a nota, o maxComX e os obstáculos são idênticos aos de
@@ -32,6 +39,7 @@
 #include <vector>
 
 #include "evo/neat.hpp"
+#include "evo/run_config.hpp"
 #include "gpu_eval.hpp"
 
 using namespace genese;
@@ -40,6 +48,10 @@ int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "uso: genese-gpu-check arquivo.jsonl [--max 16] [--duration 20]\n"); return 1; }
     int maxN = 16;
     bool gpuOnly = false, csv = false, mixedTest = false;
+    std::vector<uint64_t> trackSeeds;
+    std::string trackSpecName;
+    int bank = 0;
+    std::string configPath;
     int threads = static_cast<int>(std::thread::hardware_concurrency());
     EvoConfig cfg;
     cfg.body.resolution = 10;
@@ -54,10 +66,31 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--world") && i + 1 < argc) cfg.world = worldByName(argv[++i]);  // mundo da rodada
         else if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc)
             cfg.world = trackWorld(std::strtoull(argv[++i], nullptr, 10));
+        else if (!std::strcmp(argv[i], "--config") && i + 1 < argc) configPath = argv[++i];
+        else if (!std::strcmp(argv[i], "--track-spec") && i + 1 < argc) trackSpecName = argv[++i];
+        else if (!std::strcmp(argv[i], "--bank") && i + 1 < argc) bank = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--track-seeds") && i + 1 < argc) {
+            std::string tok, all = std::string(argv[++i]) + ",";
+            for (char ch : all) { if (ch == ',') { if (!tok.empty()) trackSeeds.push_back(std::strtoull(tok.c_str(), nullptr, 10)); tok.clear(); } else tok += ch; }
+        }
         else if (!std::strcmp(argv[i], "--speed-rule") && i + 1 < argc) cfg.sim.speedRule = !std::strcmp(argv[++i], "v2") ? SpeedRule::V2 : SpeedRule::Legacy;
         else if (!std::strcmp(argv[i], "--threads") && i + 1 < argc) threads = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--replicas") && i + 1 < argc) cfg.gpuReplicas = std::max(1, std::atoi(argv[++i]));
     }
+    if (!configPath.empty()) {  // o config da rodada manda, mas as opções explícitas da linha de comando valem se vierem DEPOIS (aqui: o config só preenche)
+        EvoConfig fromRun;
+        applyRunConfig(readRunConfig(configPath), fromRun);
+        const double dur = cfg.evalDuration;
+        cfg.body = fromRun.body; cfg.body.minFill = 0.0;  // genomas de arquivo: não aplicar o piso
+        cfg.sim = fromRun.sim; cfg.trackSpec = fromRun.trackSpec; cfg.trackFlat = fromRun.trackFlat; cfg.seed = fromRun.seed;
+        if (fromRun.world.terrain || fromRun.trackPerGen > 0) cfg.world.name = "track";
+        cfg.evalDuration = fromRun.evalDuration > 0 ? fromRun.evalDuration : dur;
+        if (trackSpecName.empty()) trackSpecName = fromRun.trackPerGen > 0 ? (fromRun.trackFlat ? "flat" : "config") : "default";
+    }
+    if (trackSpecName == "calibrated") cfg.trackSpec = calibratedTrackSpec();
+    else if (trackSpecName == "flat") { if (configPath.empty()) cfg.trackSpec = calibratedTrackSpec(); cfg.trackFlat = true; }
+    else if (trackSpecName == "default") cfg.trackSpec = TrackSpec();
+    if (bank > 0) for (int j = 0; j < bank; ++j) trackSeeds.push_back(testTrackSeed(j));
     std::vector<Individual> cpu, gpu;
     std::ifstream f(argv[1]);
     std::string line;
@@ -67,6 +100,42 @@ int main(int argc, char** argv) {
         if (g == std::string::npos || !Genome::fromJson(line.substr(g + 9), ind.genome)) continue;
         cpu.push_back(ind);
         gpu.push_back(ind);
+    }
+    if (!trackSeeds.empty()) {  // MODO PISTAS: genoma × pista, CPU double e GPU float
+        std::vector<std::shared_ptr<const Terrain>> tr;
+        for (uint64_t sd : trackSeeds) tr.push_back(trackOf(cfg, sd));
+        const size_t G = cpu.size(), T = tr.size(), n = G * T;
+        std::vector<Individual> ec(n), eg(n);
+        for (size_t k = 0; k < n; ++k) { ec[k].genome = cpu[k / T].genome; eg[k].genome = cpu[k / T].genome; }
+        cfg.world.terrain = tr[0];  // só para a GPU saber que é terreno (limite de velocidade); cada criatura leva a sua pista
+        if (threads < 1) threads = 1;
+        std::atomic<size_t> next{0};
+        std::vector<std::thread> pool;
+        for (int t = 0; t < threads; ++t)
+            pool.emplace_back([&]() {
+                for (size_t k = next++; k < n; k = next++) {
+                    EvoConfig c1 = cfg;
+                    c1.world.terrain = tr[k % T];
+                    Evolution::evaluateOne(ec[k], c1);
+                }
+            });
+        for (auto& th : pool) th.join();
+        std::string info;
+        if (!gpu::available(&info)) { std::fprintf(stderr, "sem GPU\n"); return 1; }
+        std::vector<Individual*> ptrs;
+        std::vector<const Terrain*> per;
+        for (size_t k = 0; k < n; ++k) { ptrs.push_back(&eg[k]); per.push_back(tr[k % T].get()); }
+        if (!gpu::evaluateIndividualsOnTracks(ptrs, cfg, per)) { std::fprintf(stderr, "a GPU falhou\n"); return 1; }
+        std::printf("genoma,pista,nota_cpu,nota_gpu,valido_cpu,valido_gpu,motivo_cpu,motivo_gpu,picos_cpu,picos_gpu,obst_cpu,obst_gpu,maxcomx_cpu,maxcomx_gpu,vmax_cpu,comjan_cpu,comjan_gpu\n");
+        for (size_t k = 0; k < n; ++k) {
+            const EvalResult& a = ec[k].metrics;
+            const EvalResult& b = eg[k].metrics;
+            std::printf("%zu,%llu,%.17g,%.17g,%d,%d,%s,%s,%d,%d,%d,%d,%.6f,%.6f,%.3f,%.4f,%.4f\n", k / T, static_cast<unsigned long long>(trackSeeds[k % T]),
+                        ec[k].fitness, eg[k].fitness, ec[k].valid ? 1 : 0, eg[k].valid ? 1 : 0, ec[k].valid ? "ok" : ec[k].reason.c_str(),
+                        eg[k].valid ? "ok" : eg[k].reason.c_str(), a.spikeFrames, b.spikeFrames, a.obstaclesPassed, b.obstaclesPassed,
+                        a.valid ? a.maxComX : 0.0, b.valid ? b.maxComX : 0.0, a.maxSpeedSeen, a.maxComWindowSpeed, b.maxComWindowSpeed);
+        }
+        return 0;
     }
     if (mixedTest) {
         std::string info;
