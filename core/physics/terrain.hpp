@@ -71,6 +71,28 @@ struct TrackSpec {
     double easy = 0.2;
 };
 
+/// TrackSpec CALIBRADA pela medição de docs/DIARIO.md (2026-11-23, etapas 1 e 2 do plano do terreno;
+/// `genese-trackcal` + `analysis/trackcal.py`). Critério fixado ANTES de ver os dados (Auditor): para
+/// cada tipo de obstáculo, a curva "taxa de sucesso × tamanho" é a MEDIANA, entre 8 campeões da
+/// planície (E2), das taxas de K = 5 perturbações de frequência; tamanho mínimo = onde a curva cruza
+/// 80%, máximo = onde cruza 10% (interpolação linear entre os tamanhos medidos). Medido (cm):
+///   degrau 5,6–7,7; cerca 5,6–9,4; buraco 23,3–37,5; lombada 2,8–7,7.
+/// ATENÇÃO (ver o DIARIO): nessa medição "não passou" inclui as simulações INVALIDADAS pelo anti-trapaça
+/// (velocidade > 25 m/s no primeiro contato; 30 a 78% das simulações de 7 dos 8 campeões), então estes
+/// intervalos são os do critério à risca e PROVISÓRIOS até a decisão sobre o atrito de parede. O início
+/// plano de 1,5 m é o da ESPEC; a medição usou 1,0 m. Os demais campos (espessura da cerca, fundo do
+/// buraco, vão entre obstáculos, `easy`) continuam os do `TrackSpec` padrão. O padrão NÃO mudou
+/// (`TrackSpec()` e a pista `--world track` das rodadas antigas são os mesmos).
+inline TrackSpec calibratedTrackSpec() {
+    TrackSpec s;
+    s.startFlat = 1.5;
+    s.stepMin = 0.056, s.stepMax = 0.077;
+    s.fenceMin = 0.056, s.fenceMax = 0.094;
+    s.holeMin = 0.233, s.holeMax = 0.375;
+    s.bumpMin = 0.028, s.bumpMax = 0.077;
+    return s;
+}
+
 /// Gera uma pista a partir da semente (determinístico: mesma semente, mesma pista).
 Terrain makeTrack(uint64_t seed, const TrackSpec& spec = TrackSpec());
 

@@ -41,10 +41,12 @@ def cruza(tams, curva, alvo):
 
 linhas = list(csv.DictReader(open(PREFIXO + '_obst.csv')))
 por = defaultdict(lambda: defaultdict(list))  # tipo -> (corpo,tamanho) -> [passou]
+val = defaultdict(lambda: defaultdict(list))  # tipo -> (corpo,tamanho) -> [(passou, válido)]  (sensibilidade)
 tipos = []
 corpos = []
 for r in linhas:
     por[r['tipo']][(r['corpo'], float(r['tamanho_m']))].append(int(r['passou']))
+    val[r['tipo']][(r['corpo'], float(r['tamanho_m']))].append((int(r['passou']), int(r['valido'])))
     if r['tipo'] not in tipos: tipos.append(r['tipo'])
     if r['corpo'] not in corpos: corpos.append(r['corpo'])
 champs = [c for c in corpos if eh_campeao(c)]
@@ -72,6 +74,25 @@ for tipo in tipos:
         resumo[tipo] = (tmin, tmax)
     else:
         print('-> (faltam dados para alguns tamanhos; critério adiado)')
+    # ---- Sensibilidade (NÃO é o critério): o anti-trapaça (velocidade > 25 m/s) invalida muitas simulações
+    # logo no primeiro contato com o obstáculo; a curva do critério (inválido = falha, como na evolução, que
+    # dá nota 0) mistura "não consegue subir" com "o contato catapulta um ponto". Aqui: a fração de
+    # simulações inválidas (mediana entre campeões) e a curva CONDICIONAL ao ser válida.
+    inval, cond = [], []
+    for t in tams:
+        fi, fc = [], []
+        for c in champs:
+            rs = val[tipo].get((c, t), [])
+            if not rs: continue
+            fi.append(sum(1 for _, v in rs if not v) / len(rs))
+            ok = [p_ for p_, v in rs if v]
+            if ok: fc.append(sum(ok) / len(ok))
+        inval.append(median(fi) if fi else float('nan'))
+        cond.append(median(fc) if fc else float('nan'))
+    print('inválidos (med.) ' + ' '.join(f'{x*100:5.0f}%' for x in inval))
+    print('mediana | válido ' + ' '.join(f'{x*100:5.0f}%' for x in cond))
+    if all(x == x for x in cond):
+        print(f'   (sensibilidade) mínimo {cruza(tams, cond, ALVO_MIN)[1]}; máximo {cruza(tams, cond, ALVO_MAX)[1]}')
     try:
         import matplotlib
         matplotlib.use('Agg')

@@ -1023,6 +1023,23 @@ static void testTerrainCalibration() {
         CHECK(w.maxComX < wall.terrain->obstacles[0].xEnd, "%s: não deveria passar por uma parede de 1 m (x máx. %.2f)", nome.c_str(), w.maxComX);
         CHECK(h.maxComYLate < -0.2, "%s: não deveria escapar do poço de 1 m (y tardio %.2f)", nome.c_str(), h.maxComYLate);
     }
+
+    // (d) A TrackSpec calibrada: o padrão não mudou; as pistas dela respeitam os intervalos medidos
+    //     (degrau e cerca em altura, buraco em largura de fato, múltiplo da célula de 5 cm) e começam em 1,5 m.
+    const TrackSpec def, cal = calibratedTrackSpec();
+    CHECK(def.startFlat == 1.0 && def.stepMax == 0.15 && def.holeMax == 0.40, "o TrackSpec padrão não pode mudar (pistas das rodadas antigas)");
+    CHECK(cal.startFlat == 1.5 && cal.stepMax == 0.077 && cal.holeMin == 0.233, "valores da TrackSpec calibrada");
+    for (uint64_t sd = 1; sd <= 20; ++sd) {
+        const Terrain t = makeTrack(sd, cal);
+        CHECK(std::fabs(t.obstacles[0].xStart - 1.5) < 0.051, "o 1º obstáculo começa em ~1,5 m (semente %llu)", static_cast<unsigned long long>(sd));
+        for (const Obstacle& o : t.obstacles) {
+            const double a = std::fabs(o.size);
+            if (o.kind == Obstacle::Kind::Step) CHECK(a >= cal.stepMin - 1e-9 && a <= cal.stepMax + 1e-9, "degrau fora do intervalo: %.3f", a);
+            if (o.kind == Obstacle::Kind::Fence) CHECK(a >= cal.fenceMin - 1e-9 && a <= cal.fenceMax + 1e-9, "cerca fora do intervalo: %.3f", a);
+            if (o.kind == Obstacle::Kind::Gap) CHECK(a >= cal.holeMin - 0.05 && a <= cal.holeMax + 0.05, "buraco fora do intervalo: %.3f", a);
+            if (o.kind == Obstacle::Kind::Bumps) CHECK(a >= cal.bumpMin - 1e-9 && a <= cal.bumpMax + 1e-9, "lombada fora do intervalo: %.3f", a);
+        }
+    }
 }
 
 // -----------------------------------------------------------------------------
