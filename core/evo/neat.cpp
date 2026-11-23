@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <numeric>
 #include <set>
@@ -131,7 +132,69 @@ void Evolution::evaluateAll(std::vector<Individual*>& todo) {
 // -----------------------------------------------------------------------------
 // Construção
 // -----------------------------------------------------------------------------
-Evolution::Evolution(const EvoConfig& cfg) : cfg_(cfg), rng_(cfg.seed, 7u) {}
+Evolution::Evolution(const EvoConfig& cfg) : cfg_(cfg), rng_(cfg.seed, 7u) {
+    // Pista por geração (--track-per-gen): a reavaliação dos pais é a própria fonte de variação (a pista
+    // muda a cada geração), o recorde vem das pistas de validação e não da auditoria por perturbação, e
+    // as pistas de validação são criadas uma vez. Nada disso acontece com a opção desligada.
+    if (cfg_.trackPerGen > 0 && cfg_.selection != Selection::Afpo) {
+        std::fprintf(stderr, "AVISO: trackPerGen só vale com a seleção AFPO; ignorado.\n");
+        cfg_.trackPerGen = 0;
+    }
+    if (cfg_.trackPerGen > 0) {
+        cfg_.reevalSurvivors = true;
+        cfg_.robustRecordK = 0;
+        for (int j = 0; j < std::max(1, cfg_.trackValidation); ++j)
+            valTracks_.push_back(std::make_shared<Terrain>(makeTrack(validationTrackSeed(j), cfg_.trackSpec)));
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Notas de um indivíduo nas pistas FIXAS de validação (--track-per-gen). O recorde da rodada é a média
+// destas notas: pistas em que ele NÃO foi selecionado (as de treino mudam a cada geração), e que são as
+// mesmas em toda rodada, para o recorde ser comparável entre gerações. Cada pista é independente das
+// outras, então o resultado não depende do nº de threads. As simulações não entram em evaluations_.
+// -----------------------------------------------------------------------------
+std::vector<double> Evolution::validateOnTracks(const Individual& ind) {
+    const size_t n = valTracks_.size();
+    std::vector<double> notes(n, 0.0);
+    auto one = [&](size_t j, bool allowBatch) {
+        EvoConfig c = cfg_;
+        c.world.terrain = valTracks_[j];
+        Individual copy;
+        copy.genome = ind.genome;
+        copy.id = ind.id;
+        std::vector<Individual*> v{&copy};
+        if (!(allowBatch && c.batchEvaluator && c.batchEvaluator(v, c))) evaluateOne(copy, c);
+        notes[j] = copy.valid ? copy.fitness : 0.0;
+    };
+    if (cfg_.trackBatchEvaluator) {
+        // Um lote só: n cópias do indivíduo, cada uma com a sua pista de validação (um perfil por criatura na GPU).
+        std::vector<Individual> copies(n);
+        std::vector<Individual*> v;
+        std::vector<const Terrain*> terr;
+        for (size_t j = 0; j < n; ++j) {
+            copies[j].genome = ind.genome;
+            copies[j].id = ind.id;
+            v.push_back(&copies[j]);
+            terr.push_back(valTracks_[j].get());
+        }
+        if (cfg_.trackBatchEvaluator(v, cfg_, terr)) {
+            for (size_t j = 0; j < n; ++j) notes[j] = copies[j].valid ? copies[j].fitness : 0.0;
+            return notes;
+        }
+        for (size_t j = 0; j < n; ++j) one(j, false);  // a GPU falhou: CPU, uma pista por vez
+    } else if (cfg_.batchEvaluator) {
+        for (size_t j = 0; j < n; ++j) one(j, true);  // a GPU não é thread-safe aqui: em fila
+    } else {
+        std::atomic<size_t> next{0};
+        const int nt = std::max(1, std::min<int>(cfg_.threads, static_cast<int>(n)));
+        std::vector<std::thread> pool;
+        for (int t = 0; t < nt; ++t)
+            pool.emplace_back([&]() { for (size_t j = next++; j < n; j = next++) one(j, false); });
+        for (auto& th : pool) th.join();
+    }
+    return notes;
+}
 
 Individual Evolution::makeRandom() {
     Individual ind;
@@ -542,6 +605,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             ind->sumFit = ind->fitness;        // 1ª avaliação (a exata): início da média acumulada
             ind->firstFitness = ind->fitness;  // a nota da 1ª avaliação (GPU), guardada para a análise
             ind->nEval = 1;
+            ind->bornGen = generation_;  // geração da 1ª avaliação (com --track-per-gen: a pista de nascimento)
             ind->energy = energyOf(*ind);
             // Hashes da silhueta e do corpo (lineage.csv, contagem de formas distintas). Não
             // consome números aleatórios e não altera nada da evolução.
@@ -560,6 +624,13 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         GenerationStats st{};
         st.generation = generation_;
         int frontSize = mu;
+        const bool trackMode = cfg_.trackPerGen > 0;
+        if (trackMode) {
+            // A pista desta geração, comum a TODOS os que forem simulados nela (inclusive os pais reavaliados e
+            // os que entram depois do Pareto). cfg_.world.terrain é o que o avaliador em lote (GPU) e a CPU leem.
+            st.trackSeed = trackSeedForGeneration(cfg_.seed, generation_);
+            cfg_.world.terrain = std::make_shared<Terrain>(makeTrack(st.trackSeed, cfg_.trackSpec));
+        }
         if (generation_ == 0) {
             evaluateNew(pop_);
         } else {
@@ -624,7 +695,8 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
                     if (cfg_.reevalMax > 0 && p.nEval >= cfg_.reevalMax) continue;  // já tem avaliações demais
                     Individual t;
                     t.genome = p.genome;
-                    t.genome.frequency *= 1.0 + reevalPerturbation(cfg_.seed, p.id, p.nEval);
+                    // Com pista por geração a fonte de variação é a PISTA: a frequência fica exata.
+                    if (!trackMode) t.genome.frequency *= 1.0 + reevalPerturbation(cfg_.seed, p.id, p.nEval);
                     t.id = p.id;
                     rev.push_back(std::move(t));
                     revOf.push_back(i);
@@ -682,7 +754,43 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         for (const Individual& ind : pop_) fit.push_back(ind.fitness);
         std::sort(fit.begin(), fit.end());
         const Individual& b = best();
-        if (cfg_.robustRecordK <= 0) {
+        if (trackMode) {
+            // Recorde pelas pistas de VALIDAÇÃO (--track-per-gen). A nota de treino de uma geração não é comparável
+            // com a de outra (a pista muda). Candidato = o melhor da geração (pela média acumulada); só é
+            // validado se for um indivíduo NOVO no topo (cache por id) e válido. O recorde é a média das notas nas
+            // pistas fixas de validação (inválida = 0); aceito se superar o recorde vigente. Registro: audit.csv.
+            bool improved = false;
+            if (b.valid && !validated_.count(b.id)) {
+                validated_.insert(b.id);
+                AuditRecord ar;
+                ar.generation = generation_;
+                ar.id = b.id;
+                ar.gpuFitness = b.fitness;  // aqui: a nota de treino (média acumulada) do candidato
+                ar.recordBefore = bestSoFar_;
+                ar.cpuValues = validateOnTracks(b);
+                double sum = 0.0;
+                for (double v : ar.cpuValues) sum += v;
+                ar.mean = sum / static_cast<double>(ar.cpuValues.size());
+                ar.accepted = ar.mean > bestSoFar_ + 1e-9;
+                st.audits.push_back(ar);
+                if (ar.accepted) {
+                    bestSoFar_ = ar.mean;
+                    bestEver_ = b;
+                    bestEver_.robust = ar.mean;
+                    improved = true;
+                } else {
+                    ++st.robustRejected;
+                }
+            }
+            if (improved) {
+                lastGlobalImprovement_ = generation_;
+                if (cfg_.variableMutation) mutationScale_ = 1.0;
+            } else if (cfg_.variableMutation && (generation_ - lastGlobalImprovement_) % cfg_.varMutPatience == 0 &&
+                       generation_ != lastGlobalImprovement_) {
+                mutationScale_ = std::min(cfg_.varMutMax, mutationScale_ * cfg_.varMutFactor);
+            }
+            st.robustRecord = bestSoFar_;
+        } else if (cfg_.robustRecordK <= 0) {
             // Comportamento original: o recorde é a nota (GPU ou CPU) de uma avaliação só.
             if (b.fitness > bestSoFar_ + 1e-9) {
                 bestSoFar_ = b.fitness;

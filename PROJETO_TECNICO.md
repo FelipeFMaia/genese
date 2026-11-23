@@ -331,6 +331,8 @@ Protocolo: mesmo orçamento de avaliações por braço; reportar mediana e inter
   - [ ] Experimentos E1–E4 com ≥ 5 sementes. *Entrega: trabalho apresentável.*
 - [x] **Fase 2,5:** física em CUDA (ver passo 3b). Pendente: métricas de comportamento (pés, retidão, rotação) na GPU, para o zoológico com eixos de marcha.
 - [ ] **Fase 3 (18 a 28/nov):** mundos, controle nível 2 (sentidos), **corridas** (rampas, curvas, obstáculos), **Arena** (sumô entre criaturas, coevolução, placar Elo, torneio do zoológico), E5–E7, build WASM + teste de determinismo. Possível caminho para membros: híbrido estilo Karl Sims (grafo de membros revestido de voxels), ainda não decidido.
+  - [x] Terreno cego, etapas 1, 2 e 5 (calibração dos obstáculos, abuso da parede, modo ao vivo com pista): ver DIARIO 22 e 23/11. A `calibratedTrackSpec()` é **provisória**: 33% das simulações em obstáculo são invalidadas pelo anti-trapaça no primeiro contato (decisão pendente sobre o atrito de parede).
+  - [x] Terreno cego, etapa 3 (`genese-evolve --track-per-gen 1 [--track-spec calibrated]`: uma pista por geração comum a todos, pais reavaliados, nota = média acumulada, recorde por 3 pistas de validação). Portão de identidade de 40 gerações (GPU, opção desligada) passou: arquivos byte a byte iguais ao executável congelado. Falta a etapa 4 (confirmação na CPU e banco de pistas inéditas); ver DIARIO 23/11.
 - [ ] **Fase 4 (25/nov a 5/dez):** site completo, README de entrega, revisão dos comentários, roteiro do vídeo.
 
 ## 15. Questões em aberto

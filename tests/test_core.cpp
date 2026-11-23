@@ -19,7 +19,10 @@
 // =============================================================================
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <memory>
+#include <set>
+#include <string>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -1043,6 +1046,206 @@ static void testTerrainCalibration() {
 }
 
 // -----------------------------------------------------------------------------
+// Terreno, etapa 3: pista sorteada por geração, comum a todos, com os pais reavaliados
+// (docs/PLANO_TERRENO_2026-11-22.md e revisão do Auditor)
+// -----------------------------------------------------------------------------
+namespace {
+/// Avaliador de MENTIRA (substitui a GPU) para inspecionar o que a evolução pede: a nota é uma função
+/// determinística do genoma e, se `trackDependent`, da semente da pista em `cfg.world.terrain`. Os valores
+/// são DIÁDICOS (múltiplos de 1/8): somas e médias de notas iguais são exatas, e a seleção não depende de
+/// arredondamento. Registra, por chamada, a semente do terreno e os ids.
+struct FakeEval {
+    bool trackDependent = true;
+    struct Call { uint64_t terrainSeed; std::vector<int> ids; };
+    std::vector<Call> calls;
+    static double value(const Individual& ind, uint64_t seed, bool dep) {
+        const std::string j = ind.genome.toJson();
+        uint64_t h = 1469598103934665603ULL;
+        for (char ch : j) h = (h ^ static_cast<unsigned char>(ch)) * 1099511628211ULL;
+        if (dep) h ^= seed * 0x9E3779B97F4A7C15ULL;
+        h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ULL; h ^= h >> 32;
+        return static_cast<double>(h % 64) / 8.0;
+    }
+    bool operator()(std::vector<Individual*>& todo, const EvoConfig& c) {
+        Call call;
+        call.terrainSeed = c.world.terrain ? c.world.terrain->seed : 0;
+        for (Individual* ind : todo) {
+            const VoxelGrid g = expressBody(ind->genome, c.body);
+            ind->voxels = g.countFilled();
+            ind->muscles = g.count(Material::Muscle);
+            ind->rigid = g.count(Material::Rigid);
+            ind->evaluated = true;
+            ind->valid = ind->voxels > 0 && ind->muscles > 0;
+            ind->fitness = ind->valid ? value(*ind, call.terrainSeed, trackDependent) : 0.0;
+            ind->metrics.fitness = ind->fitness;
+            call.ids.push_back(ind->id);
+        }
+        calls.push_back(std::move(call));
+        return true;
+    }
+};
+}  // namespace
+
+static void testTrackPerGen() {
+    std::printf("[terreno 3] Pista por geração: sementes, pista comum, média acumulada, recorde por validação\n");
+    // (a) Sementes: puras, diferentes por geração e por rodada, e em faixas DISJUNTAS (treino, validação, teste).
+    bool pure = true, diff = true, tags = true;
+    for (int g = 0; g < 200; ++g) {
+        pure = pure && trackSeedForGeneration(12, g) == trackSeedForGeneration(12, g);
+        diff = diff && trackSeedForGeneration(12, g) != trackSeedForGeneration(13, g) &&
+               (g == 0 || trackSeedForGeneration(12, g) != trackSeedForGeneration(12, g - 1));
+        tags = tags && (trackSeedForGeneration(12, g) >> 60) == 1u;
+    }
+    CHECK(pure && diff && tags, "sementes das pistas de treino: puras, distintas e com a marca 0x1");
+    CHECK((validationTrackSeed(0) >> 60) == 2u && (testTrackSeed(0) >> 60) == 3u && validationTrackSeed(0) != validationTrackSeed(1),
+          "faixas de validação (0x2) e de teste (0x3) disjuntas do treino");
+
+    auto afpoCfg = [&](int threads, int track) {
+        EvoConfig q = tinyConfig(threads);
+        q.selection = Selection::Afpo;
+        q.populationSize = 8;
+        q.generations = 6;
+        q.seed = 5;
+        q.costMuscle = 1.0; q.costSoft = 0.35; q.costRigid = 0.2;
+        q.trackPerGen = track;
+        q.trackSpec = calibratedTrackSpec();
+        return q;
+    };
+    struct Out { std::vector<uint64_t> trackSeeds; long long evals = 0, reevals = 0; std::vector<AuditRecord> audits;
+                 std::vector<double> rec; int bodyMuts1 = -1; std::vector<Individual> last; Individual bestEver; };
+    auto run = [&](EvoConfig q) {
+        Out o;
+        Evolution e(q);
+        e.run([&](const GenerationStats& st, const Evolution& ev) {
+            o.trackSeeds.push_back(st.trackSeed);
+            o.evals = st.evaluations; o.reevals = st.reevaluations;
+            for (const AuditRecord& a : st.audits) o.audits.push_back(a);
+            o.rec.push_back(st.robustRecord);
+            if (st.generation == 1) o.bodyMuts1 = st.bodyMutations;
+            o.last = ev.population();
+        });
+        o.bestEver = e.bestEver();
+        return o;
+    };
+
+    // (b) Com o avaliador de mentira: (i) todas as chamadas de uma geração veem a MESMA pista, e as pistas de treino
+    //     são as das sementes calculadas (na ordem); (ii) o pai tem a MÉDIA das pistas que viu; (iii) contabilidade.
+    FakeEval fk;
+    EvoConfig qt = afpoCfg(1, 1);
+    qt.batchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c) { return fk(v, c); };
+    const Out ot = run(qt);
+    std::vector<uint64_t> trainSeen;  // semente de treino de cada chamada, sem repetir seguidas
+    int valCalls = 0;
+    for (const FakeEval::Call& c : fk.calls) {
+        const uint64_t tag = c.terrainSeed >> 60;
+        if (tag == 1u) { if (trainSeen.empty() || trainSeen.back() != c.terrainSeed) trainSeen.push_back(c.terrainSeed); }
+        else if (tag == 2u) ++valCalls;
+        else CHECK(false, "chamada com terreno de semente inesperada: %llx", static_cast<unsigned long long>(c.terrainSeed));
+    }
+    bool expected = trainSeen.size() == static_cast<size_t>(qt.generations);
+    for (int g = 0; g < qt.generations && expected; ++g) expected = trainSeen[g] == trackSeedForGeneration(qt.seed, g) && ot.trackSeeds[g] == trainSeen[g];
+    CHECK(expected, "cada geração deveria avaliar TODOS na pista da sua semente (e só nela), na ordem das gerações");
+    CHECK(valCalls == 3 * static_cast<int>(ot.audits.size()) && !ot.audits.empty(), "3 pistas de validação por auditoria (%d chamadas, %zu auditorias)", valCalls, ot.audits.size());
+    int badN = 0, badMean = 0;
+    for (const Individual& x : ot.last) {
+        if (!x.valid) continue;
+        if (x.nEval != qt.generations - x.bornGen) ++badN;  // nasceu na geração bornGen: viu as pistas bornGen..última
+        double sum = 0.0;
+        for (int g = x.bornGen; g < qt.generations; ++g) sum += FakeEval::value(x, trackSeedForGeneration(qt.seed, g), true);
+        if (std::fabs(x.fitness - sum / (qt.generations - x.bornGen)) > 1e-12) ++badMean;
+    }
+    CHECK(badN == 0, "o nº de avaliações do pai deveria ser o das pistas desde o nascimento (%d fora)", badN);
+    CHECK(badMean == 0, "a nota do pai deveria ser a MÉDIA das pistas que ele viu (%d fora)", badMean);
+
+    // (b2) O gancho de lote com um terreno por indivíduo (a GPU simula as 3 pistas de validação de uma vez) dá o mesmo
+    //      recorde e as mesmas auditorias que as chamadas em fila.
+    {
+        FakeEval fk2;
+        EvoConfig q2 = afpoCfg(1, 1);
+        q2.batchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c) { return fk2(v, c); };
+        q2.trackBatchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c, const std::vector<const Terrain*>& terr) {
+            for (size_t k = 0; k < v.size(); ++k) {
+                EvoConfig c1 = c;
+                c1.world.terrain = std::shared_ptr<const Terrain>(std::shared_ptr<const Terrain>(), terr[k]);  // não-dono
+                std::vector<Individual*> one{v[k]};
+                fk2(one, c1);
+            }
+            return true;
+        };
+        const Out o2 = run(q2);
+        bool eq = o2.rec == ot.rec && o2.audits.size() == ot.audits.size();
+        for (size_t i = 0; eq && i < o2.audits.size(); ++i) eq = o2.audits[i].cpuValues == ot.audits[i].cpuValues && o2.audits[i].id == ot.audits[i].id;
+        CHECK(eq, "o lote com um terreno por indivíduo deu outro recorde ou outras auditorias");
+        std::printf("    %zu auditorias (validações), recorde final %.4f, nº máx. de avaliações de um indivíduo %d\n", ot.audits.size(),
+                    ot.rec.back(), [&]() { int m = 0; for (const Individual& x : ot.last) m = std::max(m, x.nEval); return m; }());
+    }
+
+    // (c) A sequência aleatória principal não muda: com a nota independente da pista, a evolução com a opção ligada
+    //     produz os MESMOS indivíduos (id → genoma) da que tem só a reavaliação, e os filhos de cada geração são os mesmos;
+    //     as avaliações dos filhos (evaluations − reevaluations) idem (validação fora do orçamento).
+    FakeEval fa, fb;
+    fa.trackDependent = fb.trackDependent = false;
+    EvoConfig qa = afpoCfg(1, 0), qb = afpoCfg(1, 1);
+    qa.batchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c) { return fa(v, c); };
+    qb.batchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c) { return fb(v, c); };
+    const Out oa = run(qa), ob = run(qb);
+    // ids em ordem de chegada: o genoma de cada id na 1ª vez que apareceu é o do filho recém-nascido
+    // (as reavaliações repetem o id do pai, que já tinha aparecido).
+    auto firstSeen = [&](const EvoConfig& q, std::vector<std::pair<int, std::string>>& out) {
+        std::set<int> seen;
+        EvoConfig q2 = q;
+        FakeEval inner; inner.trackDependent = false;
+        q2.batchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c) {
+            for (Individual* i : v) if (seen.insert(i->id).second) out.push_back({i->id, i->genome.toJson()});
+            return inner(v, c);
+        };
+        Evolution e2(q2);
+        e2.run([](const GenerationStats&, const Evolution&) {});
+    };
+    std::vector<std::pair<int, std::string>> sa, sb;
+    firstSeen(afpoCfg(1, 0), sa);
+    firstSeen(afpoCfg(1, 1), sb);
+    CHECK(!sa.empty() && sa == sb, "a sequência aleatória principal mudou com --track-per-gen (%zu × %zu indivíduos)", sa.size(), sb.size());
+    CHECK(oa.bodyMuts1 == ob.bodyMuts1, "mutações de corpo da geração 1 mudaram");
+    // Sem reavaliação (trackPerGen = 0) o orçamento é o dos filhos; com a pista, evaluations − reevaluations é o mesmo.
+    CHECK(ob.reevals > 0 && ob.evals - ob.reevals == oa.evals, "avaliações dos filhos: %lld − %lld deveria ser %lld", ob.evals, ob.reevals, oa.evals);
+    // Auditorias: o recorde só sobe, cada id é validado uma vez, e cada auditoria tem 3 notas.
+    bool mono = true, uniq = true, three = true;
+    std::set<int> ids;
+    for (size_t g = 1; g < ob.rec.size(); ++g) mono = mono && ob.rec[g] >= ob.rec[g - 1];
+    for (const AuditRecord& a : ob.audits) { uniq = uniq && ids.insert(a.id).second; three = three && a.cpuValues.size() == 3; }
+    CHECK(mono && uniq && three, "recorde monótono, id validado uma vez, 3 notas por validação");
+
+    // (d) Avaliação REAL na CPU, grade 4³: 1 thread = 4 threads, bit a bit (população, notas, recorde e auditorias),
+    //     e o recorde (bestEver.robust) é a média das 3 pistas de validação recalculada à parte.
+    EvoConfig r1 = afpoCfg(1, 1), r4 = afpoCfg(4, 1);
+    r1.generations = r4.generations = 4;
+    const Out c1 = run(r1), c4 = run(r4);
+    bool same = c1.last.size() == c4.last.size() && c1.rec == c4.rec && c1.trackSeeds == c4.trackSeeds && c1.evals == c4.evals;
+    for (size_t i = 0; same && i < c1.last.size(); ++i)
+        same = c1.last[i].id == c4.last[i].id && c1.last[i].fitness == c4.last[i].fitness && c1.last[i].nEval == c4.last[i].nEval;
+    for (size_t i = 0; same && i < c1.audits.size(); ++i) same = c1.audits[i].cpuValues == c4.audits[i].cpuValues;
+    CHECK(same && !c1.audits.empty(), "a evolução com pista por geração mudou com o número de threads");
+    if (c1.bestEver.robust >= 0.0) {
+        double sum = 0.0;
+        const VoxelGrid grid = expressBody(c1.bestEver.genome, r1.body);
+        for (int j = 0; j < r1.trackValidation; ++j) {
+            WorldParams w = worldByName("plains");
+            w.name = "track";
+            w.terrain = std::make_shared<Terrain>(makeTrack(validationTrackSeed(j), r1.trackSpec));
+            const EvalResult er = evaluate(grid, controllerFor(c1.bestEver.genome, r1.sim), r1.sim, w, r1.evalDuration);
+            sum += er.valid ? er.fitness : 0.0;
+        }
+        CHECK(std::fabs(sum / r1.trackValidation - c1.bestEver.robust) < 1e-12, "o recorde deveria ser a média das 3 pistas de validação (%.6f × %.6f)",
+              sum / r1.trackValidation, c1.bestEver.robust);
+    }
+    // (e) Desligada, nada muda: sem semente de pista e sem terreno no mundo da rodada.
+    Evolution eoff(afpoCfg(1, 0));
+    eoff.run([&](const GenerationStats& st, const Evolution&) { CHECK(st.trackSeed == 0, "sem a opção não há semente de pista"); });
+    CHECK(eoff.config().world.terrain == nullptr && !eoff.config().reevalSurvivors, "sem a opção o mundo continua a planície e sem reavaliação");
+}
+
+// -----------------------------------------------------------------------------
 
 int main() {
     testDetMath();
@@ -1068,6 +1271,7 @@ int main() {
     testReevalSurvivors();
     testFalloffGenome();
     testTerrainCalibration();
+    testTrackPerGen();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

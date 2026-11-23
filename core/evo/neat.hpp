@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -65,6 +66,30 @@ inline double reevalPerturbation(uint64_t runSeed, int id, int n, double lo = 1e
     const double m = lo + (hi - lo) * rs.uniform();
     return rs.chance(0.5) ? m : -m;
 }
+
+// -----------------------------------------------------------------------------
+// Sementes das pistas da evolução com terreno (--track-per-gen; docs/PLANO_TERRENO_2026-11-22.md, etapa 3)
+// -----------------------------------------------------------------------------
+// O nibble ALTO da semente identifica o uso, o que torna as três faixas DISJUNTAS por construção
+// (nenhuma pista de treino pode coincidir com uma de validação ou de teste, qualquer que seja a semente
+// da rodada). Todas saem de PCG32 dedicados: não tocam o gerador principal da evolução.
+constexpr uint64_t kTrackTrainTag = 0x1000000000000000ULL;  ///< pistas de treino (uma por geração)
+constexpr uint64_t kTrackValTag = 0x2000000000000000ULL;    ///< pistas de validação do recorde (fixas)
+constexpr uint64_t kTrackTestTag = 0x3000000000000000ULL;   ///< banco de pistas inéditas (etapa 4)
+
+/// Semente da pista de TREINO da geração `gen` da rodada `runSeed` (mesma rodada e geração, mesma pista;
+/// independe de threads, de GPU/CPU e da sequência aleatória principal). Pura: serve para recalcular a
+/// pista de qualquer geração a partir do config.txt (semente da rodada) e do log.csv.
+inline uint64_t trackSeedForGeneration(uint64_t runSeed, int gen, int slot = 0) {
+    Rng rs(runSeed * 0x9E3779B97F4A7C15ULL ^ 0x545241494E47454EULL /* "TRAINGEN" */,
+           (static_cast<uint64_t>(gen) << 8) ^ static_cast<uint64_t>(slot));
+    const uint64_t hi = rs.nextU32(), lo = rs.nextU32();
+    return kTrackTrainTag | (((hi << 32) | lo) & 0x0FFFFFFFFFFFFFFFULL);
+}
+/// Semente da j-ésima pista de VALIDAÇÃO do recorde (a mesma em toda rodada: o recorde é comparável).
+inline uint64_t validationTrackSeed(int j) { return kTrackValTag | static_cast<uint64_t>(j + 1); }
+/// Semente da j-ésima pista do banco de TESTE (pistas inéditas para a confirmação, etapa 4).
+inline uint64_t testTrackSeed(int j) { return kTrackTestTag | static_cast<uint64_t>(j + 1); }
 
 struct EvoConfig;
 /// Grava no genoma as escolhas da RODADA que mudam o corpo ou a física, para que ele
@@ -200,6 +225,26 @@ struct EvoConfig {
     /// indivíduo para de ser reavaliado (a média de ~10 já é estável) e o custo deixa de crescer.
     int reevalMax = 0;
 
+    // ----- Pista sorteada por geração (docs/PLANO_TERRENO_2026-11-22.md, etapa 3; revisão do Auditor) -----
+    /// 0 (padrão) = desligado: tudo como sempre. 1 = a cada geração sorteia-se UMA pista (makeTrack com a
+    /// semente `trackSeedForGeneration(seed, geração)`), COMUM a todos os que são simulados na geração:
+    /// filhos, imigrantes, síntese, genocídio e os pais reavaliados (números aleatórios comuns: a seleção
+    /// compara indivíduos que enfrentaram o mesmo terreno). A nota de um indivíduo é a MÉDIA acumulada nas
+    /// pistas que ele viu (a da geração em que nasceu e as de todas as reavaliações; M = ∞), o mesmo
+    /// mecanismo de `reevalSurvivors`, que fica LIGADO implicitamente (a fonte de variação é a pista, e
+    /// não a perturbação da frequência: os pais são reavaliados com a frequência exata). Só o AFPO.
+    /// Só K = 1 está implementado (decisão do Auditor). `--robust-record` fica desligado: o recorde vem
+    /// das pistas de validação (abaixo). O corpo do indivíduo não muda; muda só o mundo, por isso nada
+    /// vai no genoma, mas `trackSpec`, K e a semente da rodada vão no config.txt.
+    int trackPerGen = 0;
+    /// Parâmetros do gerador das pistas de treino e de validação (o padrão do `TrackSpec` ou o calibrado).
+    TrackSpec trackSpec;
+    /// Nº de pistas FIXAS de validação (sementes `validationTrackSeed`, faixa disjunta do treino). O melhor
+    /// da geração (pela média acumulada) é simulado nelas, em TODAS, só quando é um indivíduo novo no topo
+    /// (cache por id); o recorde (melhor de todos, mutação variável, genocídio) é a média dessas notas.
+    /// Essas simulações NÃO entram em `evaluations` (como a auditoria do recorde robusto).
+    int trackValidation = 3;
+
     // ----- Réplicas perturbadas na GPU (docs/DIARIO.md, 19/11/2026: campeões-fantasma) -----
     /// R = 1 (padrão): cada indivíduo é simulado UMA vez na GPU, como sempre. R >= 2: cada indivíduo
     /// é simulado R vezes no mesmo lote (a réplica 0 é a avaliação exata de sempre; as outras têm a
@@ -233,6 +278,10 @@ struct EvoConfig {
     /// todos; false = falhou (os indivíduos são então avaliados na CPU, normalmente).
     /// Vazio (padrão) = sempre a CPU.
     std::function<bool(std::vector<Individual*>&, const EvoConfig&)> batchEvaluator;
+    /// Variante do avaliador em lote com UM TERRENO POR INDIVÍDUO (terrains[k] = pista do indivíduo k; a GPU
+    /// simula os três de uma vez). Só serve à validação do recorde com --track-per-gen (3 pistas fixas num lote
+    /// só, em vez de 3 lotes de 1). Vazio = a validação usa `batchEvaluator` (ou a CPU), uma pista por vez.
+    std::function<bool(std::vector<Individual*>&, const EvoConfig&, const std::vector<const Terrain*>&)> trackBatchEvaluator;
 };
 
 struct Individual {
@@ -256,6 +305,7 @@ struct Individual {
     double robust = -1.0;        ///< AFPO: nota robusta (média das K da CPU) se foi auditado como recorde; senão -1
     uint64_t silhouetteHash = 0; ///< AFPO: hash da silhueta (ocupação) do corpo
     uint64_t bodyHash = 0;       ///< AFPO: hash do corpo completo (ocupação, material, fase dos músculos)
+    int bornGen = 0;             ///< AFPO: geração da 1ª avaliação (com --track-per-gen, identifica a pista de nascimento)
 };
 
 /// Uma auditoria de recorde (--robust-record): as K notas da CPU de um candidato.
@@ -293,6 +343,8 @@ struct GenerationStats {
     int bestNEval = 1;           ///< nº de avaliações do melhor da geração
     double bestFirst = 0.0;      ///< nota da 1ª avaliação (GPU) do melhor da geração
     double meanNEval = 1.0;      ///< nº médio de avaliações por indivíduo da população
+    // ----- Só com --track-per-gen -----
+    uint64_t trackSeed = 0;      ///< semente da pista de treino desta geração (a pista é makeTrack(trackSeed, trackSpec))
 };
 
 class Evolution {
@@ -323,6 +375,9 @@ public:
 
 private:
     void evaluateAll(std::vector<Individual*>& todo);
+    /// As `trackValidation` notas do indivíduo nas pistas FIXAS de validação (inválido = 0). Não conta em
+    /// `evaluations_`. Usa o avaliador em lote (GPU) se houver; senão a CPU, com `threads` threads.
+    std::vector<double> validateOnTracks(const Individual& ind);
     void runAfpo(const std::function<void(const GenerationStats&, const Evolution&)>& onGeneration);
     double energyOf(const Individual& ind) const;
     void applyOperators(GenerationStats& st);
@@ -345,6 +400,8 @@ private:
     long long reevaluations_ = 0;  ///< simulações de reavaliação dos sobreviventes (já somadas em evaluations_)
     Individual bestEver_;
     std::set<int> audited_;   ///< ids já auditados como candidatos a recorde (aceitos ou rejeitados)
+    std::vector<std::shared_ptr<const Terrain>> valTracks_;  ///< pistas de validação (--track-per-gen), criadas uma vez
+    std::set<int> validated_;  ///< ids já validados como topo da geração (--track-per-gen)
 };
 
 }  // namespace genese
