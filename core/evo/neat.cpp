@@ -108,11 +108,20 @@ std::vector<double> Evolution::robustNotes(const Individual& ind, const EvoConfi
     return notes;
 }
 
+/// Conta, no modo pista, as simulações invalidadas (corpo viável) e as com picos de velocidade (métricas do log.csv).
+static void countTrackSims(const std::vector<Individual*>& todo, long long& invalid, long long& spikes) {
+    for (const Individual* ind : todo) {
+        if (!ind->valid && ind->voxels > 0 && ind->muscles > 0) ++invalid;
+        if (ind->metrics.spikeFrames > 0) ++spikes;
+    }
+}
+
 void Evolution::evaluateAll(std::vector<Individual*>& todo) {
     // Avaliador em lote (GPU), se houver. Se ele falhar, segue para a CPU abaixo.
     if (cfg_.batchEvaluator && !todo.empty() && cfg_.batchEvaluator(todo, cfg_)) {
         for (Individual* ind : todo) applyCosts(*ind, cfg_);
         evaluations_ += static_cast<long long>(todo.size());
+        if (cfg_.trackPerGen > 0) countTrackSims(todo, invalidSims_, spikeSims_);
         return;
     }
     // Uma simulação por thread, sem estado compartilhado: o resultado não
@@ -127,6 +136,7 @@ void Evolution::evaluateAll(std::vector<Individual*>& todo) {
     for (auto& th : pool) th.join();
     for (Individual* ind : todo) applyCosts(*ind, cfg_);
     evaluations_ += static_cast<long long>(todo.size());
+    if (cfg_.trackPerGen > 0) countTrackSims(todo, invalidSims_, spikeSims_);
 }
 
 // -----------------------------------------------------------------------------
@@ -925,6 +935,8 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             for (const Individual& ind : pop_) sumN += ind.nEval;
             st.meanNEval = sumN / static_cast<double>(pop_.size());
             st.bestRawMean = b.sumRaw / static_cast<double>(b.nEval);
+            st.invalidSims = invalidSims_;
+            st.spikeSims = spikeSims_;
         }
         st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         onGeneration(st, *this);

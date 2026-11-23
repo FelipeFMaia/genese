@@ -113,6 +113,7 @@ Itens marcados com *(futuro)* ainda não existem.
 
 ### 4.3 Detectores de trapaça (core/eval)
 **Implementados:** NaN/Inf, velocidade de algum ponto > 25 m/s (`maxSpeed`) e voxel com volume < 15% do de repouso (`minVolumeRatio`). A criatura é invalidada (fitness 0, `valid = false`). Na GPU, o limite de velocidade é 85% do da CPU (margem contra discordâncias float × double).
+**Regra V2 (23/11, `SimParams::speedRule`, padrão Legacy = o acima):** a auditoria do terreno mostrou que o pico de 25 m/s é um falso positivo (os corpos vibram a 15 a 19 m/s mesmo na planície; ao bater num obstáculo um pico de 2 a 3 ms cruza 25 m/s sem mexer no centro de massa). Na V2, 25 m/s vira só a métrica `spikeFrames`; invalida NaN/Inf, voxel invertido, ponto acima de `explosionSpeed` e velocidade horizontal média do centro de massa, em janelas de 0,5 s, acima de `comMaxSpeed` (5 m/s; o máximo medido é 1,96). Na GPU a V2 não usa a margem de 85%. A regra da rodada vai no `config.txt`. Ver DIARIO 23/11.
 **Planejados:** energia cinética crescendo sem atuação compatível; penetração no chão acima de um limiar; registro de casos curiosos em `data/bloopers/` para o vídeo.
 
 ### 4.4 Métricas de comportamento (core/eval, implementadas)

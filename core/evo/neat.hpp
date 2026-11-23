@@ -358,6 +358,8 @@ struct GenerationStats {
     double meanNEval = 1.0;      ///< nº médio de avaliações por indivíduo da população
     // ----- Só com --track-per-gen -----
     uint64_t trackSeed = 0;      ///< semente da pista de treino desta geração (a pista é makeTrack(trackSeed, trackSpec))
+    long long invalidSims = 0;   ///< simulações acumuladas (filhos, reavaliações, imigrantes...) invalidadas pelo detector (corpo viável; ver `evaluations`)
+    long long spikeSims = 0;     ///< simulações acumuladas com algum quadro acima de SimParams::maxSpeed (`spikeFrames` > 0; só a regra V2 conta)
     double bestRawMean = 0.0;    ///< nota bruta média (m) do melhor da geração nas pistas que ele viu (`best` é um percentil se trackNormalize)
 };
 
@@ -416,6 +418,7 @@ private:
     std::set<int> audited_;   ///< ids já auditados como candidatos a recorde (aceitos ou rejeitados)
     std::vector<std::shared_ptr<const Terrain>> valTracks_;  ///< pistas de validação (--track-per-gen), criadas uma vez
     std::set<int> validated_;  ///< ids já validados como topo da geração (--track-per-gen)
+    long long invalidSims_ = 0, spikeSims_ = 0;  ///< contadores do modo pista (ver GenerationStats)
     std::vector<double> trackRef_;  ///< notas brutas ordenadas dos simulados na pista da geração (referência do percentil)
 };
 

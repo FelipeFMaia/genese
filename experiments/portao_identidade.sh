@@ -18,6 +18,7 @@ P1=$!
 nice -n 10 "$NEW" $ARGS --name gate_new --runs "$OUT/runs" --viewer "$OUT/v" > "$OUT/new.out" 2>&1 &
 P2=$!
 wait $P1 $P2
+md5sum "$OLD" "$NEW"
 cd "$OUT/runs"
 python3 - <<'PY'
 import csv
@@ -31,5 +32,4 @@ for f in lineage.csv audit.csv best.jsonl population.jsonl $(cd gate_old; ls pop
   if cmp -s "gate_old/$f" "gate_new/$f"; then echo "IGUAL  $f ($(md5sum < gate_old/$f | cut -c1-8))"; else echo "DIFERE $f"; FALHA=1; fi
 done
 diff <(grep -v -E "^(name|gitDescribe|gitDiffMd5|gitUntracked|exeMd5)=" gate_old/config.txt) <(grep -v -E "^(name|gitDescribe|gitDiffMd5|gitUntracked|exeMd5|speedRule|explosionSpeed|comWindow|comMaxSpeed|spikeSpeed)=" gate_new/config.txt) && echo "config.txt igual (fora da proveniência e das linhas novas do detector)" || FALHA=1
-md5sum "$OLD" "$NEW"
 exit $FALHA
