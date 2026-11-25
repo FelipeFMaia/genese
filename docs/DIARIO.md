@@ -838,6 +838,33 @@ Ambas abaixo da meta (< 2%), mas **encostadas nela** (a taxa já não cai depois
 
 **Decisão pendente para você / o Auditor antes da campanha:** (a) os inválidos por motivo no treino (acima); (b) as rodadas do TR mostram "osso + 1 músculo" como atrator: se isso é o efeito do terreno ou do objetivo de energia só a campanha (S3) separa; (c) a régua final TR × TR0 em `docs/AUDITORIA_TERRENO_2_2026-11-25.md` §6 segue sem a aprovação.
 
+## 2026-11-25 — Inválidas por motivo no `log.csv`, executável do terreno congelado e filas da campanha (preparadas, NÃO lançadas)
+
+Pendência (a) do piloto de ida-ou-não. **Nada foi lançado**: a régua da §6 da auditoria 2 segue sem a aprovação do Felipe.
+
+**Contadores por motivo (só no modo pista).**
+- `Evolution::countTrackSims` (`core/evo/neat.cpp`) classifica cada simulação pelo `Individual::reason`, o mesmo texto na CPU (`evaluate.cpp`) e na GPU (`gpu_eval.cu`). O `log.csv` com `--track-per-gen` ganha, depois de `spike_sims`, as colunas acumuladas **`inv_nan, inv_explosao, inv_com, inv_voxel, inv_sem_corpo, inv_outro`**:
+  - `inv_nan` = "NaN/inf na simulação"; `inv_explosao` = "explosão numérica" (e "velocidade impossível", da regra Legacy); `inv_com` = "ganho de distância impossível" (centro de massa, V2); `inv_voxel` = "voxel invertido";
+  - `inv_sem_corpo` = corpos INVIÁVEIS (vazio ou sem músculo; não entram em `invalid_sims`);
+  - `inv_outro` = qualquer outro texto (rede de segurança; deve ficar em 0).
+  - Invariante: `inv_nan + inv_explosao + inv_com + inv_voxel + inv_outro = invalid_sims` (a definição de `invalid_sims` não mudou).
+- Sem `--track-per-gen` o `log.csv` não muda. `evaluate.cpp` não foi tocado, então o `determinism_wasm.sh` não precisou ser refeito.
+- **Teste** `[terreno 6]` (`genese-tests`, 4 verificações): um avaliador de mentira devolve os 4 motivos do detector, corpos inviáveis e válidos por id; os contadores do log = o tally do avaliador, a soma dos motivos = `invalid_sims`, e invalidadas + inviáveis + válidas = todas as simulações de treino. **`genese-tests`: 4.377 verificações, 0 falhas** (eram 4.373).
+- **Rodada real na GPU** (semente 31, 5 gerações, pista calibrada espelhada, V2): na geração 4, 233 simulações, `invalid_sims` 15 = `inv_voxel` 15 (NaN 0, explosão 0, CM 0), `inv_sem_corpo` 1. Ou seja, no regime do treino as invalidações são **voxel invertido** (corpo esmagado no obstáculo), como no critério do piloto.
+- **Portão de identidade de 40 gerações** (Legacy, tudo desligado; congelado `runs/bin_fase3/genese-evolve-gpu` md5 3cd6e07f… × o novo md5 4a1ddc69…): `log.csv` (sem `seconds`), `lineage.csv` (e0f6ac5b), `audit.csv` (b683582c), `best.jsonl` (61c87eca), `population.jsonl` (8974f6f6) e as populações das gerações 0, 10, 20, 30 e 39 **byte a byte idênticos**.
+
+**Executável congelado da campanha: `runs/bin_terreno/`** (cópia de `build-cuda-coder`; `runs/` não vai para o git, o md5 vai) e `experiments/terreno.md5`:
+```
+4a1ddc691da86aedef19fa6c1f43d652  runs/bin_terreno/genese-evolve-gpu
+e0954258ed66a424d447edef9f97f2a9  runs/bin_terreno/genese-gpu-check
+ed6c8f92f0d2007188c60e8315c9b79a  runs/bin_terreno/genese-gpu-proto
+```
+
+**Filas (`experiments/terreno_jobs.txt`, corte 2B, `--gens 540`; `experiments/terreno_jobs_B.txt`, corte B, `--gens 270`).** Para o `experiments/fila.sh` com P = 2: primeira linha `GATE md5sum --status -c experiments/terreno.md5`; depois 12 rodadas em pares na ordem TR_s12, TR0_s12, TR_s13, TR0_s13, …, TR_s17, TR0_s17 (sementes 12 a 17). Todas com a config da §6: `--gpu --threads 1 --selection afpo --grid 10 --pop 25 --duration 20 --material-cost 1,0.35,0.2 --muscle-amp 0.20 --min-fill 0.10 --synth-mode pareto --synth-age median --genocide-patience 50 --protect-threshold 0.004 --track-per-gen 1 --speed-rule v2` (teto de explosão 100 m/s e espelho são os padrões do executável; 5 pistas de validação por padrão; sem queda radial e sem perturbação de frequência), `--save-pop-at` a cada 10 gerações e na última, e `--track-spec calibrated` (TR) ou `flat` (TR0). Lançamento (documentado no cabeçalho dos arquivos): `BIN=runs/bin_terreno/genese-evolve-gpu nohup experiments/fila.sh experiments/terreno_jobs.txt 2 > /dev/null 2>&1 &`. As rodadas são deterministas, então a versão B é o prefixo da 2B (as 270 primeiras gerações são idênticas); só uma das duas filas deve ser lançada (os nomes das rodadas coincidem e a fila pula pastas que já têm `log.csv`).
+- **`fila.sh` mudou num ponto:** rodadas em modo pista (`--track-per-gen` nos argumentos) NÃO fazem a confirmação comum na CPU ao terminar (ela avalia `best.jsonl` na planície, o que não se aplica, e gastaria CPU concorrendo com a GPU); a análise da régua (banco de pistas inéditas, dois estágios, CPU double) é feita à parte. As outras filas não mudam.
+- **Verificação sem lançar:** o portão de md5 passa (`md5sum --status -c experiments/terreno.md5`); os 12 `--name` das duas filas coincidem com o NOME; a linha de argumentos do TR0_s17 de cada fila, com `--gens 1`, roda no executável congelado e grava os arquivos (a 270 e a 540 só mudam `--gens` e a lista de `--save-pop-at`).
+- **Custo (piloto de 25/11, 2 rodadas em paralelo, ~1,1 simulações/s cada):** 2B ≈ 6,6 h por par, ~39 h para os 6 pares; B ≈ 19,5 h.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.

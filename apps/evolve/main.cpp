@@ -345,7 +345,7 @@ int main(int argc, char** argv) {
                       "robust_record,robust_rejected,distinct_silhouettes,distinct_bodies,body_mutations,age_resets");
     // Colunas EXTRAS só com --reeval-survivors (sem a opção o log é idêntico, byte a byte, ao de antes).
     std::fprintf(log, cfg.reevalSurvivors ? ",reevaluations,best_neval,best_first,mean_neval" : "");
-    std::fprintf(log, cfg.trackPerGen > 0 ? ",track_seed,best_raw_mean,invalid_sims,spike_sims\n" : "\n");  // só com --track-per-gen: a semente da pista da geração
+    std::fprintf(log, cfg.trackPerGen > 0 ? ",track_seed,best_raw_mean,invalid_sims,spike_sims,inv_nan,inv_explosao,inv_com,inv_voxel,inv_sem_corpo,inv_outro\n" : "\n");  // só com --track-per-gen: a semente da pista da geração
     // Linhagem (AFPO): uma linha por indivíduo vivo por geração; e auditorias do recorde robusto.
     std::FILE* lineage = nullptr;
     std::FILE* audit = nullptr;
@@ -406,7 +406,8 @@ int main(int argc, char** argv) {
                      s.bodyMutations, s.ageResets);
         if (cfg.reevalSurvivors)
             std::fprintf(log, ",%lld,%d,%.5f,%.3f", s.reevaluations, s.bestNEval, s.bestFirst, s.meanNEval);
-        if (cfg.trackPerGen > 0) std::fprintf(log, ",%llu,%.5f,%lld,%lld", static_cast<unsigned long long>(s.trackSeed), s.bestRawMean, s.invalidSims, s.spikeSims);
+        if (cfg.trackPerGen > 0) std::fprintf(log, ",%llu,%.5f,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld", static_cast<unsigned long long>(s.trackSeed), s.bestRawMean, s.invalidSims, s.spikeSims,
+                                         s.invNan, s.invExplosion, s.invCom, s.invVoxel, s.invNoBody, s.invOther);  // + inválidas POR MOTIVO (acumuladas)
         std::fprintf(log, "\n");
         std::fflush(log);
         const Individual& b = e.best();

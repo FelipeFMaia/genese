@@ -360,6 +360,10 @@ struct GenerationStats {
     uint64_t trackSeed = 0;      ///< semente da pista de treino desta geração (a pista é makeTrack(trackSeed, trackSpec))
     long long invalidSims = 0;   ///< simulações acumuladas (filhos, reavaliações, imigrantes...) invalidadas pelo detector (corpo viável; ver `evaluations`)
     long long spikeSims = 0;     ///< simulações acumuladas com algum quadro acima de SimParams::maxSpeed (`spikeFrames` > 0; só a regra V2 conta)
+    /// Invalidações acumuladas POR MOTIVO (docs/AUDITORIA_TERRENO_2_2026-11-25.md, pendência (a)). Corpo viável invalidado pelo detector:
+    /// invNan + invExplosion + invCom + invVoxel + invOther = invalidSims. invNoBody conta os corpos INVIÁVEIS (vazio ou sem músculo; não
+    /// entram em invalidSims). invExplosion inclui "velocidade impossível" da regra Legacy; invCom = "ganho de distância impossível" (V2).
+    long long invNan = 0, invExplosion = 0, invCom = 0, invVoxel = 0, invNoBody = 0, invOther = 0;
     double bestRawMean = 0.0;    ///< nota bruta média (m) do melhor da geração nas pistas que ele viu (`best` é um percentil se trackNormalize)
 };
 
@@ -391,6 +395,8 @@ public:
 
 private:
     void evaluateAll(std::vector<Individual*>& todo);
+    /// Atualiza os contadores do modo pista (inválidas por motivo, picos) com as simulações de `todo` (ver GenerationStats).
+    void countTrackSims(const std::vector<Individual*>& todo);
     /// As `trackValidation` notas do indivíduo nas pistas FIXAS de validação (inválido = 0). Não conta em
     /// `evaluations_`. Usa o avaliador em lote (GPU) se houver; senão a CPU, com `threads` threads.
     std::vector<double> validateOnTracks(const Individual& ind);
@@ -419,6 +425,7 @@ private:
     std::vector<std::shared_ptr<const Terrain>> valTracks_;  ///< pistas de validação (--track-per-gen), criadas uma vez
     std::set<int> validated_;  ///< ids já validados como topo da geração (--track-per-gen)
     long long invalidSims_ = 0, spikeSims_ = 0;  ///< contadores do modo pista (ver GenerationStats)
+    long long invNan_ = 0, invExplosion_ = 0, invCom_ = 0, invVoxel_ = 0, invNoBody_ = 0, invOther_ = 0;  ///< idem, por motivo
     std::vector<double> trackRef_;  ///< notas brutas ordenadas dos simulados na pista da geração (referência do percentil)
 };
 

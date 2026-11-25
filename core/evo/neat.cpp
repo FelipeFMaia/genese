@@ -108,11 +108,22 @@ std::vector<double> Evolution::robustNotes(const Individual& ind, const EvoConfi
     return notes;
 }
 
-/// Conta, no modo pista, as simulações invalidadas (corpo viável) e as com picos de velocidade (métricas do log.csv).
-static void countTrackSims(const std::vector<Individual*>& todo, long long& invalid, long long& spikes) {
+/// Conta, no modo pista, as simulações invalidadas (corpo viável) e as com picos de velocidade (métricas do log.csv), e as invalidações
+/// POR MOTIVO (NaN, explosão, centro de massa, voxel invertido) mais os corpos inviáveis (vazio ou sem músculo). O motivo vem de
+/// `Individual::reason`, o mesmo texto na CPU (evaluate.cpp) e na GPU (gpu_eval.cu).
+void Evolution::countTrackSims(const std::vector<Individual*>& todo) {
     for (const Individual* ind : todo) {
-        if (!ind->valid && ind->voxels > 0 && ind->muscles > 0) ++invalid;
-        if (ind->metrics.spikeFrames > 0) ++spikes;
+        if (ind->voxels == 0 || ind->muscles == 0) { ++invNoBody_; continue; }
+        if (!ind->valid) {
+            ++invalidSims_;
+            const std::string& r = ind->reason;
+            if (r.find("NaN") != std::string::npos) ++invNan_;
+            else if (r.find("explos") != std::string::npos || r.find("velocidade") != std::string::npos) ++invExplosion_;
+            else if (r.find("ganho") != std::string::npos) ++invCom_;
+            else if (r.find("voxel") != std::string::npos) ++invVoxel_;
+            else ++invOther_;
+        }
+        if (ind->metrics.spikeFrames > 0) ++spikeSims_;
     }
 }
 
@@ -121,7 +132,7 @@ void Evolution::evaluateAll(std::vector<Individual*>& todo) {
     if (cfg_.batchEvaluator && !todo.empty() && cfg_.batchEvaluator(todo, cfg_)) {
         for (Individual* ind : todo) applyCosts(*ind, cfg_);
         evaluations_ += static_cast<long long>(todo.size());
-        if (cfg_.trackPerGen > 0) countTrackSims(todo, invalidSims_, spikeSims_);
+        if (cfg_.trackPerGen > 0) countTrackSims(todo);
         return;
     }
     // Uma simulação por thread, sem estado compartilhado: o resultado não
@@ -136,7 +147,7 @@ void Evolution::evaluateAll(std::vector<Individual*>& todo) {
     for (auto& th : pool) th.join();
     for (Individual* ind : todo) applyCosts(*ind, cfg_);
     evaluations_ += static_cast<long long>(todo.size());
-    if (cfg_.trackPerGen > 0) countTrackSims(todo, invalidSims_, spikeSims_);
+    if (cfg_.trackPerGen > 0) countTrackSims(todo);
 }
 
 // -----------------------------------------------------------------------------
@@ -937,6 +948,8 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             st.bestRawMean = b.sumRaw / static_cast<double>(b.nEval);
             st.invalidSims = invalidSims_;
             st.spikeSims = spikeSims_;
+            st.invNan = invNan_; st.invExplosion = invExplosion_; st.invCom = invCom_;
+            st.invVoxel = invVoxel_; st.invNoBody = invNoBody_; st.invOther = invOther_;
         }
         st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         onGeneration(st, *this);

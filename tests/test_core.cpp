@@ -1386,6 +1386,54 @@ static void testTrackNormalize() {
 }
 
 // -----------------------------------------------------------------------------
+// Inválidas POR MOTIVO no log do modo pista (pendência (a) da auditoria 2): os contadores batem com o que o avaliador devolveu
+// -----------------------------------------------------------------------------
+static void testInvalidByReason() {
+    std::printf("[terreno 6] Contadores de invalidação por motivo (NaN, explosão, centro de massa, voxel, corpo inviável)\n");
+    EvoConfig q = tinyConfig(1);
+    q.selection = Selection::Afpo;
+    q.populationSize = 10;
+    q.generations = 5;
+    q.seed = 9;
+    q.costMuscle = 1.0; q.costSoft = 0.35; q.costRigid = 0.2;
+    q.trackPerGen = 1;
+    q.trackSpec = calibratedTrackSpec();
+    q.trackValidation = 2;
+    long long tNan = 0, tExp = 0, tCom = 0, tVox = 0, tBody = 0, tValid = 0, tAll = 0;
+    q.batchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c) {
+        const bool training = c.world.terrain && (c.world.terrain->seed >> 60) == 1u;  // só as pistas de treino contam no log
+        for (Individual* ind : v) {
+            const VoxelGrid g = expressBody(ind->genome, c.body);
+            ind->voxels = g.countFilled();
+            ind->muscles = g.count(Material::Muscle);
+            ind->rigid = g.count(Material::Rigid);
+            ind->evaluated = true;
+            ind->valid = false; ind->fitness = 0.0; ind->metrics = EvalResult();
+            const int k = ind->id % 6;  // motivo sorteado pelo id: 0 = válido, 1..4 = os motivos do detector, 5 = válido
+            if (ind->voxels == 0 || ind->muscles == 0) { ind->reason = ind->voxels == 0 ? "corpo inviável" : "sem músculo"; if (training) ++tBody; }
+            else if (k == 1) { ind->reason = "NaN/inf na simulação"; if (training) ++tNan; }
+            else if (k == 2) { ind->reason = "explosão numérica"; if (training) ++tExp; }
+            else if (k == 3) { ind->reason = "ganho de distância impossível"; if (training) ++tCom; }
+            else if (k == 4) { ind->reason = "voxel invertido"; if (training) ++tVox; }
+            else { ind->valid = true; ind->fitness = 1.0 + 0.1 * (ind->id % 7); ind->metrics.fitness = ind->fitness; if (training) ++tValid; }
+            if (training) ++tAll;
+        }
+        return true;
+    };
+    Evolution e(q);
+    GenerationStats last;
+    e.run([&](const GenerationStats& st, const Evolution&) { last = st; });
+    const long long sum4 = last.invNan + last.invExplosion + last.invCom + last.invVoxel + last.invOther;
+    std::printf("    treino: %lld simulações; NaN %lld, explosão %lld, CM %lld, voxel %lld, corpo inviável %lld, válidas %lld\n", tAll, tNan, tExp, tCom, tVox, tBody, tValid);
+    CHECK(tAll > 0 && tNan + tExp + tCom + tVox > 0, "o avaliador de mentira tem de produzir invalidações de todos os tipos");
+    CHECK(last.invNan == tNan && last.invExplosion == tExp && last.invCom == tCom && last.invVoxel == tVox && last.invNoBody == tBody && last.invOther == 0,
+          "os contadores por motivo do log = o tally do avaliador (NaN %lld/%lld, explosão %lld/%lld, CM %lld/%lld, voxel %lld/%lld, inviável %lld/%lld)",
+          last.invNan, tNan, last.invExplosion, tExp, last.invCom, tCom, last.invVoxel, tVox, last.invNoBody, tBody);
+    CHECK(sum4 == last.invalidSims, "a soma dos motivos do detector = invalid_sims (%lld x %lld)", sum4, last.invalidSims);
+    CHECK(last.invalidSims + last.invNoBody + tValid == tAll, "invalidadas + inviáveis + válidas = todas as simulações de treino");
+}
+
+// -----------------------------------------------------------------------------
 // Etapa 4: banco de pistas de teste (20 pistas inéditas, faixa disjunta do treino) e leitor do config.txt
 // -----------------------------------------------------------------------------
 static void testTrackBank() {
@@ -1741,6 +1789,7 @@ int main(int argc, char** argv) {
     if (want("testTrackPerGen")) testTrackPerGen();
     if (want("testTrackNormalize")) testTrackNormalize();
     if (want("testTrackBank")) testTrackBank();
+    if (want("testInvalidByReason")) testInvalidByReason();
     if (want("testMirrorTrack")) testMirrorTrack();
     if (want("testSpeedV2")) testSpeedV2();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);

@@ -8,7 +8,8 @@
 # vazias e começadas por # são ignoradas) e roda até P rodadas ao mesmo tempo
 # (padrão 3: enche a GPU com populações de 25; ver o DIARIO de 10/11). Assim que
 # uma termina, a próxima começa. Ao fim de cada rodada, faz a passada de
-# confirmação na CPU (experiments/confirmar_cpu.py) com 2 threads e baixa prioridade.
+# confirmação na CPU (experiments/confirmar_cpu.py) com 2 threads e baixa prioridade (EXCETO nas rodadas em modo pista, com
+# --track-per-gen: a análise delas é feita à parte; ver o corpo de run_job).
 #
 # Linhas especiais:
 #   BARRIER            espera TODAS as rodadas em andamento terminarem (com a confirmação);
@@ -37,6 +38,12 @@ run_job() {  # nome, argumentos
   echo "[$(date '+%d/%m %H:%M')] $name: começando" >> "$LOG"
   $BIN "$@" > "runs/$name.out" 2>&1
   echo "[$(date '+%d/%m %H:%M')] $name: saiu com código $?" >> "$LOG"
+  if [[ " $* " == *" --track-per-gen "* ]]; then
+    # Rodada em MODO PISTA: a confirmação comum (planície, best.jsonl) não se aplica, e a análise do experimento (banco de pistas inéditas,
+    # CPU double, em dois estágios) é feita depois, à parte (docs/AUDITORIA_TERRENO_2_2026-11-25.md §6). Nada de CPU concorrendo com a GPU.
+    echo "[$(date '+%d/%m %H:%M')] $name: modo pista: confirmação na CPU adiada para a análise (nada feito aqui)" >> "$LOG"
+    return
+  fi
   nice python3 experiments/confirmar_cpu.py "runs/$name" --threads 2 > "runs/$name.confirmacao.txt" 2>&1
   echo "[$(date '+%d/%m %H:%M')] $name: confirmação na CPU feita" >> "$LOG"
 }
