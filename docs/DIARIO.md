@@ -865,6 +865,11 @@ ed6c8f92f0d2007188c60e8315c9b79a  runs/bin_terreno/genese-gpu-proto
 - **Verificação sem lançar:** o portão de md5 passa (`md5sum --status -c experiments/terreno.md5`); os 12 `--name` das duas filas coincidem com o NOME; a linha de argumentos do TR0_s17 de cada fila, com `--gens 1`, roda no executável congelado e grava os arquivos (a 270 e a 540 só mudam `--gens` e a lista de `--save-pop-at`).
 - **Custo (piloto de 25/11, 2 rodadas em paralelo, ~1,1 simulações/s cada):** 2B ≈ 6,6 h por par, ~39 h para os 6 pares; B ≈ 19,5 h.
 
+## 2026-11-25 — Campanha de terreno lançada com UMA semente (decisão do Felipe)
+
+- O Felipe aprovou a campanha TR × TR0 com **uma semente só** (12): "como não é um artigo, se ficar bom naquela, já tá ótimo"; o resto fica para as férias. Corte em 2B (`--gens 540`), as duas rodadas ao mesmo tempo na GTX 1050, executável congelado `runs/bin_terreno/` (portão md5 OK). Fila `experiments/terreno_1semente_jobs.txt`, log `runs/terreno_1semente_jobs.log`; lançada às 20:54, ~6,6 h estimadas pelo piloto.
+- Consequência: a régua da auditoria 2 §6 vira **descritiva** (n = 1 por braço, sem Mann-Whitney). A verificação de manipulação (TR > TR0 nas pistas inéditas) e a primária (ramificação) são relatadas como números de uma semente, sem afirmar efeito.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
