@@ -54,16 +54,23 @@ def snapshot(run, gen, final_gen, threads, obstacles, cap):
     for r in s2: por.setdefault(int(r['genoma']), []).append(float(r['nota_cpu']))
     med = [mean(por[i]) for i in range(len(escolhidos))]
     inval = sum(1 for r in s2 if r['valido_cpu'] == '0')
+    from collections import Counter
+    motivos = Counter(r['motivo_cpu'] for r in s1 + s2 if r['valido_cpu'] == '0')  # inválidas por MOTIVO (CPU double; estágios 1 e 2)
+    motivos_gpu = Counter(r['motivo_gpu'] for r in s1 + s2 if r['valido_gpu'] == '0')
     print(f'geração {gen}: estágio 1 ({len(nota)} genomas, pista {seed(10)}); escolhidos (ids) {[ids[k] for k in escolhidos]}; estágio-1 {[round(nota[k], 2) for k in escolhidos]}')
-    print(f'   média no banco (10 pistas) por corpo: {[round(m, 3) for m in med]}  -> MÉDIA DOS 5: {mean(med):.4f} m   (inválidas: {inval}/{len(s2)})', flush=True)
+    print(f'   média no banco (10 pistas) por corpo: {[round(m, 3) for m in med]}  -> MÉDIA DOS 5: {mean(med):.4f} m   (inválidas no estágio 2: {inval}/{len(s2)})')
+    print(f'   inválidas por motivo, estágios 1+2 ({len(s1) + len(s2)} simulações): CPU double {dict(motivos)}; GPU float {dict(motivos_gpu)}', flush=True)
     return mean(med), med
 
 
 if __name__ == '__main__':
-    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    av = sys.argv[1:]
+    th = int(av[av.index('--threads') + 1]) if '--threads' in av else 4
+    cap = int(av[av.index('--max-estagio1') + 1]) if '--max-estagio1' in av else 25
+    for opt in ('--threads', '--max-estagio1'):  # tira a opção e o valor dela, para não virarem "gerações"
+        if opt in av: del av[av.index(opt):av.index(opt) + 2]
+    args = [a for a in av if not a.startswith('--')]
     run, gens = args[0], [int(g) for g in args[1:]]
-    th = int(sys.argv[sys.argv.index('--threads') + 1]) if '--threads' in sys.argv else 4
-    cap = int(sys.argv[sys.argv.index('--max-estagio1') + 1]) if '--max-estagio1' in sys.argv else 25
     rows = list(csv.DictReader(open(os.path.join(run, 'log.csv'))))
     final = int(rows[-1]['generation'])
     res = {}
