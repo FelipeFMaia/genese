@@ -3,7 +3,7 @@
 > A régua está pré-registrada em `docs/AUDITORIA_CAMPANHA_LONGA_2026-11-19.md` §4.5, com o adendo de 19/11 (as distâncias vêm da S2-f, com perturbação de frequência).
 > Rótulos: **[VERIFICADO: fonte]**, **[NÃO VERIFICADO]**, **[INFERÊNCIA]**. Estatística: **PRIMÁRIA** (pré-registrada, α = 0,05, um teste), **SECUNDÁRIA** (pré-registrada), **EXPLORATÓRIA**, **DESCRITIVA**. Mann-Whitney exato bilateral (6 × 6); δ de Cliff; HL com IC de 95% por bootstrap (10.000 reamostragens, semente 20261119).
 > Scripts (só leitura): `lg_sd.py`, `lg_famstat.py`, `lg_desc.py` e `hamm_sl.cpp`, em `/tmp/claude-1000/-home-felipe-faculdade-periodo6-sistemasEvolutivosAplicadosARobotica/4b7e8434-a841-453c-86b9-e36fe2cef1c3/scratchpad/`.
-> **Estado:** a primária e as secundárias de forma estão completas. As distâncias (D_B, D_2B, D_final), a inflação e o "até onde" pela S2-f **dependem de reavaliação na CPU**. Os comandos estão na §5, e os números provisórios (K = 1), na §6. Este relatório será completado quando a S2-f terminar.
+> **Estado (atualizado em 24/11):** COMPLETO, exceto a secundária (4) (S3 até g_2B), que não foi rodada (§10.5). As distâncias pela S2-f (D_B, D_2B, D_final), a inflação e o "até onde" estão na **§10**, que substitui os números provisórios da §6 (K = 1). Script: `analysis/lg_distancias.py`.
 
 ---
 
@@ -22,6 +22,7 @@
    - os campeões finais ficam entre 24,7 e 36,2 m em 20 s;
    - o corrigido, de 500 a 999: +0,1 a +3,1 m.
    - Rendimento decrescente, como previsto. Os números definitivos virão da S2-f.
+   - **Atualização (24/11, S2-f, §10):** o ganho de g_B (~480) a 1.499 é de **+2,3 a +2,6 m (mediana; ~9 a 11%)**, positivo nas 6 sementes; o provisório acima superestimava. Mediana do melhor bicho até 1.499: **27,6 m**; o melhor de 6 sementes: **36,17 m** (estável, CV 0,000). D_2B, limiar × corrigido: 25,70 × 26,39 m, p = 1,0, HL −0,03 [−2,96; +6,33]: sem diferença.
 
 ---
 
@@ -184,3 +185,104 @@ O plano em ordem está na §9.
 4. **O E3 (MAP-Elites com eixos de forma)**, que é o candidato mais forte para a "variedade de modelos".
 
 **Pergunta para o Felipe:** com o calendário (o site começa em 25/11), qual dos passos 2 a 4 entra antes da fase 3 (terreno e sentidos)? A minha ordem é 2 (dá para fazer em ~1 dia de GPU e responde à pergunta da "cara de bicho"), depois 3, e o E3 se der tempo.
+
+---
+
+## 10. Conclusão com a S2-f (acrescentada em 24/11; O Auditor)
+
+> Dados: `runs/LG_{lim,corr}_s{12..17}/s2f_{B,2B,fim}_k10.csv`, `ate_k1.csv`, `ate_f_k10.csv` e, para o corte em g_B do "até onde", `s3_k1.csv` e `s3_f_k10.csv` (rodados para a régua do SH_f8 com o mesmo protocolo de dois estágios).
+> Script: `analysis/lg_distancias.py` (só leitura).
+> S2-f = CPU em double (o mesmo código do site), K = 10: k = 0 é a avaliação exata, que é o número que o site mostra (n0); k = 1..9 multiplicam a frequência por (1 ± d), com |d| em [10⁻⁹, 10⁻⁸].
+
+### 10.1 Integridade [VERIFICADO]
+
+- **Todos os arquivos estão completos:** linhas = ids distintos = "esperados" = "feitos" do `_resumo.csv`, sem bytes nulos.
+- **O caso da queda de 23/11** (`LG_lim_s17/ate_k1.csv`) tem 1.003 linhas, 1.003 ids distintos e 1.003 esperados, igual à contagem prevista na §5 antes de rodar.
+- **As 24 linhas completas que sobraram do arquivo corrompido** (cópia em `scratchpad/ate_k1_s17_corrompido.csv`; 199 bytes nulos) são **idênticas, byte a byte**, às linhas dos mesmos ids no arquivo final. A retomada não duplicou nem alterou nada.
+- **O estágio 2 (`ate_f_k10.csv`, 16:36) foi gerado depois de o estágio 1 estar completo (15:48).**
+
+### 10.2 Distâncias pela régua (maior média S2-f da população, por semente 12..17)
+
+| Corte | Braço | s12 | s13 | s14 | s15 | s16 | s17 | Mediana |
+|---|---|---|---|---|---|---|---|---|
+| D_B (g470/480), EXPLORATÓRIA | limiar | 23,29 | 23,16 | 24,19 | 27,67 | 24,93 | 34,33 | **24,56** |
+| | corrigido | 26,16 | 25,61 | 21,50 | 19,29 | 26,57 | 26,24 | **25,89** |
+| D_2B (g950), **SECUNDÁRIA** | limiar | 23,63 | 24,44 | 25,92 | 26,81 | 25,48 | 36,12 | **25,70** |
+| | corrigido | 26,59 | 26,19 | 22,19 | 19,61 | 27,27 | 29,79 | **26,39** |
+| D_final, DESCRITIVA | limiar (g1499) | 24,93 | 24,65 | 27,63 | 32,34 | 28,47 | 36,17 | **28,05** |
+| | corrigido (g999) | 26,59 | 26,07 | 22,29 | 19,58 | 27,27 | 29,79 | **26,33** |
+
+| Comparação (limiar − corrigido) | U | p | δ | HL [IC 95%] |
+|---|---|---|---|---|
+| D_2B (SECUNDÁRIA pré-registrada) | 18 | 1,00 | 0,00 | −0,03 [−2,96; +6,33] |
+| D_B (EXPLORATÓRIA) | 16 | 0,82 | +0,11 | +1,47 [−2,45; +7,76] |
+| D_final (DESCRITIVA; orçamentos diferentes: ~41 mil × ~27 mil avaliações) | 10 | 0,24 | +0,44 | +2,59 [−1,67; +8,90] |
+
+- **Leitura:**
+  - **nenhuma diferença de distância entre o limiar e o corrigido**, em nenhum corte;
+  - nenhuma perda demonstrada (todos os IC incluem o zero), e a não-inferioridade também não é demonstrável com n = 6;
+  - confirma a leitura do E2: "mais silhuetas, sem perda demonstrada no melhor bicho".
+- **Os melhores de cada corte são quase todos estáveis:** CV ≤ 1,5%, exceto o D_final do limiar na s12 (CV 0,050) e o D_B do corrigido na s17 (CV 0,043). Em todos os 36, o n0 (o número do site) difere da média em menos de 0,5 m.
+
+### 10.3 Inflação da amostra (emenda ii) e fantasmas (DESCRITIVAS)
+
+- **O 1º da população pela nota da GPU, menos a média S2-f dele:**
+  - limiar: de −0,8 a +3,3 m nos 18 pontos (6 sementes × 3 cortes), com a s12 sempre entre +3,0 e +3,3 (um corpo instável no topo, CV ~0,10);
+  - corrigido: de −0,1 a +1,0 m, exceto **um** ponto, a LG_corr_s15 em g999: GPU 19,81 m contra S2-f 7,90 m (2,5×).
+  - **Pontos com inflação acima de 50%: 1 de 36.**
+- **Fração dos 25 com nota da GPU > 1,5 × a S2-f:** de 0 a 0,16 no limiar e de 0 a 0,28 no corrigido (o máximo é a corr_s17 em g999).
+- **Gerações com fantasma no topo** (`confirmacao_cpu.csv`, K = 1: CPU < 50% da GPU, ou inválido na CPU), ao longo de toda a rodada:
+  - limiar: 0 / 0 / 0,043 / 0 / 0,002 / 0,019;
+  - corrigido: 0 / 0 / 0,006 / 0,050 / 0 / 0.
+  - **O fenômeno é raro e se concentra em poucas rodadas**, o que é coerente com o resultado da validação RE (`docs/RELATORIO_RE_SH_2026-11-24.md` §2.4).
+
+### 10.4 "Até onde" a melhor configuração chega de verdade (limiar, DESCRITIVA)
+
+Protocolo de dois estágios: o melhor indivíduo de cada silhueta distinta em todas as populações salvas; CPU K = 1; as 15 melhores silhuetas, depois K = 10 por frequência (com pés). É o desvio declarado na §5. O mesmo protocolo restrito a g ≤ g_B dá o ponto de partida.
+
+| Semente | Melhor até g_B (~480) | Melhor até g1499 [id, geração; n0 = site; CV] | Ganho | Melhor **estável** (CV < 5%) e forma |
+|---|---|---|---|---|
+| s12 | 23,29 | 24,17 [34071, g1250; n0 25,79; CV 0,090] | +0,88 (+3,8%) | 23,98 m: id 21590, 200 voxels, ramificação 0,09, pés 1,2 |
+| s13 | 23,16 | 24,65 [39249, g1450; 24,65; 0,000] | +1,49 (+6,4%) | o mesmo; 184 voxels, ramificação 0,28, pés 1,3 |
+| s14 | 23,93 | 27,63 [34884, g1280; 27,63; 0,000] | +3,70 (+15,5%) | o mesmo; 192 voxels, ramificação 0,19, pés 0,9 |
+| s15 | 27,67 | 32,34 [40123, g1470; 31,92; 0,006] | +4,67 (+16,9%) | o mesmo; 186 voxels, ramificação 0,34, pés 4,0 |
+| s16 | 24,93 | 27,64 [40620, g1490; 27,64; 0,000] | +2,71 (+10,9%) | o mesmo; 524 voxels, ramificação 0,20, pés 9,7 |
+| s17 | 34,33 | **36,17** [38418, g1410; **36,17**; 0,000] | +1,84 (+5,4%) | o mesmo; 149 voxels, ramificação 0,26, pés 1,1 |
+| **Mediana** | 24,43 | **27,63** | **+2,28 (~8,7%)** | 27,63 |
+
+- **Resposta à pergunta central:**
+  - a melhor configuração (o limiar), com 1.500 gerações, chega a uma **mediana de 27,6 m em 20 s (~1,4 m/s)** pela média de 10 avaliações na CPU em double;
+  - o melhor das 6 sementes faz **36,17 m (~1,8 m/s)**, perfeitamente estável: CV 0,000 e n0 = média = 36,17 m, que é exatamente o número que o site vai mostrar (LG_lim_s17, id 38418, geração 1.410, 149 voxels);
+  - lembrar que o "melhor de 6" carrega a maldição do vencedor entre sementes.
+- **Quanto se ganha da geração ~500 à 1.499:**
+  - pelo protocolo acima, **+2,28 m (mediana; de +0,9 a +4,7 m; ~9%)**;
+  - pela régua das populações (D_final − D_B), **+2,64 m (de +1,5 a +4,7; ~11%)**;
+  - positivo nas 6 sementes nos dois cálculos. O corrigido, de g_B a g999: +0,58 m (mediana).
+  - O provisório da §6 (+3,2 m, ~13%, K = 1 por translação) **superestimava o ganho em ~0,6 a 0,9 m** [VERIFICADO: comparação das duas tabelas].
+  - **É um rendimento decrescente:** ~0,23 m a cada 100 gerações depois da geração 500, contra ~24 m nas primeiras ~480 [INFERÊNCIA aritmética].
+- **De onde vem o ganho:**
+  - em 5 das 6 sementes, o melhor do fim tem uma **silhueta diferente** do melhor de g_B. A busca continuou mudando o corpo, e não só o ritmo;
+  - em 5 das 6 sementes, a ramificação do melhor estável fica entre 0,19 e 0,34 (a s12, 0,09); nenhum é um "bicho com membros" pelas medidas.
+- **Ressalvas:**
+  - **o n0 está dentro da média:** a média K = 10 do estágio 2 inclui o n0, que foi a nota usada para escolher as 15 melhores no estágio 1. Há, portanto, um pequeno viés para cima (até 1/10 da inflação do n0). Nos campeões estáveis (CV ≈ 0), o viés é desprezível;
+  - **campeões sem K = 10:** o estágio 2 só tem K = 10 para as 15 melhores silhuetas pela CPU K = 1. Um campeão que ficou de fora por azar no K = 1 não aparece [INFERÊNCIA: o risco é pequeno, porque 82 dos 90 indivíduos do estágio 2 têm CV < 5% (s12: 9 de 15; s15: 13 de 15; as outras, 15 de 15) [VERIFICADO: `ate_f_k10.csv`], então o K = 1 raramente engana].
+
+### 10.5 O que da régua (§4.5) ficou de fora
+
+- **A secundária (4), "o S3 nos 5 melhores corpos distintos até g_2B", NÃO foi rodada.**
+  - Comando, nos dois braços:
+    1. `--budget 25998 --gens all --dedupe-silhouette --k 1 --out s3_2B_k1.csv`;
+    2. depois, `--rank-by s3_2B_k1.csv --top 15 --k 10 --perturb freq --feet --out s3_2B_f_k10.csv`.
+  - Custo estimado: ~3.800 silhuetas no limiar até g950 (contadas no `ate_k1.csv`; no corrigido, um número semelhante [NÃO VERIFICADO]), ~9.500 simulações, ~2,6 h com 4 threads livres.
+  - Expectativa [INFERÊNCIA]: sem diferença, porque o S3 do E2 e o de g_B não mostraram diferença de ramificação. **Pela regra de não mudar a régua, ela fica registrada como "pendente", e não como "não significativa".**
+- **"K = 10 nos 10 melhores campeões distintos pela CPU K = 1":** foi substituído (desvio declarado na §5, antes dos dados) pelo protocolo da §10.4.
+- **O `hamm_sl.cpp` não foi copiado para `analysis/`** (o arquivo se perdeu). Ele foi reimplementado em `analysis/forma_ocupacao.cpp` + `analysis/estat_comum.py`, e a reimplementação reproduz exatamente os valores da §4 (r = 10: 5,88 × 2,52; r = 50: 2,17 × 1,81 em B) [VERIFICADO].
+
+### 10.6 Em linguagem simples (complemento da §8)
+
+- **As provas oficiais, refeitas 10 vezes por bicho no computador** (do mesmo jeito que o site faz), confirmam o que se via:
+  - triplicar o tempo de evolução rende ~2,3 a 2,6 m a mais no melhor bicho de cada sorteio (~10%);
+  - o melhor bicho típico anda ~27,6 m em 20 s;
+  - o recordista, ~36 m, sempre a mesma coisa nas 10 provas.
+- **A regra nova da "categoria estreante" não custou distância:** com ou sem ela, os melhores andam o mesmo.
+- **O ganho com mais tempo existe, mas é pequeno:** como o atleta que já treinou muito, cada mês extra rende pouco. Para bichos mais rápidos ou mais "bicho", gastar mais gerações não é o caminho; o caminho é mudar o que o bicho pode ser (§7 e §9).
