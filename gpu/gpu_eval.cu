@@ -139,11 +139,12 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
     const std::vector<Vec3> pos = db.positions();
     std::vector<unsigned int> flags(N);
     CUDA_OK(cudaMemcpy(flags.data(), db.b.flags, flags.size() * sizeof(unsigned int), cudaMemcpyDeviceToHost));
-    std::vector<double> pathLen(N), feetSum(N), maxComX(N), maxWinSpeed(N);
+    std::vector<double> pathLen(N), feetSum(N), maxComX(N), minComX(N), maxWinSpeed(N);
     std::vector<int> spikeF(N);
     std::vector<int> airF(N), measF(N);
     CUDA_OK(cudaMemcpy(pathLen.data(), db.b.pathLen, pathLen.size() * sizeof(double), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(maxComX.data(), db.b.maxComX, maxComX.size() * sizeof(double), cudaMemcpyDeviceToHost));
+    CUDA_OK(cudaMemcpy(minComX.data(), db.b.minComX, minComX.size() * sizeof(double), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(maxWinSpeed.data(), db.b.maxWinSpeed, maxWinSpeed.size() * sizeof(double), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(spikeF.data(), db.b.spikeFrames, spikeF.size() * sizeof(int), cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(feetSum.data(), db.b.feetSum, feetSum.size() * sizeof(double), cudaMemcpyDeviceToHost));
@@ -168,7 +169,19 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
             r.distanceX = dx;
             r.fitness = std::sqrt(dx * dx + dz * dz);
             r.maxComX = maxComX[c];
-            if (terrain) {
+            r.minComX = minComX[c];
+            if (terrain && terrain->mirrored) {
+                // Pista ESPELHADA: a mesma regra de Evaluation::finish (nota = |dx|; ficha do lado do deslocamento líquido).
+                r.fitness = std::fabs(dx);
+                if (dx >= 0.0) {
+                    for (const Obstacle& o : terrain->obstacles)
+                        if (o.xStart >= 0.0 && o.xEnd < r.maxComX) ++r.obstaclesPassed;
+                } else {
+                    for (const Obstacle& o : terrain->obstacles)
+                        if (o.xEnd <= 0.0 && o.xStart > r.minComX) ++r.obstaclesPassed;
+                    r.maxComX = -r.minComX;
+                }
+            } else if (terrain) {
                 // Pista com obstáculos (como Evaluation::finish): a direção é fixa (+x), a nota é
                 // o avanço em x (recuar vale 0) e a ficha conta os obstáculos cujo fim o centro
                 // de massa ultrapassou em algum momento.

@@ -66,8 +66,10 @@ struct EvalResult {
     double costOfTransport = 0.0; ///< trabalho ÷ (peso × deslocamento): eficiência (menor = melhor)
     double speed = 0.0;        ///< velocidade média = deslocamento ÷ tempo [m/s]
     // ----- Pista com obstáculos (só quando o mundo tem terreno) -----
-    double maxComX = -1e300;   ///< maior x alcançado pelo centro de massa após o assentamento [m]
-    int obstaclesPassed = 0;   ///< obstáculos cujo fim o centro de massa ultrapassou
+    double maxComX = -1e300;   ///< maior x alcançado pelo centro de massa após o assentamento [m]. Em pista ESPELHADA, depois de finish(): o
+                               ///< x mais longe do lado do deslocamento líquido, |x| (= maxAbsComX da auditoria de 25/11)
+    double minComX = 1e300;    ///< menor x alcançado pelo centro de massa após o assentamento [m] (só para o espelho)
+    int obstaclesPassed = 0;   ///< obstáculos cujo fim o centro de massa ultrapassou (em pista espelhada: os do lado do deslocamento líquido)
 };
 
 /// Avaliação incremental: um quadro por chamada de step(). É o que `evaluate()` usa

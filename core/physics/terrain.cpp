@@ -37,12 +37,49 @@ long cellsFor(double len, double cell) {
 
 Terrain makeFlat(const TrackSpec& spec) {
     Terrain t;
+    if (spec.mirror) {
+        // Espelhada: metade = startFlat + length + 2 m (como o lado positivo da pista comum), x0 = −metade EXATA (múltiplo da
+        // célula), de modo que a célula de índice i e a de índice N−1−i sejam simétricas em torno de x = 0.
+        const long half = cellsFor(spec.startFlat + spec.length + 2.0, t.cell);
+        t.x0 = -static_cast<double>(half) * t.cell;
+        t.height.assign(static_cast<size_t>(2 * half), 0.0);
+        t.mirrored = true;
+        return t;
+    }
     t.x0 = -spec.behind;
     t.height.assign(static_cast<size_t>(cellsFor(spec.behind + spec.startFlat + spec.length + 2.0, t.cell)), 0.0);
     return t;
 }
 
 Terrain makeTrack(uint64_t seed, const TrackSpec& spec) {
+    if (spec.mirror) {
+        // Pista espelhada: sorteia a pista COMUM (mesma semente, mesma sequência do gerador: o lado positivo é igual ao da pista
+        // sem espelho) e copia o perfil de x ≥ 0 para x < 0, invertendo o índice. Os obstáculos do lado negativo são os do positivo
+        // com [xStart, xEnd] → [−xEnd, −xStart], em ordem crescente de x.
+        TrackSpec plain = spec;
+        plain.mirror = false;
+        const Terrain u = makeTrack(seed, plain);
+        Terrain t = makeFlat(spec);
+        t.seed = seed;
+        const long half = static_cast<long>(t.height.size()) / 2;
+        const long base = static_cast<long>(std::lround(-u.x0 / u.cell));  // índice da célula que começa em x = 0 (= behind/cell)
+        const long un = static_cast<long>(u.height.size());
+        for (long k = 0; k < half; ++k) {
+            const long src = base + k < un ? base + k : un - 1;
+            const double h = u.height[static_cast<size_t>(src)];
+            t.height[static_cast<size_t>(half + k)] = h;
+            t.height[static_cast<size_t>(half - 1 - k)] = h;
+        }
+        for (size_t i = u.obstacles.size(); i-- > 0;) {
+            const Obstacle& o = u.obstacles[i];
+            Obstacle m = o;
+            m.xStart = -o.xEnd;
+            m.xEnd = -o.xStart;
+            t.obstacles.push_back(m);
+        }
+        for (const Obstacle& o : u.obstacles) t.obstacles.push_back(o);
+        return t;
+    }
     Terrain t = makeFlat(spec);
     t.seed = seed;
     Rng rng(seed, 1013u);  // fluxo próprio: a pista não consome o sorteio da evolução
@@ -111,7 +148,9 @@ Terrain makeTrack(uint64_t seed, const TrackSpec& spec) {
     return t;
 }
 
-Terrain makeSingleObstacle(Obstacle::Kind kind, double size, const TrackSpec& spec) {
+Terrain makeSingleObstacle(Obstacle::Kind kind, double size, const TrackSpec& specIn) {
+    TrackSpec spec = specIn;
+    spec.mirror = false;  // a calibração mede um obstáculo, no sentido +x
     Terrain t = makeFlat(spec);
     t.seed = 0;  // feita à mão, não sorteada
     const double c = t.cell;
@@ -153,7 +192,9 @@ Terrain makeSingleObstacle(Obstacle::Kind kind, double size, const TrackSpec& sp
     return t;
 }
 
-Terrain makePit(double halfWidth, double depth, const TrackSpec& spec) {
+Terrain makePit(double halfWidth, double depth, const TrackSpec& specIn) {
+    TrackSpec spec = specIn;
+    spec.mirror = false;
     Terrain t = makeFlat(spec);
     const long a = t.cellOf(-halfWidth), b = t.cellOf(halfWidth);
     for (long k = a; k < b; ++k)
@@ -177,7 +218,9 @@ std::string terrainToJson(const Terrain& t) {
         std::snprintf(buf, sizeof buf, "%s%.4f", i ? "," : "", t.height[i]);
         s += buf;
     }
-    s += "],\"obstacles\":[";
+    s += "]";
+    if (t.mirrored) s += ",\"mirrored\":1";  // só nas pistas espelhadas (o JSON das antigas fica igual)
+    s += ",\"obstacles\":[";
     for (size_t i = 0; i < t.obstacles.size(); ++i) {
         const Obstacle& o = t.obstacles[i];
         std::snprintf(buf, sizeof buf, "%s{\"kind\":\"%s\",\"x0\":%.4f,\"x1\":%.4f,\"size\":%.4f}", i ? "," : "",

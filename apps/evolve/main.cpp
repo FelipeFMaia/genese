@@ -51,6 +51,10 @@
 //                 [--track-spec default|calibrated|flat]  parâmetros do gerador de pistas: o TrackSpec() padrão (pista antiga), o calibrado
 //                                       (calibratedTrackSpec(), DIARIO 23/11) ou `flat` = pistas PLANAS (braço de controle TR0: mesma máquina, sem
 //                                       obstáculos). Padrão: default
+//                 [--track-mirror 0|1]  PISTA ESPELHADA (padrão 1 com --track-per-gen, TR e TR0): H(x) = H(−x), os mesmos obstáculos dos dois lados da
+//                                       largada, nota = |dx| (o sentido da marcha deixa de decidir a nota; docs/AUDITORIA_TERRENO_2_2026-11-25.md §3.2).
+//                                       Vai no config.txt (`trackMirror`); 0 = a pista só para +x (o piloto TR_piloto_s12)
+//                 [--wall-friction-scale F]  fator sobre μs e μk só no contato de LADO com o terreno (padrão 1,0 = como sempre; checagem de robustez S7)
 //                 [--no-track-normalize]  nota = média das notas brutas em vez da média dos PERCENTIS por geração (E3-1; só para comparação)
 //                 [--track-set campo=valor,...]  sobrescreve campos do TrackSpec (length, startFlat, stepMin, stepMax, fenceMin, fenceMax,
 //                                       holeMin, holeMax, bumpMin, bumpMax, easy, ...); todos vão no config.txt
@@ -122,6 +126,8 @@ int main(int argc, char** argv) {
     int snapshotEvery = 0;  // 0 = só os marcos fixos
     std::set<int> savePopAt;  // gerações em que a população inteira é gravada (--save-pop-at)
     std::string savePopAtText;  // o texto original, para o config.txt
+    bool trackMirror = true;           // --track-mirror 0|1: pista ESPELHADA e nota |dx| (só com --track-per-gen; padrão ligado; auditoria 25/11 §3.2)
+    double wallFrictionScale = 1.0;    // --wall-friction-scale: fator sobre μ no contato de lado com o terreno (1,0 = como sempre)
     std::vector<std::string> trackSets;  // --track-set campo=valor,... (aplicados ao TrackSpec depois do laço)
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : "0"; };
@@ -210,6 +216,8 @@ int main(int argc, char** argv) {
             else if (m == "calibrated") cfg.trackSpec = calibratedTrackSpec();
             else { std::fprintf(stderr, "--track-spec deve ser default, calibrated ou flat\n"); return 1; }
         }
+        else if (!std::strcmp(a, "--track-mirror")) trackMirror = std::atoi(next()) != 0;  // pista espelhada + nota |dx| (padrão 1 com --track-per-gen)
+        else if (!std::strcmp(a, "--wall-friction-scale")) wallFrictionScale = std::atof(next());  // fator do atrito no contato de lado (padrão 1,0)
         else if (!std::strcmp(a, "--track-set")) trackSets.push_back(next());  // aplicado depois do --track-spec (ordem independente)
         else if (!std::strcmp(a, "--no-track-normalize")) cfg.trackNormalize = false;  // média das notas brutas (desenho antes da auditoria; só para comparação)
         else if (!std::strcmp(a, "--track-validation")) cfg.trackValidation = std::max(1, std::atoi(next()));
@@ -238,6 +246,7 @@ int main(int argc, char** argv) {
         else { std::fprintf(stderr, "argumento desconhecido: %s\n", a); return 1; }
     }
     cfg.world = worldByName(worldName);
+    cfg.world.wallFrictionScale = wallFrictionScale;
     // ----- Pista por geração: --track-set sobre o TrackSpec escolhido; nome do mundo; implicações -----
     {
         struct Field { const char* name; double* ptr; };
@@ -268,6 +277,8 @@ int main(int argc, char** argv) {
         if (worldName != "plains") std::fprintf(stderr, "AVISO: com --track-per-gen o mundo é sempre a planície com a pista da geração; --world %s ignorado.\n", worldName.c_str());
         cfg.world = worldByName("plains");
         cfg.world.name = "track";          // o terreno é posto, a cada geração, pela própria evolução
+        cfg.world.wallFrictionScale = wallFrictionScale;
+        cfg.trackSpec.mirror = trackMirror;  // pista espelhada (H(x) = H(−x)) e nota |dx|: padrão ligado no modo pista (TR e TR0)
         cfg.reevalSurvivors = true;        // a reavaliação dos pais na pista nova é parte do desenho
         if (cfg.robustRecordK > 0) std::fprintf(stderr, "AVISO: --robust-record fica desligado com --track-per-gen (o recorde vem das pistas de validação).\n");
         cfg.robustRecordK = 0;
@@ -315,12 +326,15 @@ int main(int argc, char** argv) {
                             "trackSpec.gapMax=%.17g\ntrackSpec.stepMin=%.17g\ntrackSpec.stepMax=%.17g\ntrackSpec.fenceMin=%.17g\n"
                             "trackSpec.fenceMax=%.17g\ntrackSpec.fenceThickMin=%.17g\ntrackSpec.fenceThickMax=%.17g\n"
                             "trackSpec.holeMin=%.17g\ntrackSpec.holeMax=%.17g\ntrackSpec.holeDepth=%.17g\ntrackSpec.bumpMin=%.17g\n"
-                            "trackSpec.bumpMax=%.17g\ntrackSpec.maxLevel=%.17g\ntrackSpec.easy=%.17g\n",
+                            "trackSpec.bumpMax=%.17g\ntrackSpec.maxLevel=%.17g\ntrackSpec.easy=%.17g\ntrackMirror=%d\n"
+                            "validationEvaluator=%s\n",
                          cfg.trackNormalize ? 1 : 0, cfg.trackFlat ? 1 : 0, cfg.trackPerGen, cfg.trackValidation, static_cast<unsigned long long>(validationTrackSeed(0)),
                          static_cast<unsigned long long>(validationTrackSeed(cfg.trackValidation - 1)), t.length, t.startFlat,
                          t.behind, t.gapMin, t.gapMax, t.stepMin, t.stepMax, t.fenceMin, t.fenceMax, t.fenceThickMin,
-                         t.fenceThickMax, t.holeMin, t.holeMax, t.holeDepth, t.bumpMin, t.bumpMax, t.maxLevel, t.easy);
+                         t.fenceThickMax, t.holeMin, t.holeMax, t.holeDepth, t.bumpMin, t.bumpMax, t.maxLevel, t.easy, t.mirror ? 1 : 0,
+                         cfg.batchEvaluator ? "gpu-float" : "cpu-double");  // as pistas de validação do recorde: avaliador da rodada
         }
+        if (cfg.world.wallFrictionScale != 1.0) std::fprintf(c, "wallFrictionScale=%.17g\n", cfg.world.wallFrictionScale);  // só se mudou: o config das outras rodadas não muda
         std::fclose(c);
     }
     std::FILE* log = std::fopen((outDir + "/log.csv").c_str(), "w");
@@ -341,7 +355,8 @@ int main(int argc, char** argv) {
                                        cfg.reevalSurvivors ? ",n_eval,first_fitness" : "", cfg.trackPerGen > 0 ? ",born_gen,raw_mean" : "");
         if (cfg.robustRecordK > 0 || cfg.trackPerGen > 0) {  // com pista por geração: as validações do recorde (gpu_fitness = nota de treino; media_cpu = média nas pistas de validação, pelo avaliador da rodada)
             audit = std::fopen((outDir + "/audit.csv").c_str(), "w");
-            if (audit) std::fprintf(audit, "generation,id,gpu_fitness,recorde_antes,media_cpu,aceito,notas_cpu\n");
+            if (audit) std::fprintf(audit, cfg.trackPerGen > 0 ? "generation,id,gpu_fitness,recorde_antes,media_validacao,aceito,notas_validacao\n"  // modo pista: o avaliador da rodada (config.txt: validationEvaluator), e não necessariamente a CPU
+                                                  : "generation,id,gpu_fitness,recorde_antes,media_cpu,aceito,notas_cpu\n");
         }
     }
     // População inteira, um indivíduo por linha. As chaves novas ("parent") vêm ANTES de

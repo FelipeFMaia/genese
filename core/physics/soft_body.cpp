@@ -554,14 +554,15 @@ namespace {
 
 /// Atrito de Coulomb estilo PBD num plano: (a, b) é a posição tangencial atual,
 /// (pa, pb) a do sub-passo anterior; d é a profundidade (representa a força normal).
-inline void coulomb(double& a, double& b, double pa, double pb, double d, const WorldParams& w) {
+/// `scale` multiplica μs e μk (1,0 = os do mundo, exato; WorldParams::wallFrictionScale no contato de lado).
+inline void coulomb(double& a, double& b, double pa, double pb, double d, const WorldParams& w, double scale = 1.0) {
     const double ta = a - pa, tb = b - pb;
     const double tlen = std::sqrt(ta * ta + tb * tb);
-    if (tlen < w.frictionStatic * d) {
+    if (tlen < w.frictionStatic * scale * d) {
         a = pa;
         b = pb;
     } else if (tlen > 0.0) {
-        const double f = std::min(w.frictionDynamic * d / tlen, 1.0);
+        const double f = std::min(w.frictionDynamic * scale * d / tlen, 1.0);
         a -= ta * f;
         b -= tb * f;
     }
@@ -590,7 +591,7 @@ void SoftBody::solveTerrain(const WorldParams& world, const Terrain& t) {
             const double wallX = dir > 0 ? t.cellLeft(wall) - kEps : t.cellLeft(wall + 1) + kEps;
             const double d = std::fabs(q.x - wallX);
             q.x = wallX;
-            coulomb(q.y, q.z, p.y, p.z, d, world);
+            coulomb(q.y, q.z, p.y, p.z, d, world, world.wallFrictionScale);  // atrito da PAREDE (wallFrictionScale)
             c = wall - dir;  // célula onde o ponto ficou, encostado na parede
             h = t.heightOfCell(c);
             if (q.y >= h) continue;

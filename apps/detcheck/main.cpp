@@ -12,6 +12,8 @@
 //      (Evolution::evaluateOne), o que exercita também a CPPN e a expressão do corpo.
 // Uso:  genese-detcheck [arquivo.jsonl] [--max 3] [--duration 5] [--track-seed N]
 //   --speed-rule legacy|v2: regra do detector de velocidade (padrão legacy).
+//   --track-spec default|calibrated e --track-mirror 0|1: o TrackSpec da pista (padrão: default, sem espelho). Com o espelho a pista é
+//   simétrica e a nota é |dx|.
 //   --track-seed N: avalia os genomas na PISTA com obstáculos de semente N (e as criaturas feitas à mão
 //   também), em vez da planície; exercita o contato com o terreno nativo × WASM.
 // Rodar a versão nativa e a WASM (node build-wasm/genese-detcheck.js ...) e
@@ -52,8 +54,11 @@ int main(int argc, char** argv) {
     double duration = 5.0;
     int trackSeed = 0;
     bool speedV2 = false;  // --speed-rule v2 (SimParams::speedRule)
+    bool trackCalibrated = false, trackMirror = false;  // --track-spec calibrated / --track-mirror 1
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc) { trackSeed = std::atoi(argv[++i]); continue; }
+        if (!std::strcmp(argv[i], "--track-spec") && i + 1 < argc) { trackCalibrated = !std::strcmp(argv[++i], "calibrated"); continue; }
+        if (!std::strcmp(argv[i], "--track-mirror") && i + 1 < argc) { trackMirror = std::atoi(argv[++i]) != 0; continue; }
         if (!std::strcmp(argv[i], "--speed-rule") && i + 1 < argc) { speedV2 = !std::strcmp(argv[++i], "v2"); continue; }
         if (!std::strcmp(argv[i], "--max") && i + 1 < argc) maxN = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--duration") && i + 1 < argc) duration = std::atof(argv[++i]);
@@ -63,7 +68,9 @@ int main(int argc, char** argv) {
     // ---- 1. Criaturas feitas à mão: só física + controle de nível 1 ----
     SimParams p;
     if (speedV2) p.speedRule = SpeedRule::V2;
-    const WorldParams w = trackSeed > 0 ? trackWorld(static_cast<uint64_t>(trackSeed)) : worldByName("plains");
+    TrackSpec tspec = trackCalibrated ? calibratedTrackSpec() : TrackSpec();
+    tspec.mirror = trackMirror;
+    const WorldParams w = trackSeed > 0 ? trackWorld(static_cast<uint64_t>(trackSeed), tspec) : worldByName("plains");
     for (const char* nome : {"lagarta", "quadrupede", "bloco"}) {
         SoftBody b(presets::byName(nome), p, defaultController(p));
         evaluate(b, p, w, 4.0);

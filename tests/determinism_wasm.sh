@@ -60,4 +60,14 @@ for tk in 0 7; do
     if diff "$TMP/nat_live2.txt" "$TMP/web_live2.txt" > "$TMP/diff.txt"; then echo "OK (ao vivo, regra V2, pista $tk): LiveCreature = nativo, bit a bit"; else echo "FALHOU (ao vivo, V2, pista $tk)"; cat "$TMP/diff.txt"; exit 1; fi
   fi
 done
+# (6) a PISTA ESPELHADA (TrackSpec::mirror; H(x) = H(−x), nota |dx|) com a TrackSpec calibrada e a regra V2: nativo × WASM e o ao vivo
+#     ("calibrada-espelhada"). Exercita o perfil espelhado, o contato com terreno dos dois lados e a nota |dx|.
+${BUILD:-build}/genese-detcheck "$TMP/g.jsonl" --max 2 --duration "$DUR" --track-seed 7 --speed-rule v2 --track-spec calibrated --track-mirror 1 | grep '^genoma' > "$TMP/nativo_m.txt"
+node ${WASM_BUILD:-build-wasm}/genese-detcheck.js "$TMP/g.jsonl" --max 2 --duration "$DUR" --track-seed 7 --speed-rule v2 --track-spec calibrated --track-mirror 1 | grep '^genoma' > "$TMP/wasm_m.txt"
+if diff "$TMP/nativo_m.txt" "$TMP/wasm_m.txt" > "$TMP/diff.txt"; then echo "OK (pista espelhada, calibrada, V2): nativo e WASM idênticos bit a bit"; else echo "FALHOU (pista espelhada)"; cat "$TMP/diff.txt"; exit 1; fi
+if [ -f web/viewer/wasm/genese-live.mjs ]; then
+  sed -E 's/ pes=.*(obst=[0-9]+ maxx=[^ ]+)$/ \1/' "$TMP/nativo_m.txt" > "$TMP/nat_live3.txt"
+  node tests/live_wasm.mjs "$TMP/g.jsonl" 2 "$DUR" 7 v2 calibrada-espelhada > "$TMP/web_live3.txt"
+  if diff "$TMP/nat_live3.txt" "$TMP/web_live3.txt" > "$TMP/diff.txt"; then echo "OK (ao vivo, pista espelhada, calibrada, V2): LiveCreature = nativo, bit a bit"; else echo "FALHOU (ao vivo, pista espelhada)"; cat "$TMP/diff.txt"; exit 1; fi
+fi
 rm -rf "$TMP"

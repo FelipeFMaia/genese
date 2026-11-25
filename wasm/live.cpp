@@ -14,7 +14,8 @@
 //
 // Uso no JavaScript (ver web/viewer/live_worker.js):
 //   const c = new Module.LiveCreature(textoDoGenomaOuNomeDoPreset, 10, 20.0, 0, "padrao");
-//   (4º argumento: semente da PISTA com obstáculos; 0 = planície. 5º: a TrackSpec da pista, "padrao".
+//   (4º argumento: semente da PISTA com obstáculos; 0 = planície. 5º: a TrackSpec da pista: "padrao", "calibrada",
+//    "espelhada" ou "calibrada-espelhada" (pista simétrica H(x) = H(−x) com nota |dx|).
 //    Com pista, o cabeçalho traz "terrain" no formato dos replays e o visualizador a desenha.)
 //   if (!c.ok()) erro(c.error());
 //   const cabecalho = JSON.parse(c.header());   // voxels, nº de pontos, ritmo...
@@ -55,8 +56,15 @@ public:
         if (speedRule == "v2") params_.speedRule = SpeedRule::V2;
         else if (speedRule != "legacy" && !speedRule.empty()) { error_ = "regra de velocidade desconhecida: " + speedRule; return; }
         if (trackSeed > 0) {
-            if (trackSpec != "padrao" && !trackSpec.empty()) { error_ = "TrackSpec desconhecida: " + trackSpec; return; }
-            world_ = trackWorld(static_cast<uint64_t>(trackSeed));
+            // TrackSpec: "padrao" (a de sempre), "calibrada" (calibratedTrackSpec, recalibração V2 de 24/11) e as versões
+            // "espelhada" / "calibrada-espelhada" (TrackSpec::mirror: H(x) = H(−x), nota |dx|; o `trackMirror=1` do config.txt).
+            TrackSpec ts;
+            if (trackSpec == "padrao" || trackSpec.empty()) {}
+            else if (trackSpec == "espelhada") ts.mirror = true;
+            else if (trackSpec == "calibrada") ts = calibratedTrackSpec();
+            else if (trackSpec == "calibrada-espelhada") { ts = calibratedTrackSpec(); ts.mirror = true; }
+            else { error_ = "TrackSpec desconhecida: " + trackSpec; return; }
+            world_ = trackWorld(static_cast<uint64_t>(trackSeed), ts);
         }
         VoxelGrid grid;
         OpenLoopController ctrl = defaultController(params_);

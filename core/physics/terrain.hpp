@@ -42,6 +42,9 @@ struct Terrain {
     std::vector<double> height;   ///< altura de cada célula [m]
     std::vector<Obstacle> obstacles;
     uint64_t seed = 0;            ///< semente que gerou a pista (0 = feita à mão)
+    /// true = pista ESPELHADA (TrackSpec::mirror): H(x) = H(−x), com os mesmos obstáculos dos dois lados da largada. Nela a nota
+    /// é |dx| e os obstáculos vencidos / o x alcançado valem para o lado do deslocamento líquido (ver Evaluation::finish).
+    bool mirrored = false;
 
     /// Índice da célula que contém x (pode estar fora do vetor: aí a altura é 0).
     long cellOf(double x) const;
@@ -69,6 +72,13 @@ struct TrackSpec {
     /// A dificuldade cresce linearmente de `easy` (no início) a 1 (no fim): cada obstáculo
     /// sorteia o tamanho em [min, min + (max−min)·dificuldade].
     double easy = 0.2;
+    /// PISTA ESPELHADA (docs/AUDITORIA_TERRENO_2_2026-11-25.md §3.2). false (padrão) = a pista de sempre, só para +x, com `behind`
+    /// de chão plano atrás da largada (rodadas antigas continuam reproduzíveis: `trackMirror` ausente no config.txt = 0).
+    /// true = o perfil cobre [−(startFlat+length+2), +(startFlat+length+2)] com H(x) = H(−x), a lista de obstáculos é duplicada
+    /// com x negativo, `behind` deixa de existir e a nota passa a ser |dx|. Motivo: um corpo que anda igualmente bem para os
+    /// dois lados escolhe o sentido pelo arredondamento (float na GPU × double na CPU: o id 623 do piloto valia 2 m e 0);
+    /// com a pista simétrica, os dois sentidos enfrentam a MESMA sequência de obstáculos e o sinal deixa de importar.
+    bool mirror = false;
 };
 
 /// TrackSpec CALIBRADA (RECALIBRAÇÃO V2 de 24/11, docs/DIARIO.md; `genese-trackcal --phase obst --speed-rule v2`
@@ -106,6 +116,7 @@ Terrain makeTrack(uint64_t seed, const TrackSpec& spec = TrackSpec());
 ///   Gap   : buraco de `size` m de largura (fundo a spec.holeDepth abaixo);
 ///   Bumps : 0,8 m de lombadas, uma altura nova a cada 10 cm, com alturas fixas em [0, size]
 ///           (sequência determinística, a mesma para todos os corpos).
+/// (A calibração é de um obstáculo só, no sentido +x: `spec.mirror` é IGNORADO aqui e em makePit.)
 Terrain makeSingleObstacle(Obstacle::Kind kind, double size, const TrackSpec& spec = TrackSpec());
 
 /// Poço para o teste de fuga: chão plano com um buraco de profundidade `depth` entre x = −halfWidth e

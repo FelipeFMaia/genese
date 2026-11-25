@@ -29,7 +29,9 @@
 //                       [--start-flats 1.5,1.65,1.8,1.95,2.1] [--types degrau,cerca,buraco,lombada]
 //   bank:  (E-0 da auditoria e banco de teste) cada corpo (na rotação escolhida) em cada uma das --bank pistas do banco
 //         `testTrackSeed(0..N−1)` (makeTrack com o TrackSpec de --spec: calibrated|default|flat), 20 s, CPU double. Saída: <prefixo>_banco.csv
-//         (corpo, pista, nota, validade, obstáculos vencidos, picos...), a entrada de analysis/e0_variancia.py.
+//         (corpo, pista, nota, validade, obstáculos vencidos, picos...), a entrada de analysis/e0_variancia.py. A pista do banco é ESPELHADA
+//         (H(x) = H(−x), nota |dx|) por padrão; `--track-mirror 0` dá a pista antiga só para +x. `--wall-friction-scale F` (padrão 1,0) muda o
+//         atrito no contato de lado (fases obst, wall e bank).
 //   speed: (só V2, medição 4.3.6 da auditoria) para cada corpo, na planície e em 4 obstáculos médios, SEM invalidar por velocidade
 //         (teto de explosão e do centro de massa desligados): maior velocidade de ponto, quadros acima de 25 m/s e maior
 //         velocidade do centro de massa em janelas de 0,5 s. Fixa os limiares de 60 m/s e 5 m/s. Saída: <prefixo>_speed.csv.
@@ -154,6 +156,8 @@ int main(int argc, char** argv) {
     std::vector<double> startFlats;  // --start-flats: réplicas = fases de contato
     std::set<std::string> onlyTypes;
     int bank = 20;                  // --bank N: nº de pistas do banco de teste (fase bank)
+    int bankMirror = 1;             // --track-mirror 0|1: pista ESPELHADA e nota |dx| na fase bank (padrão 1; auditoria de 25/11 §3.2)
+    double wallScale = 1.0;         // --wall-friction-scale: fator sobre μ no contato de lado com o terreno (padrão 1,0 = como sempre)
     std::string specName = "calibrated";  // --spec default|calibrated|flat: TrackSpec das pistas da fase bank
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
@@ -167,6 +171,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--explosion-speed")) explosionSpeed = std::atof(next());
         else if (!std::strcmp(argv[i], "--bank")) bank = std::max(1, std::atoi(next()));
         else if (!std::strcmp(argv[i], "--spec")) specName = next();
+        else if (!std::strcmp(argv[i], "--track-mirror")) bankMirror = std::atoi(next()) != 0 ? 1 : 0;
+        else if (!std::strcmp(argv[i], "--wall-friction-scale")) wallScale = std::atof(next());
         else if (!std::strcmp(argv[i], "--start-flats")) { for (const std::string& t : split(next(), ',')) startFlats.push_back(std::atof(t.c_str())); }
         else if (!std::strcmp(argv[i], "--types")) { for (const std::string& t : split(next(), ',')) onlyTypes.insert(t); }
         else { std::fprintf(stderr, "argumento desconhecido: %s\n", argv[i]); return 1; }
@@ -297,6 +303,7 @@ int main(int argc, char** argv) {
                 const double size = ts.sizes[q.size];
                 WorldParams w = worldByName("plains");
                 w.name = "track";
+                w.wallFrictionScale = wallScale;
                 TrackSpec tspec;  // padrão: startFlat 1,0 m (1ª calibração)
                 if (!startFlats.empty()) tspec.startFlat = startFlats[static_cast<size_t>(q.k)];
                 w.terrain = std::make_shared<Terrain>(makeSingleObstacle(ts.kind, size, tspec));
@@ -342,6 +349,7 @@ int main(int argc, char** argv) {
                 if (wd.kind >= 0) {
                     const Obstacle::Kind kk[4] = {Obstacle::Kind::Step, Obstacle::Kind::Fence, Obstacle::Kind::Gap, Obstacle::Kind::Bumps};
                     w.name = "track";
+                w.wallFrictionScale = wallScale;
                     TrackSpec tspec;
                     tspec.startFlat = 1.5;
                     w.terrain = std::make_shared<Terrain>(makeSingleObstacle(kk[wd.kind], wd.size, tspec));
@@ -360,6 +368,7 @@ int main(int argc, char** argv) {
     // ---- 3c. Banco de pistas de teste (E-0 e etapa 4) --------------------------------------------
     if (phase == "bank") {
         TrackSpec bspec = specName == "default" ? TrackSpec() : calibratedTrackSpec();
+        bspec.mirror = bankMirror == 1;  // espelho: as pistas do banco e a nota |dx| (a calibração de obstáculo único NÃO usa espelho)
         const std::string path = outPrefix + "_banco.csv";
         std::string header;
         std::set<std::string> done = doneKeys(path, 2, header);
@@ -376,6 +385,7 @@ int main(int argc, char** argv) {
                 const uint64_t seed = testTrackSeed(tj);
                 WorldParams w = worldByName("plains");
                 w.name = "track";
+                w.wallFrictionScale = wallScale;
                 if (specName == "flat") { Terrain t = makeFlat(bspec); t.seed = seed; w.terrain = std::make_shared<Terrain>(std::move(t)); }
                 else w.terrain = std::make_shared<Terrain>(makeTrack(seed, bspec));
                 const TrackProbe pr = probeOnTerrain(b.grid, b.ctrl, sim, w, duration);
@@ -409,6 +419,7 @@ int main(int argc, char** argv) {
                 const Body& b = bodies[q.body];
                 WorldParams w = worldByName("plains");
                 w.name = "track";
+                w.wallFrictionScale = wallScale;
                 double limitX = -1e300;
                 if (q.kase == 0) {
                     w.terrain = std::make_shared<Terrain>(makeSingleObstacle(Obstacle::Kind::Step, 1.0));  // degrau de 1 m = parede

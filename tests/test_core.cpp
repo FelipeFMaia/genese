@@ -1422,6 +1422,130 @@ static void testTrackBank() {
     CHECK(flat->obstacles.empty() && flat->seed == testTrackSeed(0), "TR0: a pista do banco é plana, com a semente registrada");
 }
 
+
+// -----------------------------------------------------------------------------
+// Pista ESPELHADA e nota |dx| (docs/AUDITORIA_TERRENO_2_2026-11-25.md §3.2) e atrito de parede (§4.1)
+// -----------------------------------------------------------------------------
+static void testMirrorTrack() {
+    std::printf("[terreno 5] Pista espelhada (H(x) = H(-x), nota |dx|) e wallFrictionScale\n");
+    TrackSpec cal = calibratedTrackSpec();
+    TrackSpec calM = cal;
+    calM.mirror = true;
+    // (1) Simetria do perfil, bit a bit, no centro de cada célula, em 20 sementes; os obstáculos espelhados conferem; o lado positivo é
+    //     o da pista sem espelho (mesma semente, mesmo gerador); a lista de obstáculos fica em ordem crescente de x.
+    bool symmetric = true, sameRight = true, obstaclesMirror = true, ordered = true;
+    for (uint64_t sd = 1; sd <= 20; ++sd) {
+        const Terrain m = makeTrack(sd, calM), u = makeTrack(sd, cal);
+        const long n = static_cast<long>(m.height.size());
+        for (long i = 0; i < n; ++i) {
+            const double xc = m.cellLeft(i) + 0.5 * m.cell;
+            symmetric = symmetric && m.heightAt(xc) == m.heightAt(-xc) && m.height[static_cast<size_t>(i)] == m.height[static_cast<size_t>(n - 1 - i)];
+            if (xc > 0.0) sameRight = sameRight && m.height[static_cast<size_t>(i)] == u.heightAt(xc);
+        }
+        CHECK(m.mirrored && !u.mirrored && m.seed == sd && n % 2 == 0, "pista espelhada: marca, semente e nº par de células");
+        const size_t no = m.obstacles.size();
+        obstaclesMirror = obstaclesMirror && no == 2 * u.obstacles.size();
+        for (size_t k = 0; obstaclesMirror && k < u.obstacles.size(); ++k) {
+            const Obstacle& pos = m.obstacles[no / 2 + k];
+            const Obstacle& neg = m.obstacles[no / 2 - 1 - k];
+            obstaclesMirror = obstaclesMirror && pos.kind == u.obstacles[k].kind && pos.xStart == u.obstacles[k].xStart &&
+                              neg.kind == pos.kind && neg.xStart == -pos.xEnd && neg.xEnd == -pos.xStart && neg.size == pos.size;
+        }
+        for (size_t k = 1; k < no; ++k) ordered = ordered && m.obstacles[k - 1].xStart <= m.obstacles[k].xStart;
+    }
+    CHECK(symmetric, "o perfil espelhado tem de ser simétrico bit a bit (20 sementes)");
+    CHECK(sameRight, "o lado positivo da pista espelhada tem de ser o da pista sem espelho");
+    CHECK(obstaclesMirror && ordered, "os obstáculos do lado negativo são os do positivo espelhados, em ordem crescente");
+    const Terrain fm = makeFlat(calM);
+    bool flatSym = fm.mirrored && fm.obstacles.empty();
+    for (double h : fm.height) flatSym = flatSym && h == 0.0;
+    CHECK(flatSym && fm.x0 == -0.5 * fm.cell * fm.height.size(), "o chão plano espelhado (TR0) é plano e centrado em x = 0");
+    CHECK(!makeSingleObstacle(Obstacle::Kind::Step, 0.1, calM).mirrored, "a calibração de obstáculo único ignora o espelho");
+    CHECK(terrainToJson(makeTrack(3, cal)).find("mirrored") == std::string::npos && terrainToJson(makeTrack(3, calM)).find("\"mirrored\":1") != std::string::npos,
+          "o JSON da pista só traz `mirrored` quando espelhada");
+
+    // (2) A nota pelos dois lados: na pista plana espelhada, a lagarta (que anda para +x) e a mesma lagarta girada 180° (anda para -x)
+    //     dão |dx| iguais (corpo não caótico), e a que anda para -x tem nota > 0 (na pista de sempre valeria 0).
+    SimParams p;
+    p.speedRule = SpeedRule::V2;
+    WorldParams wm = worldByName("plains");
+    wm.name = "track";
+    wm.terrain = std::make_shared<Terrain>(fm);
+    WorldParams wo = wm;  // a pista plana SEM espelho (nota = max(dx, 0))
+    wo.terrain = std::make_shared<Terrain>(makeFlat(cal));
+    const VoxelGrid g0 = presets::lagarta(), g2 = g0.rotatedY90().rotatedY90();
+    const EvalResult a = evaluate(g0, defaultController(p), p, wm, 8.0);
+    const EvalResult b = evaluate(g2, defaultController(p), p, wm, 8.0);
+    const EvalResult c = evaluate(g2, defaultController(p), p, wo, 8.0);
+    std::printf("    lagarta, 8 s, pista plana espelhada: rotação 0: dx %+.4f nota %.4f | rotação 180: dx %+.4f nota %.4f | sem espelho, 180: nota %.4f\n",
+                a.distanceX, a.fitness, b.distanceX, b.fitness, c.fitness);
+    CHECK(a.valid && b.valid && a.distanceX > 0.1 && b.distanceX < -0.1, "a lagarta tem de andar para +x e a girada para -x");
+    CHECK(a.fitness > 0.1 && std::fabs(a.fitness - b.fitness) <= 1e-6 * a.fitness, "|dx| dos dois sentidos tem de ser igual (%.9f x %.9f)", a.fitness, b.fitness);
+    CHECK(c.fitness == 0.0, "sem espelho, quem anda para -x vale 0 (o defeito que o espelho corrige)");
+    CHECK(a.maxComX > 0.0 && b.maxComX > 0.0, "maxComX da pista espelhada vale para o lado do deslocamento (%.3f, %.3f)", a.maxComX, b.maxComX);
+
+    // (3) Obstáculos vencidos pelos dois lados: um degrau de 3 cm a ±1,5 m (pista feita à mão, espelhada): a lagarta para +x vence o do
+    //     lado positivo, a girada vence o do negativo.
+    {
+        Terrain t = fm;
+        const double sz = 0.03;
+        for (long i = t.cellOf(1.5); i < static_cast<long>(t.height.size()); ++i) t.height[static_cast<size_t>(i)] = sz;
+        for (long i = 0; i < t.cellOf(-1.5) + 1; ++i) t.height[static_cast<size_t>(i)] = sz;
+        t.obstacles.push_back({Obstacle::Kind::Step, t.cellLeft(t.cellOf(-1.5) + 1), t.cellLeft(t.cellOf(-1.5) + 1), sz});
+        t.obstacles.push_back({Obstacle::Kind::Step, t.cellLeft(t.cellOf(1.5)), t.cellLeft(t.cellOf(1.5) + 1), sz});
+        WorldParams w = wm;
+        w.terrain = std::make_shared<Terrain>(t);
+        const EvalResult r0 = evaluate(g0, defaultController(p), p, w, 12.0), r2 = evaluate(g2, defaultController(p), p, w, 12.0);
+        std::printf("    degrau de 3 cm a ±1,5 m: +x vence %d (x %.2f), -x vence %d (x %.2f)\n", r0.obstaclesPassed, r0.maxComX, r2.obstaclesPassed, r2.maxComX);
+        CHECK(r0.obstaclesPassed == 1 && r2.obstaclesPassed == 1, "cada sentido vence o degrau do seu lado");
+    }
+
+    // (4) wallFrictionScale: 1,0 = o de sempre bit a bit (planície e pista); 0 muda o resultado quando há parede.
+    {
+        WorldParams w1 = trackWorld(5), w1b = w1, w0 = w1;
+        w1b.wallFrictionScale = 1.0;
+        w0.wallFrictionScale = 0.0;
+        SoftBody x(presets::lagarta(), p, defaultController(p)), y(presets::lagarta(), p, defaultController(p)), z(presets::lagarta(), p, defaultController(p));
+        evaluate(x, p, w1, 8.0);
+        evaluate(y, p, w1b, 8.0);
+        evaluate(z, p, w0, 8.0);
+        CHECK(hashPositions(x) == hashPositions(y), "wallFrictionScale = 1,0 tem de ser idêntico ao padrão, bit a bit");
+        // Contra uma parede de 40 cm a 0,7 m (como o teste 17c), com μ de parede 0 o corpo pode escorregar mais; só exigimos que a conta rode
+        // e que o escalar chegue ao contato (o resultado difere).
+        Terrain wall = makeFlat();
+        for (long i = wall.cellOf(0.7); i < wall.cellOf(0.9); ++i) wall.height[static_cast<size_t>(i)] = 0.40;
+        WorldParams ww = worldByName("plains");
+        ww.terrain = std::make_shared<Terrain>(wall);
+        WorldParams ww0 = ww;
+        ww0.wallFrictionScale = 0.0;
+        SoftBody u(presets::lagarta(), p, defaultController(p)), v(presets::lagarta(), p, defaultController(p));
+        evaluate(u, p, ww, 6.0);
+        evaluate(v, p, ww0, 6.0);
+        CHECK(hashPositions(u) != hashPositions(v), "wallFrictionScale = 0 tem de mudar o contato com a parede");
+        // A planície (sem terreno) e o chão plano não dependem do escalar.
+        WorldParams pl = worldByName("plains"), pl0 = pl;
+        pl0.wallFrictionScale = 0.0;
+        SoftBody q(presets::lagarta(), p, defaultController(p)), r(presets::lagarta(), p, defaultController(p));
+        evaluate(q, p, pl, 4.0);
+        evaluate(r, p, pl0, 4.0);
+        CHECK(hashPositions(q) == hashPositions(r), "o atrito de parede não pode afetar a planície");
+    }
+
+    // (5) O config.txt: trackMirror e wallFrictionScale; ausentes = 0 e 1,0 (o piloto antigo continua reproduzível).
+    {
+        std::map<std::string, std::string> c;
+        c["trackPerGen"] = "1";
+        EvoConfig cfg;
+        applyRunConfig(c, cfg);
+        CHECK(!cfg.trackSpec.mirror && cfg.world.wallFrictionScale == 1.0, "config sem trackMirror: pista sem espelho, atrito de parede 1,0");
+        c["trackMirror"] = "1"; c["wallFrictionScale"] = "0.5";
+        EvoConfig cfg2;
+        applyRunConfig(c, cfg2);
+        CHECK(cfg2.trackSpec.mirror && cfg2.world.wallFrictionScale == 0.5, "config com trackMirror=1 e wallFrictionScale=0.5");
+        CHECK(trackOf(cfg2, 3)->mirrored, "trackOf respeita o espelho do config");
+    }
+}
+
 // -----------------------------------------------------------------------------
 // Detector de velocidade V2 (docs/AUDITORIA_TERRENO_2026-11-23.md, §4.3)
 // -----------------------------------------------------------------------------
@@ -1617,6 +1741,7 @@ int main(int argc, char** argv) {
     if (want("testTrackPerGen")) testTrackPerGen();
     if (want("testTrackNormalize")) testTrackNormalize();
     if (want("testTrackBank")) testTrackBank();
+    if (want("testMirrorTrack")) testMirrorTrack();
     if (want("testSpeedV2")) testSpeedV2();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

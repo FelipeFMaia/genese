@@ -103,6 +103,10 @@ struct WorldParams {
     double gravity = 9.81;        ///< [m/s²]
     double frictionStatic = 1.0;  ///< coeficiente de atrito estático μs
     double frictionDynamic = 0.8; ///< coeficiente de atrito dinâmico μk
+    /// Fator sobre μs e μk SÓ no contato de LADO com o terreno (parede de degrau, cerca ou borda de buraco; o atrito no plano da
+    /// parede). 1,0 (padrão) = o de sempre, bit a bit (x · 1,0 é exato). Serve à checagem de robustez "o corpo sobe agarrando a
+    /// parede?" (docs/AUDITORIA_TERRENO_2_2026-11-25.md §4.1; régua S7, μ de parede = 0,5). Não afeta o chão plano nem o contato de cima.
+    double wallFrictionScale = 1.0;
     /// Terreno com obstáculos (fase 3). Vazio = o plano y = 0 de sempre, com o código
     /// antigo de contato (resultados idênticos bit a bit aos das fases 1 e 2).
     std::shared_ptr<const Terrain> terrain;
@@ -120,8 +124,9 @@ inline WorldParams worldByName(const std::string& name) {
 }
 
 /// Pista com obstáculos gerada pela semente dada (gravidade e atrito da planície).
-inline WorldParams trackWorld(uint64_t seed, const TrackSpec& spec = TrackSpec()) {
+inline WorldParams trackWorld(uint64_t seed, const TrackSpec& spec = TrackSpec(), double wallFrictionScale = 1.0) {
     WorldParams w;
+    w.wallFrictionScale = wallFrictionScale;
     w.name = "track";
     w.terrain = std::make_shared<Terrain>(makeTrack(seed, spec));
     return w;

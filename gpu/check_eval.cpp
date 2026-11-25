@@ -18,6 +18,9 @@
 //   --config runs/X/config.txt: aplica o que a RODADA gravou e muda a avaliação (grade, queda radial, força do músculo, duração, regra do
 //               detector de velocidade e, com --track-per-gen, o TrackSpec e se a pista é plana): evolução/core/run_config.hpp.
 //   --track-spec default|calibrated|flat: o TrackSpec das pistas de --bank/--track-seeds (sem --config; padrão: o do config ou calibrated).
+//   --track-mirror 0|1: pista ESPELHADA (H(x) = H(−x), nota |dx|; TrackSpec::mirror) nas pistas de --bank/--track-seeds. Sem a opção: o `trackMirror`
+//               do --config (ausente = 0, as rodadas antigas) ou, sem config, LIGADO (padrão do modo pista, auditoria de 25/11).
+//   --wall-friction-scale F: fator sobre μs e μk no contato de LADO com o terreno (padrão 1,0 = como sempre; sobrepõe o do config).
 //   --track-seeds a,b,c / --bank N: MODO PISTAS (etapa 4 do terreno): cada genoma é avaliado em CADA pista (as sementes dadas, ou as N do
 //               banco de teste `testTrackSeed(0..N−1)`, faixa disjunta do treino) na CPU (double) e na GPU (float, um perfil por criatura),
 //               com a saída em CSV longo: genoma, pista, nota/validade/picos/obstáculos de cada lado. Sem threads em comum: o resultado é
@@ -51,6 +54,8 @@ int main(int argc, char** argv) {
     std::vector<uint64_t> trackSeeds;
     std::string trackSpecName;
     int bank = 0;
+    int mirrorOpt = -1;             // --track-mirror: -1 = não dado
+    double wallScaleOpt = -1.0;     // --wall-friction-scale: < 0 = não dado
     std::string configPath;
     int threads = static_cast<int>(std::thread::hardware_concurrency());
     EvoConfig cfg;
@@ -69,6 +74,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--config") && i + 1 < argc) configPath = argv[++i];
         else if (!std::strcmp(argv[i], "--track-spec") && i + 1 < argc) trackSpecName = argv[++i];
         else if (!std::strcmp(argv[i], "--bank") && i + 1 < argc) bank = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--track-mirror") && i + 1 < argc) mirrorOpt = std::atoi(argv[++i]) != 0 ? 1 : 0;
+        else if (!std::strcmp(argv[i], "--wall-friction-scale") && i + 1 < argc) wallScaleOpt = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "--track-seeds") && i + 1 < argc) {
             std::string tok, all = std::string(argv[++i]) + ",";
             for (char ch : all) { if (ch == ',') { if (!tok.empty()) trackSeeds.push_back(std::strtoull(tok.c_str(), nullptr, 10)); tok.clear(); } else tok += ch; }
@@ -84,12 +91,17 @@ int main(int argc, char** argv) {
         cfg.body = fromRun.body; cfg.body.minFill = 0.0;  // genomas de arquivo: não aplicar o piso
         cfg.sim = fromRun.sim; cfg.trackSpec = fromRun.trackSpec; cfg.trackFlat = fromRun.trackFlat; cfg.seed = fromRun.seed;
         if (fromRun.world.terrain || fromRun.trackPerGen > 0) cfg.world.name = "track";
+        cfg.world.wallFrictionScale = fromRun.world.wallFrictionScale;  // ausente no config = 1,0
         cfg.evalDuration = fromRun.evalDuration > 0 ? fromRun.evalDuration : dur;
         if (trackSpecName.empty()) trackSpecName = fromRun.trackPerGen > 0 ? (fromRun.trackFlat ? "flat" : "config") : "default";
     }
-    if (trackSpecName == "calibrated") cfg.trackSpec = calibratedTrackSpec();
+    if (trackSpecName == "calibrated") { cfg.trackSpec = calibratedTrackSpec(); cfg.trackFlat = false; }  // com --config de um TR0: avalia o braço plano NAS PISTAS COM OBSTÁCULOS
     else if (trackSpecName == "flat") { if (configPath.empty()) cfg.trackSpec = calibratedTrackSpec(); cfg.trackFlat = true; }
     else if (trackSpecName == "default") cfg.trackSpec = TrackSpec();
+    // Espelho: a opção explícita manda; senão o do config da rodada; sem config, ligado (padrão do modo pista).
+    if (mirrorOpt >= 0) cfg.trackSpec.mirror = mirrorOpt == 1;
+    else if (configPath.empty() && (bank > 0 || !trackSeeds.empty())) cfg.trackSpec.mirror = true;
+    if (wallScaleOpt >= 0.0) cfg.world.wallFrictionScale = wallScaleOpt;
     if (bank > 0) for (int j = 0; j < bank; ++j) trackSeeds.push_back(testTrackSeed(j));
     std::vector<Individual> cpu, gpu;
     std::ifstream f(argv[1]);

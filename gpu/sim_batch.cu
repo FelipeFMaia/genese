@@ -135,6 +135,7 @@ int main(int argc, char** argv) {
     std::string genomesFile;  // --genomes arquivo.jsonl: criaturas EVOLUÍDAS (campo "genome") em vez de aleatórias
     uint64_t trackSeed = 0;   // --track-seed N: chão = pista com obstáculos gerada pela semente N (0 = planície)
     bool cppnBodies = false;  // --cppn: corpos de CPPNs aleatórias viáveis (como a geração 0 da evolução)
+    double wallScale = -1.0;  // --wall-friction-scale F (< 0 = não dado): WorldParams::wallFrictionScale na CPU e na GPU
     std::string configPath;   // --config runs/X/config.txt: o TrackSpec (e se é plano) da rodada, para o --track-seed
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--batch") && i + 1 < argc) batch = std::atoi(argv[++i]);
@@ -145,6 +146,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--cppn")) cppnBodies = true;
         else if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc) trackSeed = std::strtoull(argv[++i], nullptr, 10);
         else if (!std::strcmp(argv[i], "--config") && i + 1 < argc) configPath = argv[++i];
+        else if (!std::strcmp(argv[i], "--wall-friction-scale") && i + 1 < argc) wallScale = std::atof(argv[++i]);  // atrito de parede (padrão: o do config ou 1,0)
     }
     cudaDeviceProp prop{};
     CUDA_OK(cudaGetDeviceProperties(&prop, 0));
@@ -158,6 +160,8 @@ int main(int argc, char** argv) {
     EvoConfig fromRun;
     if (!configPath.empty()) applyRunConfig(readRunConfig(configPath), fromRun);
     if (trackSeed && !configPath.empty()) w.terrain = trackOf(fromRun, trackSeed);
+    if (!configPath.empty()) w.wallFrictionScale = fromRun.world.wallFrictionScale;
+    if (wallScale >= 0.0) w.wallFrictionScale = wallScale;
     if (trackSeed) std::printf("Terreno: pista com obstáculos, semente %llu (%zu obstáculos)\n",
                                static_cast<unsigned long long>(trackSeed), w.terrain->obstacles.size());
     // Sobe o terreno do mundo para o lote (todas as criaturas na mesma pista); sem terreno, não faz nada.

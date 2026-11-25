@@ -74,6 +74,7 @@ bool Evaluation::step() {
         // Caminho: soma dos passos horizontais do centro de massa.
         const double sx = com.x - lastCom_.x, sz = com.z - lastCom_.z;
         if (com.x > r_.maxComX) r_.maxComX = com.x;  // pista: o mais longe que o centro de massa chegou
+        if (com.x < r_.minComX) r_.minComX = com.x;  // (e, para a pista espelhada, o mais longe para o lado negativo)
         r_.pathLength += std::sqrt(sx * sx + sz * sz);
         lastCom_ = com;
         // Pés no chão (regiões de contato separadas); 0 = no ar. A cada 2 quadros (30 Hz) basta.
@@ -158,7 +159,20 @@ EvalResult Evaluation::finish() const {
     const double dz = r.comEnd.z - r.comStart.z;
     r.distanceX = dx;
     r.fitness = std::sqrt(dx * dx + dz * dz);
-    if (world_.terrain) {
+    if (world_.terrain && world_.terrain->mirrored) {
+        // PISTA ESPELHADA (TrackSpec::mirror): os dois sentidos enfrentam a mesma sequência de obstáculos, então a nota é o
+        // deslocamento líquido em x em módulo, |dx|, e a ficha vale para o lado em que o corpo foi: obstáculos vencidos = os
+        // desse lado cujo fim o centro de massa ultrapassou, e maxComX passa a ser o x mais longe nesse lado (em módulo).
+        r.fitness = std::fabs(dx);
+        if (dx >= 0.0) {
+            for (const Obstacle& o : world_.terrain->obstacles)
+                if (o.xStart >= 0.0 && o.xEnd < r.maxComX) ++r.obstaclesPassed;
+        } else {
+            for (const Obstacle& o : world_.terrain->obstacles)
+                if (o.xEnd <= 0.0 && o.xStart > r.minComX) ++r.obstaclesPassed;
+            r.maxComX = -r.minComX;
+        }
+    } else if (world_.terrain) {
         // Pista com obstáculos: a direção é fixa (+x, PROJETO_TECNICO §8.1). A nota é o
         // avanço em x (recuar vale 0), e a ficha conta os obstáculos vencidos: aqueles
         // cujo fim o centro de massa ultrapassou em algum momento.

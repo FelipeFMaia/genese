@@ -5,7 +5,8 @@
 // config.txt) para que a confirmação na CPU, os replays e o site reproduzam o mesmo bicho. Este cabeçalho é o
 // LEITOR único do config.txt para as ferramentas que reavaliam uma rodada (genese-gpu-check --config,
 // genese-gpu-proto --config, genese-reeval...): grade, piso de tamanho, queda radial, força do músculo, duração,
-// regra do detector de velocidade e, com --track-per-gen, o TrackSpec inteiro (17 dígitos) e se a pista é plana (TR0).
+// regra do detector de velocidade e, com --track-per-gen, o TrackSpec inteiro (17 dígitos, inclusive `trackMirror`: pista espelhada
+// com nota |dx|; ausente = 0) e se a pista é plana (TR0). `wallFrictionScale` (ausente = 1,0) vai para `cfg.world`.
 // Só entra o que afeta a avaliação; os operadores da evolução não importam aqui.
 // =============================================================================
 #pragma once
@@ -48,8 +49,10 @@ inline bool applyRunConfig(const std::map<std::string, std::string>& c, EvoConfi
     cfg.sim.comMaxSpeed = num("comMaxSpeed", cfg.sim.comMaxSpeed);
     cfg.seed = static_cast<uint64_t>(std::strtoull(get("seed", "1").c_str(), nullptr, 10));
     cfg.trackPerGen = static_cast<int>(num("trackPerGen", 0));
+    const double wallScale = num("wallFrictionScale", 1.0);  // ausente = 1,0 (rodadas antigas)
     if (cfg.trackPerGen <= 0) {
         cfg.world = worldByName(get("world", "plains"));
+        cfg.world.wallFrictionScale = wallScale;
         return false;
     }
     TrackSpec& t = cfg.trackSpec;
@@ -71,11 +74,13 @@ inline bool applyRunConfig(const std::map<std::string, std::string>& c, EvoConfi
     t.bumpMax = num("trackSpec.bumpMax", t.bumpMax);
     t.maxLevel = num("trackSpec.maxLevel", t.maxLevel);
     t.easy = num("trackSpec.easy", t.easy);
+    t.mirror = get("trackMirror", "0") == "1";  // ausente = 0: o piloto TR_piloto_s12 (sem espelho) continua reproduzível
     cfg.trackFlat = get("trackFlat", "0") == "1";
     cfg.trackNormalize = get("trackNormalize", "1") == "1";
     cfg.trackValidation = static_cast<int>(num("trackValidation", 5));
     cfg.world = worldByName("plains");
     cfg.world.name = "track";
+    cfg.world.wallFrictionScale = wallScale;
     return true;
 }
 

@@ -142,6 +142,7 @@ struct Batch {
     double *lastComX, *lastComZ, *pathLen, *feetSum;  // por criatura
     int *airFrames, *measFrames;                      // por criatura
     double* maxComX;                                  // por criatura: maior x global do centro de massa (pista)
+    double* minComX;                                  // por criatura: menor x global (pista espelhada: o lado negativo)
     // DETECTOR DE VELOCIDADE V2 (SimParams::speedRule; ver evaluate.cpp). Por criatura: centro de massa
     // (x, z globais) no início da janela de 0,5 s, maior velocidade média de janela vista, e nº de quadros
     // com algum ponto acima de SimParams::maxSpeed (métrica "pico"; só invalida na regra Legacy).
@@ -173,6 +174,7 @@ struct Common {
     double spikeSpeed2 = 1e60;
     int windowEnd = 0;           ///< 1 = este quadro fecha uma janela de velocidade do centro de massa
     double winSeconds = 0.5, comMaxSpeed = 1e30;
+    double wallScale = 1.0;      ///< WorldParams::wallFrictionScale: fator sobre μs e μk no contato de LADO com o terreno (1,0 = como sempre)
 };
 
 // -----------------------------------------------------------------------------
@@ -231,15 +233,16 @@ __device__ __forceinline__ double wallEps(double) { return 1e-7; }
 
 /// Atrito de Coulomb estilo PBD num plano (cópia de coulomb() em soft_body.cpp):
 /// (a, b) = posição tangencial atual, (pa, pb) = a do sub-passo anterior, d = profundidade.
+/// `scale` multiplica μs e μk em double ANTES de converter para T (1,0 = exato: P.muS · 1,0 = P.muS), como na CPU.
 template <typename T>
-__device__ __forceinline__ void coulombT(T& a, T& b, T pa, T pb, T d, const Common& P) {
+__device__ __forceinline__ void coulombT(T& a, T& b, T pa, T pb, T d, const Common& P, double scale = 1.0) {
     const T ta = a - pa, tb = b - pb;
     const T tlen = sqrt(ta * ta + tb * tb);
-    if (tlen < T(P.muS) * d) {
+    if (tlen < T(P.muS * scale) * d) {
         a = pa;
         b = pb;
     } else if (tlen > T(0.0)) {
-        const T f = min(T(P.muK) * d / tlen, T(1.0));
+        const T f = min(T(P.muK * scale) * d / tlen, T(1.0));
         a -= ta * f;
         b -= tb * f;
     }
@@ -285,7 +288,7 @@ __device__ __forceinline__ void groundContact(V3<T>& q, const V3<T>& p, const Te
         const T wallX = static_cast<T>(wallG - off);  // de volta para coordenadas locais
         const T d = fabs(q.x - wallX);
         q.x = wallX;
-        coulombT(q.y, q.z, p.y, p.z, d, P);  // atrito no plano da parede (y e z)
+        coulombT(q.y, q.z, p.y, p.z, d, P, P.wallScale);  // atrito no plano da parede (y e z), com wallFrictionScale
         c = wall - dir;                      // célula onde o ponto ficou, encostado na parede
         h = tHeight(tv, c);
         if (q.y >= h) return;
@@ -719,6 +722,7 @@ __global__ void __launch_bounds__(256) stepFrameGatherKernel(Batch<T> B, Common 
                 B.pathLen[b] += sqrt(dx * dx + dz * dz);
             }
             if (!P.startPath && cx > B.maxComX[b]) B.maxComX[b] = cx;  // pista: o mais longe que chegou
+            if (!P.startPath && cx < B.minComX[b]) B.minComX[b] = cx;  // (e, na espelhada, para o lado negativo)
             // Janela de velocidade do centro de massa (detector V2; mesmas janelas da CPU, em evaluate.cpp).
             if (P.startPath) { B.winComX[b] = cx; B.winComZ[b] = cz; }
             else if (P.windowEnd) {
@@ -914,6 +918,7 @@ struct DeviceBatch {
         b.airFrames = upload(std::vector<int>(n, 0));
         b.measFrames = upload(std::vector<int>(n, 0));
         b.maxComX = upload(std::vector<double>(n, -1e300));  // como EvalResult::maxComX
+        b.minComX = upload(std::vector<double>(n, 1e300));   // como EvalResult::minComX
         b.winComX = upload(std::vector<double>(n, 0.0));
         b.winComZ = upload(std::vector<double>(n, 0.0));
         b.maxWinSpeed = upload(std::vector<double>(n, 0.0));
@@ -985,6 +990,7 @@ inline Common commonFrom(const SimParams& sp, const WorldParams& w, const OpenLo
     P.gravity = w.gravity;
     P.muS = w.frictionStatic;
     P.muK = w.frictionDynamic;
+    P.wallScale = w.wallFrictionScale;
     P.stiffVolume = sp.stiffVolume;
     P.settle = ctrl.settleTime;
     P.rampT = ctrl.rampTime;
