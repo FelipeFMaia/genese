@@ -1030,11 +1030,11 @@ static void testTerrainCalibration() {
         CHECK(h.maxComYLate < -0.2, "%s: não deveria escapar do poço de 1 m (y tardio %.2f)", nome.c_str(), h.maxComYLate);
     }
 
-    // (d) A TrackSpec calibrada: o padrão não mudou; as pistas dela respeitam os intervalos medidos
+    // (d) A TrackSpec calibrada (recalibração V2 de 24/11): o padrão não mudou; as pistas dela respeitam os intervalos medidos
     //     (degrau e cerca em altura, buraco em largura de fato, múltiplo da célula de 5 cm) e começam em 1,5 m.
     const TrackSpec def, cal = calibratedTrackSpec();
     CHECK(def.startFlat == 1.0 && def.stepMax == 0.15 && def.holeMax == 0.40, "o TrackSpec padrão não pode mudar (pistas das rodadas antigas)");
-    CHECK(cal.startFlat == 1.5 && cal.stepMax == 0.077 && cal.holeMin == 0.233, "valores da TrackSpec calibrada");
+    CHECK(cal.startFlat == 1.5 && cal.stepMax == 0.279 && cal.holeMin == 0.288 && cal.bumpMax == 0.240, "valores da TrackSpec calibrada (recalibração V2 de 24/11)");
     for (uint64_t sd = 1; sd <= 20; ++sd) {
         const Terrain t = makeTrack(sd, cal);
         CHECK(std::fabs(t.obstacles[0].xStart - 1.5) < 0.051, "o 1º obstáculo começa em ~1,5 m (semente %llu)", static_cast<unsigned long long>(sd));

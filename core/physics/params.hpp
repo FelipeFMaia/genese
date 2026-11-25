@@ -85,7 +85,12 @@ struct SimParams {
     /// Legacy: acima disso é explosão numérica. V2: limiar do "pico" contado como métrica. Os campeões
     /// vibram a 15 a 19 m/s na planície (medido em 19 e 23/11; o comentário antigo dizia ~10 m/s).
     double maxSpeed = 25.0;       ///< [m/s]
-    double explosionSpeed = 60.0; ///< V2: acima disso é explosão numérica (a 60 m/s um ponto anda 2,5 cm por sub-passo) [m/s]
+    /// V2: acima disso é explosão numérica [m/s]. 100 m/s (era 60 até 24/11): a recalibração V2 (3.480 simulações, 22
+    /// corpos) mediu picos de ponto de até 83,5 m/s em simulações VÁLIDAS e que passaram o obstáculo (7 delas entre 60 e 84),
+    /// então 60 invalidava corpos bons; os picos das inválidas por outro motivo chegam a 70 e as explosões de verdade
+    /// vão a 1e27 ou NaN. A 100 m/s um ponto anda 4,2 cm por sub-passo, ainda abaixo de uma célula do terreno (5 cm),
+    /// o que é o limite físico para não atravessar o chão. Só afeta a regra V2.
+    double explosionSpeed = 100.0;
     double comWindow = 0.5;       ///< V2: janela da velocidade média do centro de massa [s]
     double comMaxSpeed = 5.0;     ///< V2: velocidade horizontal média do centro de massa acima disso é impossível [m/s]
     double minVolumeRatio = 0.15; ///< voxel com volume < 15% do de repouso está "invertido"

@@ -71,25 +71,28 @@ struct TrackSpec {
     double easy = 0.2;
 };
 
-/// TrackSpec CALIBRADA pela medição de docs/DIARIO.md (2026-11-23, etapas 1 e 2 do plano do terreno;
-/// `genese-trackcal` + `analysis/trackcal.py`). Critério fixado ANTES de ver os dados (Auditor): para
-/// cada tipo de obstáculo, a curva "taxa de sucesso × tamanho" é a MEDIANA, entre 8 campeões da
-/// planície (E2), das taxas de K = 5 perturbações de frequência; tamanho mínimo = onde a curva cruza
-/// 80%, máximo = onde cruza 10% (interpolação linear entre os tamanhos medidos). Medido (cm):
-///   degrau 5,6–7,7; cerca 5,6–9,4; buraco 23,3–37,5; lombada 2,8–7,7.
-/// ATENÇÃO (ver o DIARIO): nessa medição "não passou" inclui as simulações INVALIDADAS pelo anti-trapaça
-/// (velocidade > 25 m/s no primeiro contato; 30 a 78% das simulações de 7 dos 8 campeões), então estes
-/// intervalos são os do critério à risca e PROVISÓRIOS até a decisão sobre o atrito de parede. O início
-/// plano de 1,5 m é o da ESPEC; a medição usou 1,0 m. Os demais campos (espessura da cerca, fundo do
-/// buraco, vão entre obstáculos, `easy`) continuam os do `TrackSpec` padrão. O padrão NÃO mudou
-/// (`TrackSpec()` e a pista `--world track` das rodadas antigas são os mesmos).
+/// TrackSpec CALIBRADA (RECALIBRAÇÃO V2 de 24/11, docs/DIARIO.md; `genese-trackcal --phase obst --speed-rule v2`
+/// + `analysis/trackcal2.py`, plano da auditoria `docs/AUDITORIA_TERRENO_2026-11-23.md` §5). Substitui a calibração
+/// provisória de 23/11, que media o detector de velocidade antigo e não a habilidade dos corpos.
+/// Critério (fixado pela auditoria antes de ver os dados): 22 corpos CAMPEÕES (8 do E2, 12 do RE_lim, 2 do SH_f8),
+/// cada um com a rotação escolhida na planície; para cada tipo e tamanho, o obstáculo único fica em x = startFlat
+/// ∈ {1,5; 1,65; 1,8; 1,95; 2,1} m (5 FASES DA MARCHA no 1º contato = as réplicas), 20 s, regra V2; "passou" = o CM
+/// ultrapassou o fim do obstáculo, simulação válida e corpo em pé no fim. A curva do tipo é a MÉDIA das taxas dos
+/// corpos (IC 95% por bootstrap sobre os corpos); mínimo = onde cruza 80%, máximo = onde cruza 10% (interpolação linear).
+/// Medido (cm), com o teto de explosão de 100 m/s (`SimParams::explosionSpeed`, que a recalibração subiu de 60; ver DIARIO):
+///   degrau 7,8–27,9; cerca 7,0–27,7; buraco 28,8–59,3; lombada 5,2–24 (a curva da lombada NÃO chega a 10% dentro do
+///   intervalo medido, 19% em 24 cm; o máximo é o fim do intervalo medido e não uma extrapolação).
+/// Os demais campos (espessura da cerca, fundo do buraco, vão entre obstáculos, `easy`) são os do `TrackSpec` padrão.
+/// `startFlat` = 1,5 m (o 1º obstáculo; os seguintes ficam a gapMin–gapMax do anterior). O padrão NÃO mudou
+/// (`TrackSpec()` e a pista `--world track` das rodadas antigas são os mesmos); as rodadas já gravadas guardam o seu
+/// TrackSpec inteiro (17 dígitos) no `config.txt` e não dependem desta função.
 inline TrackSpec calibratedTrackSpec() {
     TrackSpec s;
     s.startFlat = 1.5;
-    s.stepMin = 0.056, s.stepMax = 0.077;
-    s.fenceMin = 0.056, s.fenceMax = 0.094;
-    s.holeMin = 0.233, s.holeMax = 0.375;
-    s.bumpMin = 0.028, s.bumpMax = 0.077;
+    s.stepMin = 0.078, s.stepMax = 0.279;
+    s.fenceMin = 0.070, s.fenceMax = 0.277;
+    s.holeMin = 0.288, s.holeMax = 0.593;
+    s.bumpMin = 0.052, s.bumpMax = 0.240;
     return s;
 }
 

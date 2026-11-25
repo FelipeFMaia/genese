@@ -90,7 +90,7 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
     // 52; com margem 1,0, as discordâncias ficam simétricas, 5 × 4). Na pista, a GPU usa
     // o mesmo limite da CPU; quem passar aqui e falhar lá é pego na confirmação na CPU
     // (experiments/confirmar_cpu.py), obrigatória no fim de toda rodada.
-    // Regra do detector (SimParams::speedRule). V2: sem a margem de 85% (o teto de explosão, 60 m/s, fica longe
+    // Regra do detector (SimParams::speedRule). V2: sem a margem de 85% (o teto de explosão, 100 m/s, fica longe
     // do regime normal de 15 a 19 m/s, então a discordância float × double perto do limite é rara) e com o
     // detector do centro de massa. Legacy: como sempre (margem de 85% fora de pista).
     const bool speedV2 = cfg.sim.speedRule == SpeedRule::V2;

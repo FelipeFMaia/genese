@@ -7,14 +7,14 @@
 #      sucesso de um corpo num tamanho é a fração das réplicas em que ele passou ("passou" = o CM ultrapassou o fim do
 #      obstáculo, a simulação é válida na regra V2 e o corpo não terminou caído);
 #   2. o trackcal rodou com o teto de explosão desligado (1e9) e grava a maior velocidade de ponto (`vmax`); a regra de
-#      explosão é aplicada AQUI, depois: passou = passou_no_csv E vmax <= TETO (--ceiling, padrão 60 m/s). Assim os tetos
+#      explosão é aplicada AQUI, depois: passou = passou_no_csv E vmax <= TETO (--ceiling, padrão 100 m/s). Assim os tetos
 #      60 e 100 m/s comparam-se sem refazer as simulações;
 #   3. a curva do tipo = a MÉDIA, entre os corpos CAMPEÕES (lagarta e quadrúpede só nos gráficos), das taxas por corpo, com
 #      IC de 95% por bootstrap sobre os CORPOS (2.000 reamostragens, semente fixa);
 #   4. tamanho MÍNIMO da pista = onde a curva média cruza 80%; MÁXIMO = onde cruza 10% (interpolação linear entre os tamanhos
 #      medidos, a partir do menor tamanho); o IC de cada cruzamento vem das mesmas reamostragens.
 # Saídas: a tabela (para o DIARIO), o resumo dos cruzamentos e docs/figuras/trackcal2_<tipo>.png.
-# Uso: python3 analysis/trackcal2.py [prefixo=runs/trackcal/v2b/cal] [--ceiling 60]
+# Uso: python3 analysis/trackcal2.py [prefixo=runs/trackcal/v2b/cal] [--ceiling 100]
 # =============================================================================
 import csv, os, random, sys
 from collections import defaultdict
@@ -22,7 +22,7 @@ from statistics import mean
 
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 PREFIXO = args[0] if args else 'runs/trackcal/v2b/cal'
-TETO = float(sys.argv[sys.argv.index('--ceiling') + 1]) if '--ceiling' in sys.argv else 60.0
+TETO = float(sys.argv[sys.argv.index('--ceiling') + 1]) if '--ceiling' in sys.argv else 100.0
 ALVO_MIN, ALVO_MAX, NBOOT = 0.80, 0.10, 2000
 MAOS = ('lagarta', 'quadrupede')
 

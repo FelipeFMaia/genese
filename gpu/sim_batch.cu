@@ -152,11 +152,12 @@ int main(int argc, char** argv) {
 
     const SimParams sp;  // a física padrão atual (40 sub-passos × 2 iterações, ω = 1,0)
     WorldParams w = trackSeed ? trackWorld(trackSeed) : worldByName("plains");
-    if (trackSeed && !configPath.empty()) {  // a pista do TrackSpec da rodada (calibrado, plano no TR0...), e não a padrão
-        EvoConfig fromRun;
-        applyRunConfig(readRunConfig(configPath), fromRun);
-        w.terrain = trackOf(fromRun, trackSeed);
-    }
+    // O config.txt da rodada (se dado) dita o CORPO (piso de tamanho `minFill`, grade, queda radial: sem isso um corpo de 14% da
+    // grade, válido numa rodada com --min-fill 0,10, sairia VAZIO daqui com o piso padrão de 25% e o teste não avaliaria nada)
+    // e a pista (TrackSpec calibrado, plano no TR0...).
+    EvoConfig fromRun;
+    if (!configPath.empty()) applyRunConfig(readRunConfig(configPath), fromRun);
+    if (trackSeed && !configPath.empty()) w.terrain = trackOf(fromRun, trackSeed);
     if (trackSeed) std::printf("Terreno: pista com obstáculos, semente %llu (%zu obstáculos)\n",
                                static_cast<unsigned long long>(trackSeed), w.terrain->obstacles.size());
     // Sobe o terreno do mundo para o lote (todas as criaturas na mesma pista); sem terreno, não faz nada.
@@ -174,6 +175,7 @@ int main(int argc, char** argv) {
         std::string line;
         BodySpec spec;
         spec.resolution = 10;
+        if (!configPath.empty()) spec = fromRun.body;  // o corpo como a rodada o expressou (ver acima)
         std::vector<Genome> gs;
         while (std::getline(f, line)) {
             const size_t gpos = line.find("\"genome\":");
