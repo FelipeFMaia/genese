@@ -12,8 +12,8 @@
 #     S3 em dois estágios (s3_k1.csv → s3_f_k10.csv: as 15 melhores pela CPU K = 1, depois K = 10 por
 #     frequência); os 5 de maior média K = 10. Mann-Whitney exato bilateral, α = 0,05, HL com IC 95%.
 #   SECUNDÁRIAS: famílias r = 50 (janela B); SD; pés (CPU) dos 5 melhores; distância S2-f no B (D_B).
-#     O D_B do SH_f8 exige o s2f_B_k10.csv, que NÃO existe: o script avisa e mostra só substitutos
-#     rotulados (o maior K = 10 do S3 e a nota exata da CPU da população g_B, onde houver).
+#     O D_B do SH_f8 vem do s2f_B_k10.csv (rodado em 25/11); sem ele, o script avisa e mostra só os
+#     substitutos rotulados (o maior K = 10 do S3 e a maior nota da GPU da população g_B).
 #   PROTOCOLO SUBJETIVO: lista dos 60 corpos (5 melhores × 12 rodadas) para os retratos.
 # Uso: python3 analysis/sh_forma.py --occ DIR   (DIR com os occ_<rodada>.csv do forma_ocupacao.cpp)
 # =============================================================================
@@ -90,7 +90,14 @@ def main():
         print('  FALTA s2f_B_k10.csv no SH_f8 (sementes %s). Comando (1.500 simulações):' % falta)
         print('  nice -n 19 runs/bin_reeval/genese-reeval-f runs/SH_f8_s{12..17} --k 10 --perturb freq --out s2f_B_k10.csv --threads 2')
     lg_db = [max(num(r, 'media') for r in ler_reeval(f'LG_lim_s{s}', 's2f_B_k10.csv')) for s in SEMENTES]
-    print('  LG_lim D_B (S2-f, régua): ' + ' '.join(f'{v:6.2f}' for v in lg_db))
+    if falta:
+        print('  LG_lim D_B (S2-f, régua): ' + ' '.join(f'{v:6.2f}' for v in lg_db))
+    else:
+        sh_db = [max(num(r, 'media') for r in ler_reeval(f'SH_f8_s{s}', 's2f_B_k10.csv')) for s in SEMENTES]
+        linha('D_B = maior média S2-f da população ≤ g_B (SECUNDÁRIA)', sh_db, lg_db, 2)
+        linha('mediana das 25 médias S2-f (exploratória)',
+              [median(num(r, 'media') for r in ler_reeval(f'SH_f8_s{s}', 's2f_B_k10.csv')) for s in SEMENTES],
+              [median(num(r, 'media') for r in ler_reeval(f'LG_lim_s{s}', 's2f_B_k10.csv')) for s in SEMENTES], 2)
     print('  SUBSTITUTO 1 (não é a régua): maior média K = 10 do S3 (15 melhores silhuetas até g_B):')
     linha('maior K = 10 do S3', [max(num(r, 'media') for r in ler_reeval(f'SH_f8_s{s}', 's3_f_k10.csv')) for s in SEMENTES],
           [max(num(r, 'media') for r in ler_reeval(f'LG_lim_s{s}', 's3_f_k10.csv')) for s in SEMENTES], 2)

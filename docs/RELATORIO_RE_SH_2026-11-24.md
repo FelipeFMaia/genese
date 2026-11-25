@@ -27,12 +27,12 @@
      - mas **o problema que ele corrige quase não existia no ponto medido**: no controle, a inflação dos 5 melhores em g_B foi de 0,37 m (~1,5% da distância);
      - os "campeões-fantasma" apareceram em só 2 das 6 rodadas de controle.
    - **Isso é um erro de desenho da régua (meu)**, tratado na §2.5 como exploratório. Ali o RE encurta as "dinastias de fantasma": a maior sequência foi de 6 gerações no RE, contra 69 e 30 no controle. É só descritivo e não dá p.
-2. **SH_f8: tratamento verificado e leitura "a queda só arredonda → descartar"** (condicionada à D_B, que falta medir; ver o item 3).
+2. **SH_f8: tratamento verificado e leitura FINAL "a queda só arredonda → descartar"** (D_B medida em 25/11; §3.4).
    - **Tratamento:** a queda tirou os corpos das paredes. A fração dos voxels na casca caiu de 0,56 para 0,07 (p = 0,002); os corpos que encostam nas duas paredes de algum eixo caíram de 100% para 2% (p = 0,009).
    - **Primária, ramificação:** 0,228 contra 0,211, com HL = +0,020 [−0,029; +0,132] e p = 0,59. **Igual.**
-   - **A distância desabou** nos dois substitutos disponíveis, cerca de −13 m (metade), com o IC longe de zero.
+   - **A distância caiu pela régua (D_B, S2-f no B):** 12,5 m contra 24,6 m (medianas); U = 1, p = 0,0043, δ = −0,94, HL = −13,75 m [−19,10; −6,32]. **Perda demonstrada**: o IC está inteiro abaixo de 0. Os dois substitutos de 24/11 davam o mesmo (cerca de −13 m).
    - **A diversidade (SD) caiu:** 7,2 contra 9,2, p = 0,026, com o IC abaixo de 0.
-3. **Falta uma medição da régua do SH:** a D_B (S2-f na população de g_B). O comando exato está na §3.4 (1.500 simulações, ~50 min com 2 threads livres). Os substitutos tornam muito improvável uma leitura diferente [INFERÊNCIA, §3.4].
+3. **A régua do SH está fechada.** A D_B foi medida em 25/11 (`runs/SH_f8_s{12..17}/s2f_B_k10.csv`, 6 × 25, completos, as silhuetas = as da evolução). Só a nota subjetiva continua sem aplicar e, pela régua, não pode mudar a decisão.
 4. **Para o terreno:**
    - **Reavaliação dos sobreviventes:** entra a reavaliação **pela pista** (já implementada na etapa 3). Ela se justifica pelo ambiente, que muda a cada geração, e não por este teste, que não mostrou perda nem ganho demonstrável. **Não entra** a perturbação de frequência por cima dela, e não se afirma no artigo que a reavaliação "corrige os fantasmas da GPU".
    - **Queda radial com k = 8: não entra.** Um k mais fraco seria um experimento novo, com régua própria (§4).
@@ -189,7 +189,8 @@ nice -n 19 runs/bin_reeval/genese-reeval-f runs/LG_lim_s{12..17} --gens 250 --k 
 | Famílias r = 50 (janela B) | 2,44 | 2,17 | 13,5 | 0,51 | +0,23 [−1,67; +1,46] |
 | SD (janela B) | **7,17** | 9,20 | 4 | **0,026** | **−2,07 [−7,07; −0,53]** |
 | Pés no chão (CPU) dos 5 melhores | 1,61 | 1,52 | 15 | 0,70 | −0,36 [−5,22; +0,84] |
-| **D_B (S2-f no B)** | **FALTA** | 24,56 | — | — | — |
+| **D_B (S2-f no B), SECUNDÁRIA** | **12,51** | **24,56** | **1** | **0,0043** | **−13,75 [−19,10; −6,32]** |
+| *Exploratória: mediana das 25 médias S2-f* | 3,30 | 18,93 | 0 | 0,0022 | −15,73 [−22,44; −9,64] |
 | *Substituto 1: maior média K = 10 do S3 (15 melhores silhuetas até g_B)* | 12,76 | 24,43 | 1 | 0,0043 | −13,11 [−17,96; −6,36] |
 | *Substituto 2: maior nota da GPU na população g_B* | 14,83 | 24,77 | 3 | 0,015 | −10,18 [−15,51; −5,25] |
 | *Descritiva: média K = 10 dos 5 melhores* | 11,54 | 23,29 | 0 | 0,0022 | −13,19 [−18,37; −6,51] |
@@ -202,7 +203,27 @@ nice -n 19 runs/bin_reeval/genese-reeval-f runs/LG_lim_s{12..17} --gens 250 --k 
   - no controle, 1 em 30.
   - Os corpos arredondados e pequenos andam pouco e de forma instável [INFERÊNCIA a partir dos CVs].
 
-### 3.4 A D_B do SH_f8: o que falta, o comando e por que ela quase certamente não muda a leitura
+### 3.4 A D_B do SH_f8 (medida em 25/11; o texto abaixo do bloco de comando é o de 24/11, mantido como registro)
+
+**Resultado** [VERIFICADO: `analysis/sh_forma.py`; arquivos com 25 linhas, 25 ids distintos e nenhum byte nulo em cada uma das 6 rodadas; população g470 nas 6; silhuetas iguais às do `lineage.csv` em 150 de 150].
+
+| semente | 12 | 13 | 14 | 15 | 16 | 17 | mediana |
+|---|---|---|---|---|---|---|---|
+| SH_f8 | 16,20 | 5,28 | 9,99 | 23,28 | 15,03 | 6,39 | **12,51** |
+| LG_lim | 23,29 | 23,16 | 24,19 | 27,67 | 24,93 | 34,33 | **24,56** |
+
+**U = 1, p = 0,0043, δ = −0,94, HL = −13,75 m [−19,10; −6,32]. Perda de distância demonstrada.** Só a SH_f8_s15 (23,28) passa uma rodada do controle (a s13, 23,16).
+
+- **Os melhores do SH são instáveis em 2 sementes:**
+  - s13: id 6991, CV 0,37, n0 = 2,47 m contra uma média de 5,28;
+  - s17: id 10321, CV 0,33, n0 = 9,32 m contra uma média de 6,39.
+  - No controle, todos os melhores têm CV ≤ 0,011.
+- **Exploratório:**
+  - na SH_f8_s14, 36% das avaliações da S2-f deram inválido na CPU (mediana das 25 médias: 0,001 m), contra ≤ 4% nas demais;
+  - a inflação mediana da população (GPU − S2-f) é de 2,1 / 1,8 / 0,0 / 0,1 / 0,35 / 7,6 m no SH, contra 0,0 a 1,0 m no controle;
+  - os corpos da queda parecem mais frágeis e mais caóticos [INFERÊNCIA; não investigado].
+
+**Registro de 24/11 (antes da medida):**
 
 - **Falta:** `s2f_B_k10.csv` nas 6 SH_f8 (S2-f, K = 10, frequência, população g470).
 - **O comando:** 1.500 simulações, ~1,6 h de CPU (~50 min com 2 threads livres). O reavaliador congelado lê a queda pelo `config.txt` (`centerFalloff=8.000`), e as silhuetas conferidas na §1 mostram que ele simula o corpo certo:
@@ -222,8 +243,8 @@ python3 analysis/sh_forma.py --occ <DIR>   # passa a mostrar a D_B do SH
 
 - A régua: "**ramificação igual e distância cai → a queda só arredonda (descartar)**; ramificação **ou** nota subjetiva sobe **sem perda de distância** → adotar no terreno".
   - Ramificação: igual (§3.2).
-  - Distância: cai ~13 m pelos dois substitutos (a D_B formal está pendente).
-  - **Leitura: descartar a queda de k = 8**, condicionada à D_B.
+  - Distância: **cai**. D_B: HL −13,75 m [−19,10; −6,32], p = 0,0043; perda demonstrada.
+  - **Leitura FINAL: a queda de k = 8 "só arredonda"; descartar.** Além disso, ela custa diversidade (SD, IC abaixo de 0).
   - A nota subjetiva **não pode** levar a "adotar", porque a régua exige "sem perda de distância". Ela fica como informação, não como decisão.
 - **Isso confirma a previsão do DIARIO de 10/11**, feita na galeria sem física: "o falloff forte não cria estrutura, só arredonda o envelope (troca o cubo por uma bola)". Com a seleção, a casca caiu ainda mais (de 0,56 para 0,07) do que na galeria (de 0,48 para 0,27).
 
@@ -274,7 +295,7 @@ python3 analysis/sh_forma.py --occ <DIR>   # passa a mostrar a D_B do SH
 | Perturbação de frequência por cima da pista | **Não** | Nenhum benefício demonstrado (leitura (c)). Na pista, a variação entre pistas é a fonte de ruído dominante [INFERÊNCIA] |
 | Afirmar "a reavaliação corrige os fantasmas da GPU" | **Não** (no máximo, uma descrição: "as dinastias de fantasma ficaram mais curtas") | §2.4 e §2.5 |
 | `--robust-perturb freq` na auditoria do recorde | Irrelevante no terreno, porque o recorde lá é a média nas 3 pistas de validação | DIARIO, 23/11, etapa 3 |
-| Queda radial k = 8 | **Não** | §3.5 |
+| Queda radial k = 8 | **Não** (régua fechada) | §3.4 e §3.5 |
 | Queda radial mais fraca (k = 2 a 4) | Só como experimento novo, com régua própria, e **depois** de decidir se a forma é prioridade antes do terreno | Não testada; a galeria (10/11) sugere que só um k forte muda a casca |
 
 **Atenção ao custo:** a reavaliação gasta ~48% das simulações. No terreno, isso significa ~metade das gerações para o mesmo orçamento de GPU. Não é um custo novo (o desenho da etapa 3 já o tinha), mas precisa entrar no cálculo de quantas gerações cabem até a apresentação.
@@ -295,10 +316,10 @@ python3 analysis/sh_forma.py --occ <DIR>   # passa a mostrar a D_B do SH
 **A queda radial (SH_f8).**
 - A ideia era tirar os bichos das paredes da "forma de bolo" para ver se surgiam pernas e braços.
 - Funcionou no que prometia: os bichos saíram das paredes (de 100% encostando para 2%).
-- Mas não ficaram mais "galhudos": a ramificação foi a mesma. Viraram bolas em vez de caixas, e andam cerca de **metade** (~12 m em vez de ~24 m).
+- Mas não ficaram mais "galhudos": a ramificação foi a mesma. Viraram bolas em vez de caixas, e andam cerca de **metade**: a prova oficial (10 vezes na CPU) deu ~12,5 m contra ~24,6 m.
 - A variedade de formas também caiu um pouco.
 - A regra que escrevemos antes diz que, nesse caso, a queda "só arredonda" e deve ser descartada.
-- Falta uma conta de confirmação (~1 h de CPU), mas é muito improvável que mude o resultado.
+- A conta de confirmação foi feita em 25/11 e fechou a questão: a perda de distância está demonstrada (a diferença fica entre 6 e 19 m, com 95% de confiança).
 - A avaliação "parece bicho?" está preparada (60 fotos embaralhadas), mas, pela regra, não pode salvar a queda, porque ela perdeu distância.
 
 **O que isso diz.** Nenhum dos dois truques resolve a "cara de bicho". O que os dados vêm apontando desde o E2 é outra coisa:
