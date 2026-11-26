@@ -16,6 +16,8 @@
 #     site mostra é a n0 (avaliação exata), que aparece também no arquivo para conferência.
 #   - "recorde" (rodadas do terreno, "fonte": "recorde"): o último recorde ACEITO no audit.csv (a média nas 5 pistas
 #     de validação); o genoma vem da população salva ou do best.jsonl.
+#   - "lista" (terreno, a partir de 26/11, "fonte": "lista"): os bichos listados um a um no manifesto ("bichos": rodada, id,
+#     geração da população, notas medidas pela análise da régua em CPU double). Permite vários bichos da mesma rodada.
 # O que vale para avaliar o bicho (regra de velocidade, pista, espelho) é lido do config.txt da rodada, de modo
 # que o site simule EXATAMENTE como a evolução simulou (as "armadilhas" de config que já mordemos 3 vezes).
 #
@@ -112,7 +114,7 @@ def main():
     destaques = man.get('destaques', {})
     saida = []
     for g in man['grupos']:
-        for rodada in g['rodadas']:
+        for rodada in ([] if g.get('fonte') == 'lista' else g['rodadas']):  # os grupos 'lista' vêm depois
             rd = os.path.join(a.runs, rodada)
             if not os.path.isdir(rd):
                 print(f'AVISO: {rodada} não existe em {a.runs}; pulada', file=sys.stderr)
@@ -154,6 +156,31 @@ def main():
             c['genoma'] = genoma
             saida.append(c)
             print(f'{rodada:14s} id {c["id"]:>6d}  {c.get("nota_n0", c.get("nota_validacao")):7.3f} m  {c["voxels"]} voxels', file=sys.stderr)
+
+    # Grupos "lista" (terreno, 26/11): bichos ESCOLHIDOS um a um pela análise da régua (analysis/terreno_campanha.py), vários
+    # por rodada. Cada item do manifesto traz rodada, id, geração da população salva e as notas medidas em CPU double (banco
+    # de 20 pistas inéditas, pista plana K = 10 e, se houver, a pista sugerida do site). A chave inclui o id (única).
+    for g in man['grupos']:
+        if g.get('fonte') != 'lista':
+            continue
+        for b in g['bichos']:
+            rodada, ident, ger = b['rodada'], int(b['id']), b.get('geracao_pop')
+            rd = os.path.join(a.runs, rodada)
+            if not os.path.isdir(rd):
+                print(f'AVISO: {rodada} não existe em {a.runs}; pulada', file=sys.stderr)
+                continue
+            cfg = ler_config(rd)
+            genoma, arq, reg = achar_genoma(rd, ident, ger)
+            c = {'chave': f'{rodada}_id{ident}', 'rodada': rodada, 'experimento': g['experimento'], 'braco': g['braco'],
+                 'semente': semente_da_rodada(rodada), 'destaque': b.get('destaque'), 'avaliacao': avaliacao_do_config(cfg),
+                 'id': ident, 'geracao_pop': ger, 'arquivo_genoma': arq,
+                 'voxels': reg.get('voxels'), 'musculos': reg.get('muscles'), 'osso': reg.get('rigid'),
+                 'nota_banco': b['nota_banco'], 'nota_plana': b.get('nota_plana'),
+                 'pista_sugerida_nota': b.get('pista_sugerida_nota'),
+                 'fonte_nota': b.get('fonte_nota', 'analysis/terreno_campanha.py (CPU double)'),
+                 'genoma': genoma}
+            saida.append(c)
+            print(f'{rodada:14s} id {ident:>6d}  banco {b["nota_banco"]:7.3f} m  {c["voxels"]} voxels', file=sys.stderr)
 
     out = {'versao': 1, 'gerado_por': 'analysis/exportar_site.py', 'manifesto': os.path.relpath(a.manifesto, RAIZ),
            'criterio': crit, 'campeoes': saida}

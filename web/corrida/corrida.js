@@ -70,8 +70,8 @@ async function loadData() {
   }
   return out;
 }
-/** Nota gravada (a que o navegador deve reproduzir) ou a de validação, para ordenar e mostrar. */
-const noteOf = (c) => c.nota_n0 ?? c.nota_validacao ?? 0;
+/** Nota gravada (a que o navegador deve reproduzir), a de validação ou, nos bichos do terreno escolhidos pela régua, a média no banco de 20 pistas (CPU double), para ordenar e mostrar. */
+const noteOf = (c) => c.nota_n0 ?? c.nota_validacao ?? c.nota_banco ?? 0;
 const shortName = (c) => `${c.braco.replace('queda k = 8', 'queda')} · s${c.semente}`;
 const longName = (c) => `${c.experimento} · ${c.braco} · semente ${c.semente}`;
 
@@ -192,7 +192,7 @@ function startRace(keys) {
   renderPrep();
   $('title').textContent = race.mode === 'track' ? `Pista com obstáculos nº ${race.seed}` : 'Planície, 20 segundos';
   $('subtitle').innerHTML = race.mode === 'track'
-    ? 'Obstáculos dos <b>dois lados</b> da largada (traço no meio). A nota é o deslocamento |dx|: cada bicho escolhe o seu lado. Estes campeões foram treinados na planície.'
+    ? 'Obstáculos dos <b>dois lados</b> da largada (traço no meio). A nota é o deslocamento |dx|: cada bicho escolhe o seu lado. Os campeões das rodadas TR foram treinados com obstáculos; os demais (TR0, E2, campanha longa), em chão plano.'
     : 'A prova da evolução: quem chega mais longe em 20 s, em qualquer direção. Cada bicho foi girado na tela para correr para a direita.';
 }
 

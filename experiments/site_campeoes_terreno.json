@@ -1,10 +1,82 @@
 {
-  "_comentario": "Manifesto dos campeões do experimento de TERRENO (TR com obstáculos × TR0 em chão plano), para a corrida de fantasmas. Lido por analysis/exportar_site.py; o resultado vai para web/data/campeoes_terreno.json e a página /corrida/ o carrega SEM código novo (aparece a pré-seleção 'Terreno'). Regra 'recorde': o último recorde ACEITO no audit.csv da rodada (média nas 5 pistas de validação); o genoma vem da população salva ou do best.jsonl. Como/em que pista simular vem do config.txt da rodada (regra de velocidade V2, TrackSpec calibrada, espelho). Só rodar quando as rodadas terminarem: python3 analysis/exportar_site.py --manifesto experiments/site_campeoes_terreno.json --saida web/data/campeoes_terreno.json",
+  "_comentario": "Manifesto dos bichos do experimento de TERRENO (TR com obstáculos × TR0 em chão plano), para a corrida de fantasmas. Lido por analysis/exportar_site.py (grupos 'lista': vários bichos por rodada, escolhidos pela análise da régua); o resultado vai para web/data/campeoes_terreno.json e a página /corrida/ o carrega SEM código novo (pré-seleção 'Terreno'). Regenerar: python3 analysis/exportar_site.py --manifesto experiments/site_campeoes_terreno.json --saida web/data/campeoes_terreno.json. Escolha (docs/RELATORIO_TERRENO_2026-11-26.md §6): TR = os 2 melhores no banco de pistas inéditas entre os 5 da régua que não são frágeis (<= 10% de simulações inválidas), mais o recordista da validação (id 6174, conferido em CPU double no banco); TR0 = os 3 melhores na pista plana entre os 5 da régua. Até agora só a semente 12; acrescentar as 13 e 14 com o mesmo critério.",
   "grupos": [
-    {"experimento": "terreno", "braco": "TR (treinado nos obstáculos)", "fonte": "recorde", "rodadas": ["TR_s12"]},
-    {"experimento": "terreno", "braco": "TR0 (treinado no plano)", "fonte": "recorde", "rodadas": ["TR0_s12"]}
+    {
+      "experimento": "terreno",
+      "braco": "TR (treinado nos obstáculos)",
+      "fonte": "lista",
+      "bichos": [
+        {
+          "rodada": "TR_s12",
+          "id": 6174,
+          "geracao_pop": null,
+          "nota_banco": 6.9085,
+          "nota_plana": 8.895,
+          "pista_sugerida_nota": 6.7808,
+          "destaque": "recordista da validação; fora das populações salvas (best.jsonl, geração 227)",
+          "fonte_nota": "CPU double (analysis/terreno_cpu.cpp): nota_banco = média nas 20 pistas inéditas do banco (testTrackSeed 0..19, calibrada espelhada, V2); nota_plana = média de K = 10 réplicas S2-f na pista plana espelhada; pista_sugerida_nota = a pista 5 do site. Ver docs/RELATORIO_TERRENO_2026-11-26.md. Este bicho NÃO está entre os 5 da régua (não aparece nas populações salvas); tem a mesma silhueta do id 5715, o 1º da régua."
+        },
+        {
+          "rodada": "TR_s12",
+          "id": 8962,
+          "geracao_pop": 330,
+          "nota_banco": 3.0665,
+          "nota_plana": 5.3052,
+          "pista_sugerida_nota": 3.6485,
+          "destaque": null,
+          "fonte_nota": "CPU double (analysis/terreno_cpu.cpp): nota_banco = média nas 20 pistas inéditas do banco (testTrackSeed 0..19, calibrada espelhada, V2); nota_plana = média de K = 10 réplicas S2-f na pista plana espelhada; pista_sugerida_nota = a pista 5 do site. Ver docs/RELATORIO_TERRENO_2026-11-26.md"
+        },
+        {
+          "rodada": "TR_s12",
+          "id": 7629,
+          "geracao_pop": 280,
+          "nota_banco": 3.0419,
+          "nota_plana": 2.5255,
+          "pista_sugerida_nota": 1.9469,
+          "destaque": null,
+          "fonte_nota": "CPU double (analysis/terreno_cpu.cpp): nota_banco = média nas 20 pistas inéditas do banco (testTrackSeed 0..19, calibrada espelhada, V2); nota_plana = média de K = 10 réplicas S2-f na pista plana espelhada; pista_sugerida_nota = a pista 5 do site. Ver docs/RELATORIO_TERRENO_2026-11-26.md"
+        }
+      ]
+    },
+    {
+      "experimento": "terreno",
+      "braco": "TR0 (treinado no plano)",
+      "fonte": "lista",
+      "bichos": [
+        {
+          "rodada": "TR0_s12",
+          "id": 13024,
+          "geracao_pop": 480,
+          "nota_banco": 1.3481,
+          "nota_plana": 17.527,
+          "pista_sugerida_nota": 1.4693,
+          "destaque": "o melhor da régua no plano",
+          "fonte_nota": "CPU double (analysis/terreno_cpu.cpp): nota_banco = média nas 20 pistas inéditas do banco (testTrackSeed 0..19, calibrada espelhada, V2); nota_plana = média de K = 10 réplicas S2-f na pista plana espelhada; pista_sugerida_nota = a pista 5 do site. Ver docs/RELATORIO_TERRENO_2026-11-26.md"
+        },
+        {
+          "rodada": "TR0_s12",
+          "id": 12754,
+          "geracao_pop": 490,
+          "nota_banco": 1.3881,
+          "nota_plana": 17.0075,
+          "pista_sugerida_nota": 1.4805,
+          "destaque": null,
+          "fonte_nota": "CPU double (analysis/terreno_cpu.cpp): nota_banco = média nas 20 pistas inéditas do banco (testTrackSeed 0..19, calibrada espelhada, V2); nota_plana = média de K = 10 réplicas S2-f na pista plana espelhada; pista_sugerida_nota = a pista 5 do site. Ver docs/RELATORIO_TERRENO_2026-11-26.md"
+        },
+        {
+          "rodada": "TR0_s12",
+          "id": 12862,
+          "geracao_pop": 480,
+          "nota_banco": 1.3243,
+          "nota_plana": 16.9179,
+          "pista_sugerida_nota": 1.3927,
+          "destaque": null,
+          "fonte_nota": "CPU double (analysis/terreno_cpu.cpp): nota_banco = média nas 20 pistas inéditas do banco (testTrackSeed 0..19, calibrada espelhada, V2); nota_plana = média de K = 10 réplicas S2-f na pista plana espelhada; pista_sugerida_nota = a pista 5 do site. Ver docs/RELATORIO_TERRENO_2026-11-26.md"
+        }
+      ]
+    }
   ],
-  "pista_sugerida": null,
-  "_pista_sugerida": "Depois das rodadas, escolher a semente com: node analysis/varrer_pistas.mjs web/data/campeoes_terreno.json --seeds 1:12  e trocar o null pelo número. A escolha é editorial (uma pista em que a diferença TR × TR0 aparece) e deve ser dita como tal.",
+  "pista_sugerida": 5,
+  "_pista_sugerida": "Pista 5 (calibrada, espelhada, semente pequena que o WASM gera). Escolha editorial com regra declarada: entre as pistas 1 a 20, a que tem a diferença das médias (TR − TR0) destes 6 bichos mais próxima da MEDIANA das 20 pistas (2,76 m; pista 5: 2,68 m), sem desclassificados. Não é a pista mais favorável ao TR (a 15 dá 5,87 m). Tabela: runs/terreno_analise/s12_site.txt e o relatório de 26/11.",
   "destaques": {}
 }
