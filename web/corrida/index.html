@@ -1,0 +1,81 @@
+<!doctype html>
+<!--
+  =============================================================================
+  Gênese — Corrida de fantasmas
+  -----------------------------------------------------------------------------
+  Vários campeões (genomas de web/data/campeoes*.json) largam JUNTOS, cada um na sua raia, na planície ou numa
+  pista com obstáculos ESPELHADA (obstáculos dos dois lados da largada; a nota é |dx|). Cada bicho é simulado
+  AGORA, no seu navegador, por um Web Worker com o núcleo C++ em WebAssembly: o mesmo código da evolução.
+  Como abrir:   python3 -m http.server -d web 8765   →   http://localhost:8765/corrida/
+  Parâmetros:   ?bichos=LG_lim_s17,E2_lim_s6   ?preset=melhores|limiar|bracos|queda|terreno
+                ?pista=N (0 = planície)   ?dur=20   ?cam=bando|lider|livre   ?t=12 (modo foto: para no instante t)
+  =============================================================================
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gênese — Corrida de fantasmas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../shared/estilo.css" />
+  <link rel="stylesheet" href="./corrida.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="tags"></div>
+
+  <div class="hud">
+    <div class="kicker">CORRIDA DE FANTASMAS</div>
+    <div class="title" id="title">Carregando os campeões…</div>
+    <div class="subtitle" id="subtitle"></div>
+  </div>
+
+  <div id="board" class="glass"></div>
+
+  <div id="strip" class="glass"><div class="axis" id="axis"></div></div>
+
+  <div id="overlay"></div>
+
+  <div id="bar" class="glass">
+    <button class="btn" id="b-pick">Escolher bichos</button>
+    <label class="field">pista
+      <select class="select" id="course">
+        <option value="plains">Planície</option>
+        <option value="track">Obstáculos (espelhada)</option>
+      </select>
+      <input class="select" id="seed" type="number" min="1" step="1" value="7" title="Semente da pista com obstáculos" />
+    </label>
+    <label class="field">câmera
+      <select class="select" id="cam">
+        <option value="bando">bando</option>
+        <option value="lider">líder</option>
+        <option value="livre">livre</option>
+      </select>
+    </label>
+    <label class="field">velocidade
+      <select class="select" id="speed">
+        <option value="0.5">0,5×</option>
+        <option value="1" selected>1×</option>
+        <option value="2">2×</option>
+        <option value="4">4×</option>
+      </select>
+    </label>
+    <button class="btn" id="b-play">❚❚ Pausar</button>
+    <button class="btn" id="b-replay">↻ Rever</button>
+    <button class="btn primary" id="b-go">Largar</button>
+  </div>
+
+  <div id="picker" class="glass hidden"></div>
+
+  <script type="module" src="./corrida.js"></script>
+</body>
+</html>

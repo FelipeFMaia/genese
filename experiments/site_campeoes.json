@@ -1,0 +1,19 @@
+{
+  "_comentario": "Manifesto dos campeões que vão para o site (corrida de fantasmas, abertura). Lido por analysis/exportar_site.py, que copia os genomas de runs/ para web/data/campeoes.json. Cada grupo escolhe, em cada rodada, o indivíduo de MAIOR média S2-f (reavaliação na CPU em double, K = 10, o mesmo código do site) entre os de CV < 5% e sem avaliações inválidas: a regra do relatório do E2 (§5, item 5: 'para o site e o vídeo, usar só criaturas com CV < 5% na S2-f'). A coluna usada é a n0 (avaliação exata, o número que o navegador reproduz).",
+  "criterio": {"cv_max": 0.05, "frac_invalidos_max": 0.0},
+  "grupos": [
+    {"experimento": "E2", "braco": "atual",     "csv": "s2f_k10.csv", "rodadas": ["E2_atual_s6", "E2_atual_s7", "E2_atual_s8", "E2_atual_s9", "E2_atual_s10", "E2_atual_s11"]},
+    {"experimento": "E2", "braco": "puro",      "csv": "s2f_k10.csv", "rodadas": ["E2_puro_s6", "E2_puro_s7", "E2_puro_s8", "E2_puro_s9", "E2_puro_s10", "E2_puro_s11"]},
+    {"experimento": "E2", "braco": "corrigido", "csv": "s2f_k10.csv", "rodadas": ["E2_corr_s6", "E2_corr_s7", "E2_corr_s8", "E2_corr_s9", "E2_corr_s10", "E2_corr_s11"]},
+    {"experimento": "E2", "braco": "limiar",    "csv": "s2f_k10.csv", "rodadas": ["E2_lim_s6", "E2_lim_s7", "E2_lim_s8", "E2_lim_s9", "E2_lim_s10", "E2_lim_s11"]},
+    {"experimento": "campanha longa", "braco": "limiar", "csv": "ate_f_k10.csv", "rodadas": ["LG_lim_s12", "LG_lim_s13", "LG_lim_s14", "LG_lim_s15", "LG_lim_s16", "LG_lim_s17"],
+     "nota": "o melhor estável de TODAS as populações salvas (as 15 melhores silhuetas, K = 10; relatório da campanha longa §10.4)"},
+    {"experimento": "campanha longa", "braco": "corrigido", "csv": "s2f_fim_k10.csv", "rodadas": ["LG_corr_s12", "LG_corr_s13", "LG_corr_s14", "LG_corr_s15", "LG_corr_s16", "LG_corr_s17"],
+     "nota": "a população final (g999)"},
+    {"experimento": "queda radial (SH_f8)", "braco": "queda k = 8", "csv": "s2f_B_k10.csv", "rodadas": ["SH_f8_s12", "SH_f8_s13", "SH_f8_s14", "SH_f8_s15", "SH_f8_s16"],
+     "nota": "a SH_f8_s17 não tem nenhum indivíduo estável (CV < 5%) e fica de fora"}
+  ],
+  "destaques": {
+    "LG_lim_s17": "O recordista: 36,17 m em 20 s, CV 0,000, 149 voxels (relatório da campanha longa §10.4)"
+  }
+}

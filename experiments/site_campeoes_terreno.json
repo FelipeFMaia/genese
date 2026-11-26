@@ -1,0 +1,10 @@
+{
+  "_comentario": "Manifesto dos campeões do experimento de TERRENO (TR com obstáculos × TR0 em chão plano), para a corrida de fantasmas. Lido por analysis/exportar_site.py; o resultado vai para web/data/campeoes_terreno.json e a página /corrida/ o carrega SEM código novo (aparece a pré-seleção 'Terreno'). Regra 'recorde': o último recorde ACEITO no audit.csv da rodada (média nas 5 pistas de validação); o genoma vem da população salva ou do best.jsonl. Como/em que pista simular vem do config.txt da rodada (regra de velocidade V2, TrackSpec calibrada, espelho). Só rodar quando as rodadas terminarem: python3 analysis/exportar_site.py --manifesto experiments/site_campeoes_terreno.json --saida web/data/campeoes_terreno.json",
+  "grupos": [
+    {"experimento": "terreno", "braco": "TR (treinado nos obstáculos)", "fonte": "recorde", "rodadas": ["TR_s12"]},
+    {"experimento": "terreno", "braco": "TR0 (treinado no plano)", "fonte": "recorde", "rodadas": ["TR0_s12"]}
+  ],
+  "pista_sugerida": null,
+  "_pista_sugerida": "Depois das rodadas, escolher a semente com: node analysis/varrer_pistas.mjs web/data/campeoes_terreno.json --seeds 1:12  e trocar o null pelo número. A escolha é editorial (uma pista em que a diferença TR × TR0 aparece) e deve ser dita como tal.",
+  "destaques": {}
+}
