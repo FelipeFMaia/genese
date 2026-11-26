@@ -373,14 +373,19 @@ function racerDist(r) {
   return race.mode === 'track' ? Math.abs(com.x - r.comStart.x) : Math.hypot(com.x - r.comStart.x, com.z - r.comStart.z);
 }
 
+/** O bicho já foi desclassificado (anti-trapaça) neste instante da prova? */
+const isDq = (r) => r.dqAt !== null && race.t >= r.dqAt - 1e-6;
+/** Chave de classificação: o desclassificado vai para o fim do placar, com a distância que tinha. */
+const rankKey = (r) => (isDq(r) ? -1 : r.dist);
+
 function updateHud() {
-  const ranked = [...race.racers].sort((a, b) => b.dist - a.dist);
+  const ranked = [...race.racers].sort((a, b) => rankKey(b) - rankKey(a));
   const [lo, hi] = AXIS[race.mode];
   const pos = (x) => Math.min(100, Math.max(0, ((x - lo) / (hi - lo)) * 100));
   const maxBar = race.mode === 'plains' ? 40 : 40;
   ranked.forEach((r, rank) => {
     if (!r.row) return;
-    const dq = r.dqAt !== null && race.t >= r.dqAt - 1e-6;
+    const dq = isDq(r);
     r.row.style.transform = `translateY(${rank * ROW_H}px)`;
     r.row.classList.toggle('first', rank === 0 && r.dist > 0.05);
     r.row.classList.toggle('dq', dq);
@@ -421,7 +426,7 @@ function updateCamera(snap = false, dt = 1 / 60) {
   if (race.cam === 'livre' || !race.racers.length) return;
   const xs = race.racers.filter((r) => r.view).map((r) => r.worldX ?? 0);
   if (!xs.length) return;
-  const leader = [...race.racers].sort((a, b) => b.dist - a.dist)[0];
+  const leader = [...race.racers].sort((a, b) => rankKey(b) - rankKey(a))[0];
   const minX = Math.min(...xs), maxX = Math.max(...xs), span = maxX - minX;
   const follow = race.cam === 'lider' || span > 26;
   const cx = follow ? leader.worldX ?? 0 : (minX + maxX) / 2;
