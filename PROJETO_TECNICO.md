@@ -72,7 +72,7 @@ Itens marcados com *(futuro)* ainda não existem.
 │   └── reeval/               # `genese-reeval`: reavaliação na CPU (K notas) das populações salvas (réguas S2 e S3 do E2)
 ├── gpu/                      # física em CUDA: physics_gpu.cuh (kernels), gpu_eval.* (avaliador), sim_batch.cu (validação)
 ├── wasm/                     # live.cpp: bindings embind (criatura ao vivo no navegador)
-├── web/                      # viewer/ e gallery/ (Three.js); site completo na fase 4
+├── web/                      # site sem build (ES modules + Three.js 0.170.0): index.html (abertura), corrida/, ciencia/, viewer/, gallery/, shared/ (palco, criatura, pista, simulação em worker), data/ (campeões, trilha e números dos relatórios, versionados)
 ├── experiments/              # configs (JSON) dos experimentos E1–E7 + scripts
 ├── analysis/                 # Python (matplotlib) apenas para gerar gráficos
 ├── data/                     # resultados: arquivos MAP-Elites, logs, campeões
@@ -335,6 +335,7 @@ Protocolo: mesmo orçamento de avaliações por braço; reportar mediana e inter
   - [x] Terreno cego, etapas 1, 2 e 5 (calibração dos obstáculos, abuso da parede, modo ao vivo com pista): ver DIARIO 22 e 23/11. A calibração de 23/11 era provisória (media o detector antigo); foi **refeita em 24/11** com o detector V2 (`calibratedTrackSpec()`: degrau 7,8–27,9 cm, cerca 7,0–27,7, buraco 28,8–59,3, lombada 5,2–24; 22 corpos × 5 fases de contato, IC por bootstrap; DIARIO 24/11).
   - [x] Terreno cego, etapa 3 (`genese-evolve --track-per-gen 1 [--track-spec calibrated]`: uma pista por geração comum a todos, pais reavaliados, nota = média acumulada, recorde por 3 pistas de validação). Portão de identidade de 40 gerações (GPU, opção desligada) passou: arquivos byte a byte iguais ao executável congelado. Etapa 4 (banco de 20 pistas inéditas, confirmação na CPU) e E3-4 feitas; E-0 (variância pista × corpo: 17%, normalização mantida) e piloto de 30 gerações (`TR_piloto_s12`, 1,81 simulações/s, 1,6% inválidas) em 24/11; falta a régua aprovada pelo Felipe (item 9). Achado do piloto: o sentido da marcha de um corpo bidirecional é decidido pelo arredondamento float × double; **corrigido em 25/11 pela pista espelhada com nota |dx|** (`trackMirror`, auditoria 2 §3.2) e `wallFrictionScale`; ver DIARIO 24 e 25/11.
 - [ ] **Fase 4 (25/nov a 5/dez):** site completo, README de entrega, revisão dos comentários, roteiro do vídeo.
+  - [x] (25/11) Abertura (o recordista de 36,17 m ao vivo + trilha dos recordistas), **corrida de fantasmas** (até 8 campeões na mesma prova, planície ou pista espelhada, simulados no navegador via WASM; pronta para os campeões do terreno por arquivo de dados) e página **Ciência** (gráficos SVG de números copiados dos relatórios, conferidos por `analysis/verificar_ciencia.py`). Ver DIARIO 25/11. Faltam: zoológico, laboratório, README de entrega, vídeo, teste em celular e em GPU real.
 
 ## 15. Questões em aberto
 

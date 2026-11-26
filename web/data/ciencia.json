@@ -1,0 +1,222 @@
+{
+  "versao": 1,
+  "_comentario": "Dados da página Ciência. Cada número é uma CÓPIA, como texto, do que está nos relatórios em docs/ (campo fonte). analysis/verificar_ciencia.py confere que cada série aparece, na mesma ordem, numa mesma linha do documento citado. Nada aqui foi arredondado, calculado ou inventado: onde o relatório tem 2 casas, aqui há 2 casas.",
+  "destaques": [
+    {"valor": "36,17", "unidade": "m", "rotulo": "o melhor bicho de 6 sementes, em 20 s", "detalhe": "perfeitamente estável (CV 0,000); é o recordista da abertura. O melhor de 6 carrega a maldição do vencedor.", "fonte": {"doc": "RELATORIO_CAMPANHA_LONGA_2026-11-22.md", "secao": "§10.4"}, "citados": ["36,17", "CV 0,000"]},
+    {"valor": "27,6", "unidade": "m", "rotulo": "mediana do melhor bicho de cada semente", "detalhe": "média de 10 avaliações na CPU em double, depois de 1.500 gerações.", "fonte": {"doc": "RELATORIO_CAMPANHA_LONGA_2026-11-22.md", "secao": "§10.4"}, "citados": ["27,6"]},
+    {"valor": "0,0087 e 0,026", "unidade": "", "rotulo": "o mesmo efeito, em duas campanhas independentes", "detalhe": "p-valores da primária do E2 e da replicação com sementes novas (n = 6 por braço).", "fonte": {"doc": "RELATORIO_CAMPANHA_LONGA_2026-11-22.md", "secao": "§1 e §3"}, "citados": ["0,026", "0,0260"], "citados_outro": {"doc": "RELATORIO_E2_2026-11-20.md", "itens": ["0,0087"]}},
+    {"valor": "−13,75", "unidade": "m", "rotulo": "o que a queda radial fez com a distância", "detalhe": "perda demonstrada: o IC de 95% fica inteiro abaixo de zero. A ideia não funcionou, e isso está medido.", "fonte": {"doc": "RELATORIO_RE_SH_2026-11-24.md", "secao": "§3.4"}, "citados": ["−13,75", "−19,10; −6,32"]}
+  ],
+  "secoes": [
+    {
+      "id": "estreantes",
+      "titulo": "A categoria dos estreantes funcionou, e se repetiu",
+      "lead": "No AFPO, quem muda de forma entra numa categoria de estreantes, para ter tempo de amadurecer. Descobrimos que bastava trocar o material de um único voxel (repintar o carro) para ganhar a vaga: as vagas enchiam de cópias repintadas do mesmo modelo. O limiar de proteção corrige isso: só quem muda a silhueta em 5 células ou mais ganha a vaga. Medimos quantas silhuetas distintas sobrevivem entre os bons (SD), por semente.",
+      "paineis": [
+        {
+          "tipo": "pontos", "titulo": "E2: silhuetas distintas entre os bons, por semente", "rotulo_teste": "PRIMÁRIA, com correção de Holm",
+          "descricao": "Cada ponto é uma das 6 sementes (6 a 11); o traço é a mediana. Mais à direita = mais formas diferentes sobrevivendo.",
+          "dominio": [0, 17], "passo": 2, "unidade": "",
+          "linhas": [
+            {"rotulo": "atual", "cor": "#8aa4ff", "valores": ["4,18", "1,82", "1,57", "9,73", "2,59", "1,84"], "mediana": "2,21"},
+            {"rotulo": "puro (sem síntese e sem genocídio)", "cor": "#c792ff", "valores": ["1,68", "15,15", "3,30", "1,26", "2,22", "2,39"], "mediana": "2,30"},
+            {"rotulo": "corrigido", "cor": "#ff9a4d", "valores": ["1,71", "6,34", "1,49", "2,04", "6,45", "4,04"], "mediana": "3,04"},
+            {"rotulo": "limiar", "cor": "#7cf3e1", "valores": ["9,18", "10,13", "7,13", "11,33", "5,11", "7,02"], "mediana": "8,16"}
+          ],
+          "estatistica": "limiar × corrigido: U = 2, p = 0,0087, δ = +0,89, HL = +4,99 [1,90; 7,58]",
+          "fonte": {"doc": "RELATORIO_E2_2026-11-20.md", "secao": "§3"}
+        },
+        {
+          "tipo": "pontos", "titulo": "Replicação com 6 sementes novas (12 a 17)", "rotulo_teste": "PRIMÁRIA da campanha longa",
+          "descricao": "Mesma medida, sementes que ninguém tinha visto. O tamanho do efeito se repetiu (HL de +5 nos dois).",
+          "dominio": [0, 17], "passo": 2, "unidade": "",
+          "linhas": [
+            {"rotulo": "corrigido", "cor": "#ff9a4d", "valores": ["12,11", "4,95", "3,19", "2,92", "2,27", "4,66"], "mediana": "3,93"},
+            {"rotulo": "limiar", "cor": "#7cf3e1", "valores": ["7,63", "8,06", "8,93", "16,79", "9,48", "14,03"], "mediana": "9,20"}
+          ],
+          "estatistica": "U = 4, p = 0,0260, δ = +0,78, HL = +5,25 [2,95; 10,97]",
+          "fonte": {"doc": "RELATORIO_CAMPANHA_LONGA_2026-11-22.md", "secao": "§3"}
+        },
+        {
+          "tipo": "barras", "titulo": "Mas é diversidade \"fina\": variantes, e não modelos", "rotulo_teste": "SECUNDÁRIA, janela B",
+          "descricao": "Famílias de forma: silhuetas que diferem em até r células contam como uma só. Com r = 10 (variantes), o limiar tem mais; com r = 50 (modelos de corpo realmente diferentes), os dois braços convergem para 1 ou 2 famílias.",
+          "dominio": [0, 7], "unidade": "famílias",
+          "grupos": [
+            {"rotulo": "r = 10 (p = 0,030)", "barras": [{"rotulo": "corrigido", "valor": "2,52", "cor": "#ff9a4d"}, {"rotulo": "limiar", "valor": "5,88", "cor": "#7cf3e1"}], "verificar": "linha"},
+            {"rotulo": "r = 50 (p = 0,26)", "barras": [{"rotulo": "corrigido", "valor": "1,81", "cor": "#ff9a4d"}, {"rotulo": "limiar", "valor": "2,17", "cor": "#7cf3e1"}], "verificar": "linha"}
+          ],
+          "estatistica": "r = 10: p = 0,030, HL = +2,96 [0,90; 7,67]; r = 50: p = 0,26",
+          "fonte": {"doc": "RELATORIO_CAMPANHA_LONGA_2026-11-22.md", "secao": "§4"}
+        }
+      ],
+      "leitura": "O que se sustenta: o limiar mantém cerca de 2,5 vezes mais silhuetas distintas entre os bons (duas campanhas independentes). O que não se sustenta: que isso dê modelos de corpo diferentes, ou corpos mais ramificados. É uma oficina mais criativa nos detalhes, mas que ainda não inventa carros novos."
+    },
+    {
+      "id": "distancia",
+      "titulo": "Sem perder velocidade",
+      "lead": "Diversidade que custasse distância não serviria. Reavaliamos cada indivíduo 10 vezes na CPU em double (o mesmo código do site) e pegamos o melhor de cada rodada.",
+      "paineis": [
+        {
+          "tipo": "pontos", "titulo": "Distância do melhor bicho, com o mesmo orçamento (25.998 avaliações)", "rotulo_teste": "SECUNDÁRIA pré-registrada",
+          "descricao": "Maior média de 10 avaliações da população, por semente (12 a 17), em metros, em 20 s.",
+          "dominio": [15, 40], "passo": 5, "unidade": "m",
+          "linhas": [
+            {"rotulo": "corrigido", "cor": "#ff9a4d", "valores": ["26,59", "26,19", "22,19", "19,61", "27,27", "29,79"], "mediana": "26,39"},
+            {"rotulo": "limiar", "cor": "#7cf3e1", "valores": ["23,63", "24,44", "25,92", "26,81", "25,48", "36,12"], "mediana": "25,70"}
+          ],
+          "estatistica": "U = 18, p = 1,00, HL = −0,03 [−2,96; +6,33]",
+          "fonte": {"doc": "RELATORIO_CAMPANHA_LONGA_2026-11-22.md", "secao": "§10.2"}
+        }
+      ],
+      "leitura": "Nenhuma diferença de distância, em nenhum corte. Os intervalos incluem o zero, então não há perda demonstrada; mas com n = 6 também não dá para demonstrar que o limiar é \"tão bom quanto\" (não-inferioridade). A leitura honesta é: mais silhuetas, sem perda demonstrada no melhor bicho."
+    },
+    {
+      "id": "ate-onde",
+      "titulo": "Até onde um bicho chega",
+      "lead": "Com 1.500 gerações, o melhor bicho de cada semente ganhou distância em relação ao que tinha por volta da geração 480. O ganho existe, é positivo nas 6 sementes e é pequeno.",
+      "paineis": [
+        {
+          "tipo": "halteres", "titulo": "Melhor bicho da semente: da geração ~480 à geração 1.499", "rotulo_teste": "DESCRITIVA",
+          "descricao": "Metros em 20 s (média de 10 avaliações na CPU). O ponto de partida é o melhor até a geração ~480; a ponta é o melhor de todas as populações salvas.",
+          "dominio": [20, 40], "passo": 5, "unidade": "m", "de_rotulo": "geração ~480", "para_rotulo": "geração 1.499",
+          "linhas": [
+            {"rotulo": "semente 12", "de": "23,29", "para": "24,17", "ancora": "s12"},
+            {"rotulo": "semente 13", "de": "23,16", "para": "24,65", "ancora": "s13"},
+            {"rotulo": "semente 14", "de": "23,93", "para": "27,63", "ancora": "s14"},
+            {"rotulo": "semente 15", "de": "27,67", "para": "32,34", "ancora": "s15"},
+            {"rotulo": "semente 16", "de": "24,93", "para": "27,64", "ancora": "s16"},
+            {"rotulo": "semente 17 (o recordista)", "de": "34,33", "para": "36,17", "ancora": "s17"}
+          ],
+          "estatistica": "ganho mediano de +2,28 m (~8,7%); de +0,9 a +4,7 m",
+          "fonte": {"doc": "RELATORIO_CAMPANHA_LONGA_2026-11-22.md", "secao": "§10.4"}
+        }
+      ],
+      "leitura": "É um rendimento decrescente (inferência aritmética do relatório: cerca de 0,23 m a cada 100 gerações depois da geração 500, contra cerca de 24 m nas primeiras ~480). Para bichos mais rápidos ou mais \"bicho\", gastar mais gerações não é o caminho: é mudar o que o bicho pode ser."
+    },
+    {
+      "id": "negativos",
+      "titulo": "O que não funcionou (e por que isso também é ciência)",
+      "lead": "Três ideias razoáveis, três resultados que não confirmaram a hipótese. Todos foram medidos com a régua escrita antes de ver os dados.",
+      "subsecoes": [
+        {
+          "titulo": "1. Os operadores do professor não eram os culpados pela fixação da forma",
+          "texto": "Tiramos a predação por síntese e o genocídio (braço \"puro\") e a diversidade de silhuetas não mudou. Com 6 rodadas por braço, não dá para dizer que eles não fazem nada: dá para dizer que não são a causa principal. (Os operadores continuam disparando: o genocídio caiu de 14,5 para cerca de 5 por rodada com a paciência de 50 gerações.)",
+          "estatistica": "puro × atual: U = 17, p = 0,94, δ = −0,06, HL = −0,15 [−2,71; 5,43]",
+          "fonte": {"doc": "RELATORIO_E2_2026-11-20.md", "secao": "§3"}
+        }
+      ],
+      "paineis": [
+        {
+          "tipo": "pontos", "titulo": "2. Reavaliar os sobreviventes: o problema quase não existia", "rotulo_teste": "PRIMÁRIA (não significativa)",
+          "descricao": "Inflação da nota dos 5 melhores (nota do algoritmo menos a média de 10 avaliações na CPU), em metros, por semente. O mecanismo funcionava (48% das simulações eram reavaliações), mas no ponto medido os 5 melhores estavam só alguns decímetros acima da nota \"de verdade\", em cerca de 24 m.",
+          "dominio": [-0.5, 2], "passo": 0.5, "unidade": "m",
+          "linhas": [
+            {"rotulo": "com reavaliação (RE)", "cor": "#ffd166", "valores": ["0,93", "−0,08", "0,25", "0,03", "0,39", "0,02"], "mediana": "0,14"},
+            {"rotulo": "sem reavaliação (LG)", "cor": "#7cf3e1", "valores": ["1,74", "0,06", "0,45", "0,52", "0,29", "0,00"], "mediana": "0,37"}
+          ],
+          "estatistica": "U = 12, p = 0,394, δ = −0,33, HL = −0,14 m [−0,81; +0,33]",
+          "fonte": {"doc": "RELATORIO_RE_SH_2026-11-24.md", "secao": "§2.1"}
+        },
+        {
+          "tipo": "pontos", "titulo": "…mas as \"dinastias de fantasma\" ficaram mais curtas", "rotulo_teste": "EXPLORATÓRIA, sem p",
+          "descricao": "Maior sequência de gerações com o mesmo \"fantasma\" no topo (um bicho de sorte que nunca é reavaliado), por semente. Só 2 das 6 rodadas de controle tiveram dinastias longas: 6 rodadas e um evento raro não bastam para um teste. A falha de desenho foi do Auditor, e o relatório a registra.",
+          "dominio": [0, 72], "passo": 10, "unidade": "gerações",
+          "linhas": [
+            {"rotulo": "com reavaliação (RE)", "cor": "#ffd166", "valores": ["0", "0", "1", "1", "1", "6"]},
+            {"rotulo": "sem reavaliação (LG)", "cor": "#7cf3e1", "valores": ["0", "0", "69", "0", "3", "30"]}
+          ],
+          "estatistica": "RE ≤ 6 gerações contra 69 e 30 nas duas LG que tiveram dinastia",
+          "fonte": {"doc": "RELATORIO_RE_SH_2026-11-24.md", "secao": "§2.3 e §2.5"}
+        }
+      ],
+      "subpaineis_titulo": "3. A queda radial \"só arredondou\"",
+      "subpaineis_lead": "A ideia: puxar os corpos para longe das paredes da grade (10 × 10 × 10), na esperança de que surgissem pernas e braços. Funcionou no que prometia, e só nisso.",
+      "subpaineis": [
+        {
+          "tipo": "barras", "titulo": "Saíram das paredes", "rotulo_teste": "verificação do tratamento",
+          "descricao": "Fração dos voxels na casca da grade, e fração dos corpos que encostam nas duas paredes de algum eixo.",
+          "dominio": [0, 1], "unidade": "",
+          "grupos": [
+            {"rotulo": "voxels na casca (p = 0,0022)", "barras": [{"rotulo": "sem a queda", "valor": "0,559", "cor": "#7cf3e1"}, {"rotulo": "com a queda", "valor": "0,074", "cor": "#ff7ad9"}], "verificar": "linha"},
+            {"rotulo": "encosta nas 2 paredes (p = 0,0087)", "barras": [{"rotulo": "sem a queda", "valor": "1,000", "cor": "#7cf3e1"}, {"rotulo": "com a queda", "valor": "0,019", "cor": "#ff7ad9"}], "verificar": "linha"}
+          ],
+          "fonte": {"doc": "RELATORIO_RE_SH_2026-11-24.md", "secao": "§3.1"}
+        },
+        {
+          "tipo": "pontos", "titulo": "Não ficaram mais ramificados", "rotulo_teste": "PRIMÁRIA",
+          "descricao": "Ramificação dos 5 melhores corpos distintos (1 − volume ÷ casco convexo), por semente.",
+          "dominio": [0, 0.5], "passo": 0.1, "unidade": "",
+          "linhas": [
+            {"rotulo": "sem a queda", "cor": "#7cf3e1", "valores": ["0,179", "0,267", "0,107", "0,223", "0,199", "0,268"], "mediana": "0,211"},
+            {"rotulo": "com a queda", "cor": "#ff7ad9", "valores": ["0,188", "0,244", "0,239", "0,400", "0,217", "0,206"], "mediana": "0,228"}
+          ],
+          "estatistica": "U = 14, p = 0,59, δ = +0,22, HL = +0,020 [−0,029; +0,132]",
+          "fonte": {"doc": "RELATORIO_RE_SH_2026-11-24.md", "secao": "§3.2"}
+        },
+        {
+          "tipo": "pontos", "titulo": "E andam cerca de metade", "rotulo_teste": "SECUNDÁRIA, perda demonstrada",
+          "descricao": "Maior média de 10 avaliações da população na geração ~470, por semente (12 a 17), em metros, em 20 s.",
+          "dominio": [0, 36], "passo": 10, "unidade": "m",
+          "linhas": [
+            {"rotulo": "com a queda", "cor": "#ff7ad9", "valores": ["16,20", "5,28", "9,99", "23,28", "15,03", "6,39"], "mediana": "12,51"},
+            {"rotulo": "sem a queda", "cor": "#7cf3e1", "valores": ["23,29", "23,16", "24,19", "27,67", "24,93", "34,33"], "mediana": "24,56"}
+          ],
+          "estatistica": "U = 1, p = 0,0043, δ = −0,94, HL = −13,75 m [−19,10; −6,32]",
+          "fonte": {"doc": "RELATORIO_RE_SH_2026-11-24.md", "secao": "§3.4"}
+        }
+      ],
+      "leitura": "Pela régua escrita antes: ramificação igual e distância cai, então \"a queda só arredonda\": descartar. Viraram bolas em vez de caixas. Isso confirma a previsão feita na galeria de corpos sem física (o envelope vira uma bola, sem estrutura). Nenhum dos dois truques resolve a \"cara de bicho\": os dados apontam para outra representação (o híbrido estilo Karl Sims) ou para premiar a variedade de formas (MAP-Elites com eixos de forma)."
+    },
+    {
+      "id": "caos",
+      "titulo": "O bicho-fantasma e o caos",
+      "lead": "Alguns bichos são como uma moeda equilibrada na borda: mudar o ritmo do músculo em um bilionésimo faz o bicho andar 2 m ou 11 m. A física não está errada: o movimento é caótico, como o efeito borboleta da previsão do tempo.",
+      "paineis": [
+        {
+          "tipo": "barras", "titulo": "Quantos corpos mudam de nota com uma perturbação minúscula (10⁻⁹ a 10⁻⁸) na frequência", "rotulo_teste": "EXPLORATÓRIA, amostra de 597 indivíduos",
+          "descricao": "Percentual de indivíduos cuja nota varia (coeficiente de variação) acima de 10% ou de 25% em 10 avaliações; e, entre os 5 melhores pela GPU, acima de 10%.",
+          "dominio": [0, 15], "unidade": "%",
+          "grupos": [
+            {"rotulo": "todos, CV > 10%", "barras": [{"rotulo": "", "valor": "12,1", "cor": "#ffd166"}], "verificar": "soltos"},
+            {"rotulo": "todos, CV > 25%", "barras": [{"rotulo": "", "valor": "5,9", "cor": "#ffd166"}], "verificar": "soltos"},
+            {"rotulo": "os 5 melhores, CV > 10%", "barras": [{"rotulo": "", "valor": "6,7", "cor": "#7cf3e1"}], "verificar": "soltos"},
+            {"rotulo": "os outros, CV > 10%", "barras": [{"rotulo": "", "valor": "13,4", "cor": "#ffd166"}], "verificar": "soltos"}
+          ],
+          "estatistica": "CV > 10% em 12,1% [IC 9,7; 14,9]; entre os 5 melhores, 6,7% [3,4; 12,6]",
+          "fonte": {"doc": "RELATORIO_E2_2026-11-20.md", "secao": "§5"}
+        }
+      ],
+      "leitura": "O dano real é outro: o algoritmo mede cada bicho uma vez só, e um bicho de sorte fica com a nota alta para sempre, como um aluno que tirou 10 numa prova e nunca mais fez outra. Numa rodada, um desses fantasmas (21 m na prova dele, 1,75 m na prova de verdade) ficou em primeiro por 199 gerações. Os campeões finais, porém, são estáveis (CV abaixo de 3,4%), e por isso o site só usa bichos com CV abaixo de 5%.",
+      "citados_leitura": ["21 m", "1,75 m", "199 gerações", "3,4%"],
+      "fonte_leitura": {"doc": "RELATORIO_E2_2026-11-20.md", "secao": "§5 e §8"}
+    },
+    {
+      "id": "terreno",
+      "titulo": "Terreno com obstáculos (em andamento)",
+      "lead": "A próxima pergunta: bichos treinados em pistas com degraus, cercas, buracos e lombadas (TR) andam melhor nelas do que bichos treinados no chão plano (TR0)? A pista é espelhada (obstáculos dos dois lados da largada; nota = |dx|) e sorteada de novo a cada geração. A campanha definitiva (semente 12, 540 gerações) está rodando na GPU enquanto esta página é escrita.",
+      "paineis": [
+        {
+          "tipo": "pontos", "titulo": "Piloto de ida-ou-não: os 5 melhores corpos de silhuetas distintas do TR, em 10 pistas inéditas", "rotulo_teste": "piloto, 1 semente, critério declarado antes",
+          "descricao": "Média, nas pistas do banco, de cada um dos 5 melhores corpos na geração 10 e na geração 99 do piloto (100 gerações). O critério (a média dos 5 da geração 99 ser maior que a da geração 10) passou.",
+          "dominio": [0.8, 2.5], "passo": 0.5, "unidade": "m",
+          "linhas": [
+            {"rotulo": "geração 10", "cor": "#8aa4ff", "valores": ["1,217", "1,079", "1,212", "1,077", "1,296"], "mediana": "1,176", "rotulo_mediana": "média"},
+            {"rotulo": "geração 99", "cor": "#7cf3e1", "valores": ["2,147", "2,284", "1,681", "1,374", "1,320"], "mediana": "1,761", "rotulo_mediana": "média"}
+          ],
+          "estatistica": "TR: 1,176 m → 1,761 m (+50%); TR0 nas mesmas pistas: 1,001 m → 1,561 m",
+          "fonte": {"doc": "DIARIO.md", "secao": "25/11, piloto de ida-ou-não"}
+        }
+      ],
+      "leitura": "A leitura honesta do piloto: a maior parte da melhora aparece também sem treinar nos obstáculos (o TR0 sobe de 1,001 m para 1,561 m): andar melhor em geral explica a maior parte da melhora. Uma semente e 100 gerações não dizem nada sobre a forma. O resultado da campanha entra nesta página assim que existir, e a corrida de fantasmas já está pronta para receber os campeões TR e TR0.",
+      "placeholder": "data/ciencia_terreno.json"
+    }
+  ],
+  "como_ler": [
+    {"termo": "n = 6", "texto": "Cada braço do experimento tem 6 sementes independentes. É pouco: um resultado \"não significativo\" não é \"sem efeito\", e o relatório diz isso em cada caso."},
+    {"termo": "PRIMÁRIA / SECUNDÁRIA", "texto": "Testes escritos ANTES de ver os dados (a régua). Primária: um teste só, α = 0,05. Secundária: pré-registrada, sem correção. EXPLORATÓRIA e DESCRITIVA: não decidem nada, só descrevem."},
+    {"termo": "Mann-Whitney exato, δ de Cliff, HL", "texto": "Teste sem hipótese de normalidade (6 × 6, por enumeração de todas as divisões possíveis), tamanho de efeito (δ, de −1 a +1) e a diferença típica entre os braços (Hodges-Lehmann, HL) com intervalo de confiança de 95% por bootstrap."},
+    {"termo": "CV", "texto": "Coeficiente de variação da nota em 10 avaliações com perturbação de 10⁻⁹ a 10⁻⁸ na frequência. CV pequeno = bicho estável; é o critério para um bicho aparecer no site."},
+    {"termo": "S2-f", "texto": "Reavaliação na CPU em double (o mesmo código C++ do site), 10 avaliações por bicho. A primeira (n0) é a avaliação exata: o número que o seu navegador reproduz."},
+    {"termo": "Fonte", "texto": "Cada gráfico traz o relatório e a seção de onde os números foram copiados. O script analysis/verificar_ciencia.py confere, mecanicamente, que cada série aparece na mesma linha do relatório citado."}
+  ]
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<!--
+  =============================================================================
+  Gênese — Ciência
+  -----------------------------------------------------------------------------
+  Os resultados medidos, incluindo os que não deram certo. Os gráficos são desenhados em SVG por ciencia.js a partir de
+  data/ciencia.json: cada número é uma cópia (como texto) de um relatório em docs/, com a fonte ao lado, e
+  analysis/verificar_ciencia.py confere isso mecanicamente. Se existir data/ciencia_terreno.json, a seção
+  "terreno" é substituída por ela (o resultado da campanha de terreno entra sem código novo).
+  Como abrir:   python3 -m http.server -d web 8765   →   http://localhost:8765/ciencia/
+  =============================================================================
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gênese — Ciência</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../shared/estilo.css" />
+  <link rel="stylesheet" href="./ciencia.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="kicker">CIÊNCIA</div>
+    <h1>O que medimos, e o que não deu certo</h1>
+    <p class="lead">Cada gráfico vem dos relatórios do projeto, com a fonte ao lado de cada número. Resultados negativos ficam à vista: a queda radial só arredondou, a reavaliação quase não tinha o que corrigir, os operadores do professor não eram os culpados. Isso também é resultado.</p>
+    <div class="destaques" id="destaques"></div>
+  </header>
+
+  <div class="layout">
+    <nav class="toc" id="toc"></nav>
+    <main id="conteudo"></main>
+  </div>
+
+  <footer class="rodape" id="rodape"></footer>
+
+  <script type="module" src="./ciencia.js"></script>
+</body>
+</html>
