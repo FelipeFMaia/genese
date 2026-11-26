@@ -1,0 +1,74 @@
+/* =============================================================================
+   inicio.css — Layout da abertura: palco 3D em tela cheia, texto à esquerda, trilha dos recordistas embaixo
+   ============================================================================= */
+html, body { overflow-x: hidden; }
+.hero { position: relative; height: 100vh; min-height: 620px; overflow: hidden; }
+#stage { position: absolute; inset: 0; }
+canvas { display: block; }
+
+.intro { position: absolute; left: clamp(20px, 4vw, 64px); top: 9vh; width: min(520px, 46vw); z-index: 2; }
+.intro .kicker { font-weight: 600; letter-spacing: .2em; font-size: 10.5px; color: var(--muted); }
+.intro h1 { margin: 8px 0 0; font-size: clamp(48px, 7.2vw, 100px); font-weight: 800; letter-spacing: -0.04em; line-height: .95;
+  background: linear-gradient(120deg, #e8ecf8 20%, #7cf3e1 60%, #4fb7ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.intro .lead { font-size: clamp(14px, 1.35vw, 18px); line-height: 1.5; color: #c7cde0; margin: 14px 0 16px; max-width: 470px; }
+.intro .lead b { color: var(--text); }
+.facts { display: flex; gap: 0; width: fit-content; padding: 4px 0; }
+.facts > div { padding: 10px 20px; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.facts > div:last-child { border-right: 0; }
+.facts .big { font-size: clamp(22px, 2.6vw, 34px); font-weight: 600; color: var(--accent); line-height: 1.1; }
+.facts .lab { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.live { display: flex; align-items: center; gap: 8px; margin: 12px 2px 18px; font-size: 12px; color: var(--muted); }
+.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+.live.ok i { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+.live.ok span { color: #b6efe6; }
+.cta { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.counter { position: absolute; right: clamp(16px, 3vw, 40px); top: 64px; z-index: 2; display: flex; gap: 22px; padding: 12px 18px; }
+.counter > div { display: flex; flex-direction: column; }
+.counter .k { font-size: 10.5px; letter-spacing: .12em; color: var(--muted); text-transform: uppercase; }
+.counter .v { font-size: 22px; font-weight: 600; margin-top: 2px; min-width: 88px; }
+
+/* ---- trilha dos recordistas ---- */
+.timeline { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 14px clamp(16px, 3vw, 40px) 14px;
+  background: linear-gradient(to top, rgba(5,7,13,.96) 55%, rgba(5,7,13,0)); }
+.tl-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.tl-title { font-weight: 700; font-size: 14px; margin-right: 10px; }
+.tl-head .muted { font-size: 12px; }
+.tl-scroll { display: flex; gap: 10px; overflow-x: auto; padding: 6px 2px 10px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #2a3350 transparent; position: relative; }
+.tl-scroll::before { content: ""; position: absolute; left: 0; right: 0; top: 52px; height: 2px; background: linear-gradient(90deg, rgba(124,243,225,0), rgba(124,243,225,.5) 40%, rgba(255,209,102,.8)); pointer-events: none; }
+.card { flex: 0 0 auto; width: clamp(88px, calc((100vw - 250px) / 11), 118px); scroll-snap-align: center; cursor: pointer; border-radius: 14px; border: 1px solid var(--line); background: rgba(12,16,28,.8);
+  overflow: hidden; transition: transform .2s, border-color .2s, box-shadow .2s; position: relative; z-index: 1; }
+.card:hover { transform: translateY(-3px); border-color: rgba(124,243,225,.5); }
+.card.on { border-color: var(--accent); box-shadow: 0 0 24px rgba(124,243,225,.25); }
+.card.final { border-color: rgba(255,209,102,.6); }
+.card.final.on { border-color: var(--gold); box-shadow: 0 0 24px rgba(255,209,102,.3); }
+.card .im { width: 100%; height: 84px; background: radial-gradient(ellipse at 50% 85%, #16203a, #080c17 70%); display: flex; align-items: center; justify-content: center; }
+.card .im img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card .im .sp { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255,255,255,.12); border-top-color: var(--accent); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.card .tx { padding: 6px 8px 8px; font-size: 11px; line-height: 1.35; }
+.card .tx b { font: 600 13px var(--mono); color: var(--text); display: block; }
+.card .tx span { color: var(--muted); }
+.tl-caption { min-height: 38px; font-size: 12.5px; color: #c7cde0; line-height: 1.5; padding: 0 2px; max-width: 980px; }
+.tl-caption b { color: var(--text); }
+
+/* ---- seção de baixo ---- */
+.story { padding: 80px clamp(20px, 6vw, 96px) 90px; background: radial-gradient(ellipse at 50% 0, #0b1226, #05070d 60%); }
+.story h2 { font-size: clamp(26px, 3.2vw, 40px); margin: 0 0 28px; letter-spacing: -0.02em; }
+.story .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; max-width: 1200px; }
+.story article { padding: 22px 24px 24px; }
+.story .num { font: 700 13px var(--mono); color: var(--accent); border: 1px solid rgba(124,243,225,.4); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; }
+.story h3 { margin: 14px 0 8px; font-size: 18px; }
+.story p { color: #aeb6cf; font-size: 14px; line-height: 1.6; margin: 0; }
+.story .foot { margin-top: 26px; font-size: 14px; color: var(--muted); max-width: 760px; }
+
+@media (max-width: 900px) {
+  .intro { top: 10vh; width: calc(100% - 40px); }
+  .counter { display: none; }
+  .intro .lead { max-width: none; }
+}
+
+@media (max-height: 760px) { .intro .live { display: none; } .intro .lead { margin-bottom: 12px; } .card { width: clamp(86px, calc((100vw - 250px) / 11), 104px); } .card .im { height: 70px; } .tl-scroll::before { top: 44px; } }
+@media (max-height: 640px) { .intro .lead { display: none; } }
+.story .note { margin-top: 22px; padding: 16px 20px; max-width: 900px; font-size: 13.5px; line-height: 1.6; color: #aeb6cf; border-left: 3px solid var(--gold); background: rgba(255,209,102,.05); border-radius: 0 12px 12px 0; }
+.story .note b { color: var(--text); }

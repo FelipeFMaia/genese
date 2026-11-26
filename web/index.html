@@ -1,0 +1,97 @@
+<!doctype html>
+<!--
+  =============================================================================
+  Gênese — Abertura
+  -----------------------------------------------------------------------------
+  O recordista da evolução (36,17 m em 20 s) andando AO VIVO, simulado agora no seu navegador pelo núcleo C++
+  em WebAssembly, e a "trilha dos recordistas" da rodada que o gerou: da geração 0 (um bloco aleatório) à geração
+  1.408. Dados: data/campeoes.json e data/trilha_LG_lim_s17.json (gerados por analysis/exportar_site.py e
+  analysis/exportar_trilha.py a partir de runs/).
+  Como abrir:   python3 -m http.server -d web 8765   →   http://localhost:8765/
+  Parâmetros:   ?marco=N (abre o marco N da trilha)   ?t=SEGUNDOS (modo foto: para no instante t)
+  =============================================================================
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gênese — robôs moles que evoluem</title>
+  <meta name="description" content="Corpo e controle de robôs moles de voxels evoluídos por algoritmo genético, simulados ao vivo no navegador." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./shared/estilo.css" />
+  <link rel="stylesheet" href="./inicio.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <section class="hero">
+    <div id="stage"></div>
+
+    <div class="intro">
+      <div class="kicker">SSC0713 · ICMC-USP · SISTEMAS EVOLUTIVOS APLICADOS À ROBÓTICA</div>
+      <h1>Gênese</h1>
+      <p class="lead">Ninguém desenhou este bicho. Ele nasceu de um <b>bloco aleatório</b> e, depois de <b>1.408 gerações</b> de seleção natural simulada, aprendeu a correr.</p>
+      <div class="facts glass">
+        <div><span class="big mono" id="f-dist">—</span><span class="lab">percorridos em 20 s</span></div>
+        <div><span class="big mono" id="f-vox">—</span><span class="lab">voxels de gelatina</span></div>
+        <div><span class="big mono" id="f-gen">—</span><span class="lab">geração</span></div>
+      </div>
+      <div class="live" id="live"><i></i><span id="live-txt">simulando agora, no seu navegador…</span></div>
+      <div class="cta">
+        <a class="btn primary" href="./corrida/">Ver a corrida de fantasmas</a>
+        <a class="btn" href="./ciencia/">O que medimos</a>
+        <a class="btn" href="./viewer/">Replays</a>
+      </div>
+    </div>
+
+    <div class="counter glass">
+      <div><span class="k">tempo</span><span class="v mono" id="c-time">0,0 s</span></div>
+      <div><span class="k">distância</span><span class="v mono" id="c-dist">0,00 m</span></div>
+    </div>
+
+    <div class="timeline">
+      <div class="tl-head">
+        <div>
+          <span class="tl-title">A trilha dos recordistas</span>
+          <span class="muted" id="tl-sub"></span>
+        </div>
+        <button class="btn" id="tl-play">▶︎ Ver a evolução</button>
+      </div>
+      <div class="tl-scroll" id="tl-cards"></div>
+      <div class="tl-caption" id="tl-caption"></div>
+    </div>
+  </section>
+
+  <section class="story">
+    <h2>Como um bloco aprende a andar</h2>
+    <div class="cards">
+      <article class="glass">
+        <div class="num">1</div>
+        <h3>O corpo é uma fórmula</h3>
+        <p>Cada bicho é uma grade de 10 × 10 × 10 voxels de gelatina, de três materiais: <b style="color:#5fe3d0">mole</b>, <b style="color:#e9e4ff">osso</b> e <b style="color:#ff5f6d">músculo</b>. Quem decide o que vai em cada voxel é uma pequena rede neural (uma CPPN), que também dá o ritmo de cada músculo. Evoluímos a rede, e o corpo e o jeito de andar saem juntos dela.</p>
+      </article>
+      <article class="glass">
+        <div class="num">2</div>
+        <h3>A seleção faz o resto</h3>
+        <p>A cada geração, 25 pais geram um filho cada e entra um imigrante aleatório. Todos correm 20 segundos, e sobrevivem os melhores segundo três critérios ao mesmo tempo: distância, idade e custo de manutenção. O bicho recém-mudado compete numa categoria de estreantes, para ter tempo de amadurecer. Os operadores da disciplina (predação, genocídio e mutação variável) fazem parte do jogo. Esta rodada teve 1.500 gerações e 40.918 corridas.</p>
+      </article>
+      <article class="glass">
+        <div class="num">3</div>
+        <h3>O que você vê é a física de verdade</h3>
+        <p>O simulador (C++ puro, Euler implícito com Jacobi) foi compilado para WebAssembly e é <b>idêntico bit a bit</b> ao que rodou na evolução. O site não toca vídeo: ele simula de novo, agora. Conferimos os 41 campeões do site: a nota calculada no navegador é igual à gravada, com diferença zero.</p>
+      </article>
+    </div>
+    <div class="note"><b>Sobre a trilha do alto da página.</b> Cada cartão é o melhor bicho da rodada num momento em que o recorde subiu (do <code>best.jsonl</code> da rodada <code>LG_lim_s17</code>: 58 recordistas em 1.500 gerações; mostramos 11). É uma linha do tempo honesta de "quem era o melhor", e <b>não</b> a árvore de pais e filhos do campeão: essa cadeia se perde na geração 1.404, onde aparece um indivíduo criado por <b>predação por síntese</b> (o consenso da população, um dos operadores da disciplina), que não tem pai. As notas dos cartões são as da evolução (GPU, uma avaliação); o número grande é o que o seu navegador calcula agora.</div>
+    <p class="foot">Os números e os resultados negativos (o que não funcionou, e por quê) estão na página <a href="./ciencia/">Ciência</a>, cada um com a sua fonte.</p>
+  </section>
+
+  <script type="module" src="./inicio.js"></script>
+</body>
+</html>
