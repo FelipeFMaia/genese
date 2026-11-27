@@ -11,6 +11,7 @@
 // =============================================================================
 #pragma once
 
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <map>
@@ -48,6 +49,34 @@ inline bool applyRunConfig(const std::map<std::string, std::string>& c, EvoConfi
     cfg.sim.comWindow = num("comWindow", cfg.sim.comWindow);
     cfg.sim.comMaxSpeed = num("comMaxSpeed", cfg.sim.comMaxSpeed);
     cfg.seed = static_cast<uint64_t>(std::strtoull(get("seed", "1").c_str(), nullptr, 10));
+    // CÉREBRO (ausente = desligado, as rodadas antigas): o formato do cérebro das rodadas SENS. Os genomas já trazem o próprio BrainSpec
+    // (a fonte da verdade para avaliar); isto serve a quem precisa saber que a rodada tinha cérebro e com que opções.
+    cfg.brainOn = get("brainOn", "0") == "1";
+    if (cfg.brainOn) {
+        BrainSpec& b = cfg.brainSpec;
+        b.visionSamples = static_cast<int>(num("brain.visionSamples", b.visionSamples));
+        b.visionStep = num("brain.visionStep", b.visionStep);
+        b.visionScale = num("brain.visionScale", b.visionScale);
+        b.numConv = static_cast<int>(num("brain.numConv", b.numConv));
+        std::sscanf(get("brain.convFilters", "6,8,8").c_str(), "%d,%d,%d", &b.convFilters[0], &b.convFilters[1], &b.convFilters[2]);
+        std::sscanf(get("brain.convKernel", "5,5,3").c_str(), "%d,%d,%d", &b.convKernel[0], &b.convKernel[1], &b.convKernel[2]);
+        std::sscanf(get("brain.convPool", "2,2,3").c_str(), "%d,%d,%d", &b.convPool[0], &b.convPool[1], &b.convPool[2]);
+        b.latent = static_cast<int>(num("brain.latent", b.latent));
+        b.columns = static_cast<int>(num("brain.columns", b.columns));
+        b.hidden = static_cast<int>(num("brain.hidden", b.hidden));
+        b.msgChannels = static_cast<int>(num("brain.msgChannels", b.msgChannels));
+        b.memory = static_cast<int>(num("brain.memory", b.memory));
+        b.period = static_cast<int>(num("brain.period", b.period));
+        b.touchScale = num("brain.touchScale", b.touchScale);
+        b.heightScale = num("brain.heightScale", b.heightScale);
+        b.speedScale = num("brain.speedScale", b.speedScale);
+        b.cmHeightScale = num("brain.cmHeightScale", b.cmHeightScale);
+        b.maskVision = static_cast<int>(num("brain.maskVision", 0));
+        b.maskSenses = static_cast<int>(num("brain.maskSenses", 0));
+    }
+    cfg.mutation.bodyShare = num("bodyShare", cfg.mutation.bodyShare);
+    cfg.mutation.brainShare = num("brainShare", cfg.mutation.brainShare);
+    cfg.fixedBody = get("fixedBody", "0") == "1";
     cfg.trackPerGen = static_cast<int>(num("trackPerGen", 0));
     const double wallScale = num("wallFrictionScale", 1.0);  // ausente = 1,0 (rodadas antigas)
     if (cfg.trackPerGen <= 0) {

@@ -60,6 +60,20 @@
 //                                       holeMin, holeMax, bumpMin, bumpMax, easy, ...); todos vão no config.txt
 //                 [--track-validation N]  nº de pistas de validação do recorde (padrão 3)
 //
+// CÉREBRO (controle de nível 2; docs/PLANO_SENTIDOS_2026-11-27.md). Sem nenhuma destas opções a rodada é a de sempre, bit a bit
+// (mesmo log.csv, linhagem e populações; config.txt sem linhas novas). Só AFPO.
+//                 [--brain completa|media]   todo indivíduo novo ganha um cérebro MUDO (camada de saída em zero) com este formato
+//                                       (completa = 3.169 genes; media = 1.213, só para o piloto). A mutação sorteia, com UM número
+//                                       u: corpo (u < 0,5), cérebro (u ≥ 1 − brain-share) ou ritmo (o resto)
+//                 [--brain-share P]     fração das mutações que vão para o cérebro (padrão 0,25; 0 = cérebro mudo para sempre, o portão 2;
+//                                       com --fixed-body e cérebro, padrão 0,5)
+//                 [--brain-mask vision|senses]   ablação (plano §5.5): vision = os 12 números da visão entram zerados; senses = só
+//                                       relógio, identidade, mensagens e memória (tato, estiramento, velocidade, altura, equilíbrio, rumo
+//                                       e visão zerados)
+//                 [--fixed-body genoma.json]   CORPO FIXO (plano §5.3): a população inicial são cópias deste genoma (arquivo com o JSON do
+//                                       genoma, ou uma linha .jsonl com "genome":), a mutação nunca toca no corpo, e não há imigrantes
+//                                       nem genocídio. A síntese continua ligada. Sem --brain, só o ritmo evolui (braço CF-cego)
+//
 // Saídas:
 //   runs/<name>/log.csv      uma linha por geração (para os gráficos)
 //   runs/<name>/best.jsonl   melhor genoma de cada geração (JSON por linha)
@@ -78,7 +92,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <set>
 #include <string>
 
@@ -103,7 +119,7 @@
 
 using namespace genese;
 
-/// Simula o genoma por 10 s com gravação e escreve o replay para o visualizador. O subtítulo vem de `subtitleOf`, que
+/// Simula o genoma por 10 s com gravação e escreve o replay para o visualizador (com o cérebro, se o genoma o tiver). O subtítulo vem de `subtitleOf`, que
 /// recebe o resultado DESTA gravação (E3-6: o número do subtítulo é o do vídeo, e não o da avaliação de nascimento,
 /// que num terreno por geração é em outra pista).
 static void writeGenomeReplay(const Individual& ind, const EvoConfig& cfg, const WorldParams& world, const std::string& dir,
@@ -111,10 +127,10 @@ static void writeGenomeReplay(const Individual& ind, const EvoConfig& cfg, const
                               const std::function<std::string(const EvalResult&)>& subtitleOf) {
     const VoxelGrid grid = expressBody(ind.genome, cfg.body);
     if (grid.countFilled() == 0) return;
-    const OpenLoopController ctrl = controllerFor(ind.genome, cfg.sim);
-    SoftBody body(grid, cfg.sim, ctrl);
+    Creature cr = makeCreature(ind.genome, grid, cfg.sim);
+    SoftBody& body = *cr.body;
     Recorder rec;
-    const EvalResult r = evaluate(body, cfg.sim, world, 10.0, &rec);
+    const EvalResult r = evaluateCreature(cr, cfg.sim, world, 10.0, &rec);
     writeReplayJson(dir + "/" + name + ".json", ReplayMeta{name, title, subtitleOf(r), ind.genome.toJson()}, world,
                     cfg.sim, body, rec, r);
 }
@@ -129,6 +145,8 @@ int main(int argc, char** argv) {
     bool trackMirror = true;           // --track-mirror 0|1: pista ESPELHADA e nota |dx| (só com --track-per-gen; padrão ligado; auditoria 25/11 §3.2)
     double wallFrictionScale = 1.0;    // --wall-friction-scale: fator sobre μ no contato de lado com o terreno (1,0 = como sempre)
     std::vector<std::string> trackSets;  // --track-set campo=valor,... (aplicados ao TrackSpec depois do laço)
+    std::string brainName, brainMask, fixedBodyPath;  // --brain, --brain-mask, --fixed-body
+    double brainShareOpt = -1.0;                       // --brain-share (< 0 = não dado)
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : "0"; };
         const char* a = argv[i];
@@ -229,6 +247,10 @@ int main(int argc, char** argv) {
             else if (m == "legacy") cfg.sim.speedRule = SpeedRule::Legacy;
             else { std::fprintf(stderr, "--speed-rule deve ser legacy ou v2\n"); return 1; }
         }
+        else if (!std::strcmp(a, "--brain")) brainName = next();
+        else if (!std::strcmp(a, "--brain-mask")) brainMask = next();
+        else if (!std::strcmp(a, "--brain-share")) brainShareOpt = std::atof(next());
+        else if (!std::strcmp(a, "--fixed-body")) fixedBodyPath = next();
         else if (!std::strcmp(a, "--bilateral")) cfg.bilateral = true;  // corpo espelhado (empurrão)
         else if (!std::strcmp(a, "--falloff")) cfg.body.centerFalloff = std::atof(next());  // presença − k·d² (contra as paredes)
         else if (!std::strcmp(a, "--muscle-amp")) cfg.sim.muscleAmplitude = std::atof(next());  // força fixa (fração linear)
@@ -289,6 +311,42 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "AVISO: --robust-record, --reeval-survivors, --synth-mode, --protect-threshold, --afpo-newgen e --save-pop-at "
                              "só valem com --selection afpo; serão ignorados.\n");
 
+    // ----- Cérebro e corpo fixo (só com as opções; sem elas nada abaixo faz nada) -----
+    if (!brainName.empty()) {
+        if (brainName == "completa") cfg.brainSpec = BrainSpec::complete();
+        else if (brainName == "media") cfg.brainSpec = BrainSpec::medium();
+        else { std::fprintf(stderr, "--brain deve ser completa ou media\n"); return 1; }
+        if (brainMask == "vision") cfg.brainSpec.maskVision = 1;
+        else if (brainMask == "senses") cfg.brainSpec.maskSenses = 1;
+        else if (!brainMask.empty()) { std::fprintf(stderr, "--brain-mask deve ser vision ou senses\n"); return 1; }
+        cfg.brainOn = true;
+    } else if (!brainMask.empty() || brainShareOpt >= 0.0) {
+        std::fprintf(stderr, "--brain-mask e --brain-share precisam de --brain\n");
+        return 1;
+    }
+    if ((cfg.brainOn || !fixedBodyPath.empty()) && cfg.selection != Selection::Afpo) {
+        std::fprintf(stderr, "--brain e --fixed-body só valem com --selection afpo\n");
+        return 1;
+    }
+    std::string fixedBodyMd5;
+    if (!fixedBodyPath.empty()) {
+        std::ifstream ff(fixedBodyPath);
+        std::string text((std::istreambuf_iterator<char>(ff)), std::istreambuf_iterator<char>());
+        if (!ff && text.empty()) { std::fprintf(stderr, "--fixed-body: não abriu %s\n", fixedBodyPath.c_str()); return 1; }
+        const size_t gp = text.find("\"genome\":");
+        if (gp != std::string::npos) text = text.substr(gp + 9);
+        if (!Genome::fromJson(text, cfg.fixedBodyGenome) || cfg.fixedBodyGenome.hasBrain()) {
+            std::fprintf(stderr, "--fixed-body: genoma ilegível, ou já com cérebro, em %s\n", fixedBodyPath.c_str());
+            return 1;
+        }
+        fixedBodyMd5 = Md5::ofFile(fixedBodyPath);
+        cfg.fixedBody = true;
+        cfg.mutation.bodyShare = 0.0;      // o corpo nunca muda
+        cfg.predationRandom = false;       // sem imigrantes (corpos aleatórios)
+        cfg.genocide = false;              // sem genocídio (também traria corpos aleatórios)
+        cfg.mutation.brainShare = 0.5;     // com cérebro: ritmo 50% e cérebro 50% (plano §5.3)
+    }
+    if (brainShareOpt >= 0.0) cfg.mutation.brainShare = std::min(1.0, brainShareOpt);
     const std::string outDir = runsDir + "/" + name;
     std::filesystem::create_directories(outDir);
     if (replays) std::filesystem::create_directories(viewerDir);
@@ -333,6 +391,19 @@ int main(int argc, char** argv) {
                          t.behind, t.gapMin, t.gapMax, t.stepMin, t.stepMax, t.fenceMin, t.fenceMax, t.fenceThickMin,
                          t.fenceThickMax, t.holeMin, t.holeMax, t.holeDepth, t.bumpMin, t.bumpMax, t.maxLevel, t.easy, t.mirror ? 1 : 0,
                          cfg.batchEvaluator ? "gpu-float" : "cpu-double");  // as pistas de validação do recorde: avaliador da rodada
+        }
+        if (cfg.brainOn || cfg.fixedBody) {  // só com as opções: o config.txt das outras rodadas não muda
+            const BrainSpec& b = cfg.brainSpec;
+            std::fprintf(c, "brainOn=%d\nbodyShare=%.17g\nbrainShare=%.17g\nfixedBody=%d\nfixedBodyFile=%s\nfixedBodyMd5=%s\n", cfg.brainOn ? 1 : 0,
+                         cfg.mutation.bodyShare, cfg.mutation.brainShare, cfg.fixedBody ? 1 : 0, fixedBodyPath.c_str(), fixedBodyMd5.c_str());
+            if (cfg.brainOn)
+                std::fprintf(c, "brain.name=%s\nbrain.genes=%d\nbrain.visionSamples=%d\nbrain.visionStep=%.17g\nbrain.visionScale=%.17g\nbrain.numConv=%d\n"
+                                "brain.convFilters=%d,%d,%d\nbrain.convKernel=%d,%d,%d\nbrain.convPool=%d,%d,%d\nbrain.latent=%d\nbrain.columns=%d\nbrain.hidden=%d\n"
+                                "brain.msgChannels=%d\nbrain.memory=%d\nbrain.period=%d\nbrain.touchScale=%.17g\nbrain.heightScale=%.17g\nbrain.speedScale=%.17g\n"
+                                "brain.cmHeightScale=%.17g\nbrain.maskVision=%d\nbrain.maskSenses=%d\n", brainName.c_str(), b.numGenes(), b.visionSamples,
+                             b.visionStep, b.visionScale, b.numConv, b.convFilters[0], b.convFilters[1], b.convFilters[2], b.convKernel[0], b.convKernel[1],
+                             b.convKernel[2], b.convPool[0], b.convPool[1], b.convPool[2], b.latent, b.columns, b.hidden, b.msgChannels, b.memory, b.period,
+                             b.touchScale, b.heightScale, b.speedScale, b.cmHeightScale, b.maskVision, b.maskSenses);
         }
         if (cfg.world.wallFrictionScale != 1.0) std::fprintf(c, "wallFrictionScale=%.17g\n", cfg.world.wallFrictionScale);  // só se mudou: o config das outras rodadas não muda
         std::fclose(c);

@@ -10,7 +10,8 @@
 //     radial, força do músculo, duração, detector V2, TrackSpec, espelho, atrito de parede), com o piso de
 //     tamanho desligado (genomas de arquivo), exatamente como no `gpu-check --config`;
 //   - a pista é `trackOf(cfg, semente)`, a MESMA função da evolução (plana no braço TR0 ou com --track-spec flat);
-//   - a simulação é a de `Evolution::evaluateOne`: expressBody → controllerFor → evaluate (k = 0).
+//   - a simulação é a de `Evolution::evaluateOne`: expressBody → makeCreature (a fábrica única, core/eval/creature.hpp; com
+//     CÉREBRO se o genoma o tem) → evaluate (k = 0).
 // A conferência de que o resultado é bit a bit o do `gpu-check` está no relatório (reprodução do piloto TR_p11).
 //
 // Acrescenta o que a régua pede e o gpu-check não dá:
@@ -34,6 +35,10 @@
 //     P = bank:A-B (pistas testTrackSeed(A..B) do banco inédito), seeds:s1,s2,... (sementes explícitas, ex. as pistas
 //         pequenas do site) ou plana (pista plana espelhada da rodada; a semente não importa e sai como 0).
 //     --k-de/--k-ate: índices das réplicas S2-f (padrão 0 a 0 = só a exata).
+//     --lesao a,b,...: LESÕES do cérebro (plano de sentidos §5.6; só valem para genomas com cérebro e só aqui, na CPU):
+//         visao = a visão recebe a faixa da pista PLANA (zeros) enquanto o corpo anda na pista real; tato = tato zerado;
+//         mensagens = mensagens dos vizinhos zeradas; delta = δ = 0 (cérebro desligado: o bicho vira o cego).
+//         Sem a opção, o cérebro está intacto.
 //   O arquivo de genomas é JSONL; cada linha precisa de "id" e "genome" (as populações salvas já têm).
 // Saída (stdout, CSV), uma linha por (genoma, pista, k), na ORDEM de entrada (independe do nº de threads):
 //   simular: id,pista,k,nota,valido,motivo,dx,obst,max_degrau,max_cerca,max_buraco,maxcomx,pes,no_ar,picos,vmax
@@ -95,6 +100,22 @@ std::vector<Item> readItems(const std::string& path) {
         v.push_back(it);
     }
     return v;
+}
+
+/// Lê a lista de lesões de --lesao (ver o topo do arquivo).
+BrainLesion lesionOf(const std::string& list) {
+    BrainLesion l;
+    std::string tok, all = list + ",";
+    for (char ch : all) {
+        if (ch != ',') { tok += ch; continue; }
+        if (tok == "visao") l.flatVision = true;
+        else if (tok == "tato") l.zeroTouch = true;
+        else if (tok == "mensagens") l.zeroMessages = true;
+        else if (tok == "delta") l.zeroDelta = true;
+        else if (!tok.empty()) { std::fprintf(stderr, "--lesao: desconhecida '%s' (visao, tato, mensagens, delta)\n", tok.c_str()); std::exit(1); }
+        tok.clear();
+    }
+    return l;
 }
 
 /// A EvoConfig de AVALIAÇÃO da rodada: o mesmo bloco do `genese-gpu-check --config` (gpu/check_eval.cpp).
@@ -204,6 +225,7 @@ int main(int argc, char** argv) {
     std::vector<std::shared_ptr<const Terrain>> tracks;
     for (uint64_t s : seeds) tracks.push_back(trackOf(cfgRun, s));
 
+    const BrainLesion lesion = lesionOf(argOf(argc, argv, "--lesao", ""));
     const int kFrom = std::atoi(argOf(argc, argv, "--k-de", "0")), kTo = std::atoi(argOf(argc, argv, "--k-ate", "0"));
     int threads = std::max(1, std::atoi(argOf(argc, argv, "--threads", "1")));
     std::vector<Task> tasks;
@@ -225,9 +247,10 @@ int main(int argc, char** argv) {
                 const VoxelGrid grid = expressBody(gen, c1.body);
                 if (grid.countFilled() == 0) { o.reason = "corpo inviável"; continue; }
                 if (grid.count(Material::Muscle) == 0) { o.reason = "sem músculo"; continue; }
-                OpenLoopController ctrl = controllerFor(gen, c1.sim);
-                if (tk.k > 0) ctrl.frequency *= 1.0 + freqPerturbation(tk.k);  // S2-f (genese-reeval --perturb freq)
-                o.r = evaluate(grid, ctrl, c1.sim, c1.world, c1.evalDuration);
+                // S2-f (genese-reeval --perturb freq): a frequência × (1 + d_k); o relógio do cérebro usa a mesma frequência.
+                Creature cr = makeCreature(gen, grid, c1.sim, tk.k > 0 ? 1.0 + freqPerturbation(tk.k) : 1.0);
+                if (cr.brain) cr.brain->setLesion(lesion);
+                o.r = evaluateCreature(cr, c1.sim, c1.world, c1.evalDuration);
                 o.valid = o.r.valid;
                 o.reason = o.r.valid ? "ok" : o.r.reason;
                 o.nota = o.r.valid ? o.r.fitness : 0.0;

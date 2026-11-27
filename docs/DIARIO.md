@@ -911,6 +911,20 @@ O site era `web/viewer/` (um bicho de cada vez) e `web/gallery/`. Passou a ter m
 - **Processo (falha minha, registrada):** a recomendação da `AUDITORIA_FASE3` de adiar os sentidos ficou como pergunta ao Felipe e nunca foi respondida; o terreno cego foi rodado mesmo assim. O Felipe decidiu (27/11) pela **versão completa** dos sentidos e do cérebro. Plano do Auditor: `docs/PLANO_SENTIDOS_2026-11-27.md` (commit 4326530). Campanha escolhida: a **recomendada** (§5: piloto + corpo fixo 3 corpos × cego/cérebro + coevolução SENS × TR, ~24 h de GPU); A1 sem correção, para que TR_s12–s14 valham como braço cego.
 - **Controle de versão:** a tag `antes-sentidos` marca o código exato anterior ao trabalho do Coder dos sentidos (o executável congelado do terreno saiu desse código).
 
+## 2026-11-27 — Sentidos e cérebro (controle de nível 2): implementação do Coder (E1 a E6)
+
+Especificação: `docs/PLANO_SENTIDOS_2026-11-27.md` §8. Relatório com todos os números: `docs/RELATORIO_CODER_SENTIDOS_2026-11-27.md`. Tag do código anterior: `antes-sentidos`. **Nada foi lançado** (nem piloto nem campanha).
+
+Decisões de código que o plano não trazia (todas [INFERÊNCIA], escolha do Coder):
+- **Uma matemática só** (`core/control/brain_math.hpp`, `GENESE_HD`): o cérebro roda na CPU, no WASM e na GPU a partir do mesmo arquivo, com cópias literais de `det::sin/exp/tanh` (a GPU confere 1,1e6 entradas bit a bit). `detmath.hpp` não foi tocado.
+- **Soma global pré-calculada com associação definida:** a camada oculta é `tanh((b + Σ_local w·x) + G)`, com `G = Σ_global w·g` calculada uma vez por bicho. Não é a soma sequencial simples (a associação é outra), mas é a mesma na CPU e na GPU, e economiza 40% das multiplicações da 1ª camada.
+- **Reduções de ordem fixa** (CM, velocidade do CM, α·x, β·x): 256 faixas por `i mod 256` + árvore binária fixa, emulada na CPU (`reduceFixed`) exatamente como o bloco de 256 threads. Resultado: a GPU em double é bit a bit a CPU também com cérebro (12 de 12: 4 criaturas × 3 pistas).
+- **Fábrica única** `makeCreature`; `controllerFor` (neat.hpp) encerra o programa se o genoma tem cérebro (zoo, inspect, reeval, trackcal dão erro). O JSON do cérebro é um bloco `"brain":{"version":2,...}` só no fim; sem cérebro o JSON é idêntico byte a byte (25 de 25 genomas reais da TR_s12 conferidos).
+- **Partes da mutação:** `MutationRates::bodyShare` (0,5) e `brainShare` (0,25), um único `u = rng.uniform()`; sem cérebro, exatamente o `chance(0.5)` de antes. `--brain-share 0` = o portão do cérebro mudo; `--fixed-body` põe `bodyShare = 0`, `brainShare = 0,5`, sem imigrantes e sem genocídio.
+- **Rótulo de linhagem:** com cérebro, o filho de mutação de cérebro sai como "mutação (cérebro)" no `lineage.csv` (só com cérebro).
+- **Achado — amostragem na borda da célula:** com o CM em x = 0 exato as 61 amostras da visão caem nas bordas das células de 5 cm e `floor` decide por arredondamento; em movimento é irrelevante.
+- **Achado — energia criada (T9):** com cérebro de saída aleatória o quadrúpede cria até 2,6 J (escala 1,0) a 3,1 J (escala 3,0) por 8 s (cego: 0,49 J). Reportado; o detector do CM e a validação em pistas inéditas continuam sendo a defesa (R7 do plano segue aberto).
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
