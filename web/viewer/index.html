@@ -115,6 +115,7 @@
     <select id="pick"></select>
     <label class="livebox" title="Re-simula a criatura no navegador com o núcleo C++ compilado para WebAssembly, em vez de tocar o replay gravado"><input id="live" type="checkbox" /> ao vivo (WASM)</label>
     <label class="livebox" title="Só no modo ao vivo: semente da pista com obstáculos (0 = planície; vazio = a pista do próprio replay)">pista <input id="track" type="number" min="0" step="1" placeholder="auto" style="width:64px" /></label>
+    <label class="livebox" id="lesionBox" style="display:none" title="Só no modo ao vivo, com cérebro: troca a faixa de visão por a de uma pista plana. O bicho continua 'sentindo' o resto, mas fica cego para os obstáculos"><input id="lesion" type="checkbox" /> lesão da visão</label>
   </div>
 
   <script type="module" src="./main.js"></script>

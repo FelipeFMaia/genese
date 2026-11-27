@@ -79,4 +79,10 @@ ${BUILD:-build}/genese-detcheck "$TMP/gb.jsonl" --max 2 --duration "$DUR" --trac
 node ${WASM_BUILD:-build-wasm}/genese-detcheck.js "$TMP/gb.jsonl" --max 2 --duration "$DUR" --track-seed 7 --speed-rule v2 --track-spec calibrated --track-mirror 1 | grep '^genoma' > "$TMP/wasm_b.txt"
 if diff "$TMP/nativo_b.txt" "$TMP/wasm_b.txt" > "$TMP/diff.txt"; then echo "OK (cérebro ativo, pista espelhada, calibrada, V2): nativo e WASM idênticos bit a bit"; cat "$TMP/nativo_b.txt"; else echo "FALHOU (cérebro ativo)"; cat "$TMP/diff.txt"; exit 1; fi
 if diff "$TMP/nativo_b.txt" "$TMP/nativo_m.txt" > /dev/null; then echo "FALHOU: o cérebro ativo não mudou o resultado (o genoma não o está usando)"; exit 1; fi
+# (7b) o modo AO VIVO do site com o CÉREBRO (LiveCreature pela fábrica): a MESMA nota, obstáculos e maior x que o nativo.
+if [ -f web/viewer/wasm/genese-live.mjs ]; then
+  sed -E 's/ pes=.*(obst=[0-9]+ maxx=[^ ]+)$/ \1/' "$TMP/nativo_b.txt" > "$TMP/nat_live4.txt"
+  node tests/live_wasm.mjs "$TMP/gb.jsonl" 2 "$DUR" 7 v2 calibrada-espelhada > "$TMP/web_live4.txt"
+  if diff "$TMP/nat_live4.txt" "$TMP/web_live4.txt" > "$TMP/diff.txt"; then echo "OK (ao vivo, cérebro ativo, pista espelhada, calibrada, V2): LiveCreature = nativo, bit a bit"; else echo "FALHOU (ao vivo, cérebro ativo)"; cat "$TMP/diff.txt"; exit 1; fi
+fi
 rm -rf "$TMP"

@@ -22,6 +22,13 @@
 //   while (c.step(2)) { const pos = c.positions().slice(); ... }
 //   const resultado = JSON.parse(c.result());  // nota, validade, métricas
 //   c.delete();                                // embind: liberar a memória do C++
+//
+// CÉREBRO (controle de nível 2; docs/PLANO_SENTIDOS_2026-11-27.md): se o genoma tem o bloco "brain", a criatura é montada pela
+// fábrica única (core/eval/creature.hpp) com o BrainRuntime e a nota é a MESMA da evolução (nativo = WASM, bit a bit).
+//   c.hasBrain()           true se há cérebro
+//   c.brainState()         vista Float32Array do estado da última decisão (copie com .slice()): [fx, fz, cmx, cmy, cmz, chão sob o CM,
+//                          passo da faixa, nº de amostras, faixa de visão (amostras), δ de cada voxel (0 nos que não são músculo)]
+//   c.setLesion(máscara)   lesões ao vivo: 1 = visão de pista plana ("cego"), 2 = tato zerado, 4 = mensagens zeradas, 8 = δ = 0
 // =============================================================================
 #include <emscripten/bind.h>
 #include <emscripten/val.h>
@@ -32,6 +39,7 @@
 #include <vector>
 
 #include "body/presets.hpp"
+#include "eval/creature.hpp"
 #include "eval/evaluate.hpp"
 #include "evo/neat.hpp"
 #include "genome/cppn.hpp"
@@ -67,27 +75,40 @@ public:
             world_ = trackWorld(static_cast<uint64_t>(trackSeed), ts);
         }
         VoxelGrid grid;
-        OpenLoopController ctrl = defaultController(params_);
+        Genome g;  // criaturas feitas à mão: o genoma padrão (ritmo e força padrão, sem cérebro) = defaultController
         if (!source.empty() && source[0] == '{') {
-            Genome g;
-            if (!Genome::fromJson(source, g)) { error_ = "genoma ilegível"; return; }
+            if (!Genome::fromJson(source, g)) { error_ = "genoma ilegível (ou versão do cérebro desconhecida)"; return; }
             BodySpec spec;
             spec.resolution = resolution;
             spec.minFill = 0.0;  // genoma vindo de arquivo: mostrar mesmo se for pequeno
             grid = expressBody(g, spec);
-            ctrl = controllerFor(g, params_);
         } else {
             grid = presets::byName(source);
         }
         if (grid.countFilled() == 0) { error_ = "corpo vazio"; return; }
         if (grid.count(Material::Muscle) == 0) { error_ = "sem músculo"; return; }
-        body_ = std::make_unique<SoftBody>(grid, params_, ctrl);
-        eval_ = std::make_unique<Evaluation>(*body_, params_, world_, duration);
+        Creature c = makeCreature(g, grid, params_);  // a fábrica única: corpo + ritmo + (se houver) cérebro
+        body_ = std::move(c.body);
+        brain_ = std::move(c.brain);
+        eval_ = std::make_unique<Evaluation>(*body_, params_, world_, duration, nullptr, brain_.get());
         positions_.resize(static_cast<size_t>(body_->numPoints()) * 3);
+        if (brain_) brainBuf_.assign(8 + static_cast<size_t>(brain_->spec().visionSamples) + body_->numVoxels(), 0.0f);
         copyPositions();
     }
 
     bool ok() const { return body_ != nullptr; }
+    bool hasBrain() const { return brain_ != nullptr; }
+    /// Lesões ao vivo do cérebro (bits: 1 visão de pista plana, 2 tato, 4 mensagens, 8 δ = 0). Sem cérebro, não faz nada.
+    void setLesion(int mask) {
+        if (!brain_) return;
+        BrainLesion l;
+        l.flatVision = (mask & 1) != 0; l.zeroTouch = (mask & 2) != 0; l.zeroMessages = (mask & 4) != 0; l.zeroDelta = (mask & 8) != 0;
+        brain_->setLesion(l);
+    }
+    /// O estado da última decisão do cérebro (ver o cabeçalho do arquivo). VISTA da memória do WASM: copie antes do próximo step().
+    emscripten::val brainState() const {
+        return emscripten::val(emscripten::typed_memory_view(brainBuf_.size(), brainBuf_.data()));
+    }
     std::string error() const { return error_; }
 
     /// Cabeçalho no mesmo formato dos replays (core/io/replay_writer.hpp), sem os
@@ -96,12 +117,12 @@ public:
         if (!body_) return "{}";
         const OpenLoopController& c = body_->controller();
         std::string s;
-        char buf[256];
+        char buf[384];
         std::snprintf(buf, sizeof buf,
                       "{\"version\":1,\"world\":\"%s\",\"voxelSize\":%.6g,\"fps\":30,\"frequency\":%.17g,"
-                      "\"amplitude\":%.17g,\"settleTime\":%.6g,\"rampTime\":%.6g,\"numPoints\":%d,",
+                      "\"amplitude\":%.17g,\"settleTime\":%.6g,\"rampTime\":%.6g,\"numPoints\":%d,\"hasBrain\":%d,",
                       world_.name.c_str(), params_.voxelSize, c.frequency, c.amplitude, c.settleTime, c.rampTime,
-                      body_->numPoints());
+                      body_->numPoints(), brain_ ? 1 : 0);
         s += buf;
         if (world_.terrain) s += "\"terrain\":" + terrainToJson(*world_.terrain) + ",";  // a pista, como nos replays
         s += "\"voxels\":[";
@@ -151,7 +172,21 @@ public:
     }
 
 private:
+    void copyBrain() {
+        if (!brain_) return;
+        const bm::BrainFrame& fr = brain_->frame();
+        const BrainSpec& sp = brain_->spec();
+        brainBuf_[0] = static_cast<float>(fr.fx); brainBuf_[1] = static_cast<float>(fr.fz);
+        brainBuf_[2] = static_cast<float>(fr.cmx); brainBuf_[3] = static_cast<float>(fr.cmy); brainBuf_[4] = static_cast<float>(fr.cmz);
+        brainBuf_[5] = static_cast<float>(fr.groundCm); brainBuf_[6] = static_cast<float>(sp.visionStep); brainBuf_[7] = static_cast<float>(sp.visionSamples);
+        const std::vector<double>& st = brain_->strip();
+        for (size_t i = 0; i < st.size(); ++i) brainBuf_[8 + i] = static_cast<float>(st[i]);
+        const std::vector<double> d = brain_->deltaPerVoxel();
+        for (size_t i = 0; i < d.size(); ++i) brainBuf_[8 + st.size() + i] = static_cast<float>(d[i]);
+    }
+
     void copyPositions() {
+        copyBrain();
         const auto& x = body_->positions();
         for (size_t i = 0; i < x.size(); ++i) {
             positions_[3 * i] = static_cast<float>(x[i].x);
@@ -164,7 +199,9 @@ private:
     SimParams params_;
     WorldParams world_;
     std::unique_ptr<SoftBody> body_;
+    std::unique_ptr<BrainRuntime> brain_;  // antes de eval_: a avaliação guarda o ponteiro
     std::unique_ptr<Evaluation> eval_;
+    std::vector<float> brainBuf_;
     std::vector<float> positions_;
     std::string error_;
 };
@@ -174,6 +211,9 @@ EMSCRIPTEN_BINDINGS(genese_live) {
         .constructor<const std::string&, int, double, int, const std::string&>()
         .constructor<const std::string&, int, double, int, const std::string&, const std::string&>()
         .function("ok", &LiveCreature::ok)
+        .function("hasBrain", &LiveCreature::hasBrain)
+        .function("brainState", &LiveCreature::brainState)
+        .function("setLesion", &LiveCreature::setLesion)
         .function("error", &LiveCreature::error)
         .function("header", &LiveCreature::header)
         .function("step", &LiveCreature::step)

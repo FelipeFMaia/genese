@@ -195,7 +195,11 @@ const ui = {
   speed: document.getElementById('speed'), pick: document.getElementById('pick'),
   live: document.getElementById('live'),
   track: document.getElementById('track'),
+  lesion: document.getElementById('lesion'), lesionBox: document.getElementById('lesionBox'),
 };
+// Lesão da visão ao vivo (só com cérebro): manda a máscara ao worker; a simulação continua dali, com o bicho "cego" para os obstáculos.
+ui.lesion.checked = params.get('lesion') === '1';
+ui.lesion.onchange = () => { if (live) live.worker.postMessage({ type: 'lesion', mask: ui.lesion.checked ? 1 : 0 }); };
 ui.play.onclick = () => { playing = !playing; updatePlayButton(); };
 ui.speed.onchange = () => { speed = parseFloat(ui.speed.value); };
 ui.scrub.oninput = () => {
@@ -359,11 +363,48 @@ async function load(file) {
 }
 
 /// Monta a cena para um replay (gravado, ou crescendo no modo ao vivo).
+// ----------------------------------------------------------------------------
+// CÉREBRO (controle de nível 2): a faixa de visão ("o que ele vê") desenhada no chão à frente e atrás do bicho.
+// Cada ponto fica na posição da amostra (centro de massa + frente × offset) à altura REAL do chão naquele ponto + o valor sentido
+// (altura relativa ÷ 0,3 m, em [−1, 1]); azul = chão mais baixo (buraco), laranja = mais alto (cerca, degrau), cinza = plano.
+// ----------------------------------------------------------------------------
+let visionPoints = null;
+function buildVision(r) {
+  if (visionPoints) { scene.remove(visionPoints); visionPoints.geometry.dispose(); visionPoints.material.dispose(); visionPoints = null; }
+  ui.lesionBox.style.display = r.hasBrain ? '' : 'none';
+  if (!r.hasBrain) return;
+  const n = 61;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  visionPoints = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.045, vertexColors: true, sizeAttenuation: true, depthWrite: false }));
+  visionPoints.frustumCulled = false;
+  scene.add(visionPoints);
+}
+function updateVision(kb) {
+  if (!visionPoints || !replay.brain || !replay.brain.length) return;
+  const b = replay.brain[Math.min(kb, replay.brain.length - 1)];
+  const [fx, fz, cmx, , cmz, ground, step, nS] = b;
+  const pos = visionPoints.geometry.attributes.position.array, col = visionPoints.geometry.attributes.color.array;
+  for (let j = 0; j < nS; j++) {
+    const v = b[8 + j], o = (j - (nS - 1) / 2) * step;
+    pos[j * 3] = cmx + fx * o;
+    pos[j * 3 + 1] = Math.max(0, ground + v * 0.3) + 0.012;
+    pos[j * 3 + 2] = cmz + fz * o;
+    const a = Math.min(1, Math.abs(v));
+    // cinza → laranja (v > 0) ou azul (v < 0)
+    col[j * 3] = 0.55 + (v > 0 ? 0.45 * a : -0.4 * a); col[j * 3 + 1] = 0.55 + (v > 0 ? -0.1 * a : 0.1 * a); col[j * 3 + 2] = 0.6 + (v > 0 ? -0.5 * a : 0.4 * a);
+  }
+  visionPoints.geometry.attributes.position.needsUpdate = true;
+  visionPoints.geometry.attributes.color.needsUpdate = true;
+}
+
 function setupReplay(r) {
   replay = r;
   buildTerrain(r);
   buildCreature(r);
   buildTrail(r);
+  buildVision(r);
   simTime = params.has('t') ? parseFloat(params.get('t')) : 0;
 
   const kSettle = Math.round(r.settleTime * r.fps);
@@ -422,16 +463,19 @@ function startLive(base) {
       if (live.replay) {
         live.replay.times.push(...m.times);
         live.replay.frames.push(...m.frames);
+        if (m.brain) live.replay.brain.push(...m.brain);
         return;
       }
       // Primeiros quadros: só monta a cena quando houver pelo menos 2 (interpolação).
-      const p = live.pending ?? { times: [], frames: [] };
+      const p = live.pending ?? { times: [], frames: [], brain: [] };
       p.times.push(...m.times);
       p.frames.push(...m.frames);
+      if (m.brain) p.brain.push(...m.brain);
       live.pending = p;
       if (p.times.length < 2) return;
       live.replay = { ...live.header, name: base.name, title: base.title, subtitle: base.subtitle,
-                      genome: base.genome, valid: true, fitness: NaN, times: p.times, frames: p.frames };
+                      genome: base.genome, valid: true, fitness: NaN, times: p.times, frames: p.frames,
+                      brain: live.header.hasBrain ? p.brain : null };
       setupReplay(live.replay);
       ui.fit.textContent = 'simulando no navegador…';
     } else if (m.type === 'done') {
@@ -449,7 +493,11 @@ function startLive(base) {
     }
   };
   worker.onerror = (e) => { ui.fit.textContent = `erro no worker: ${e.message}`; };
-  worker.postMessage({ source, resolution, duration, trackSeed, trackSpec: 'padrao' });
+  // A TrackSpec e a regra do detector: a da rodada (pista espelhada = as da campanha do terreno: calibrada, regra V2); ?spec= e ?rule= forçam.
+  const mirrored = !!base.terrain?.mirrored;
+  const trackSpec = params.get('spec') ?? (mirrored ? 'calibrada-espelhada' : 'padrao');
+  const speedRule = params.get('rule') ?? (mirrored ? 'v2' : 'legacy');
+  worker.postMessage({ source, resolution, duration, trackSeed, trackSpec, speedRule, lesion: ui.lesion.checked ? 1 : 0 });
 }
 
 async function init() {
@@ -516,16 +564,30 @@ function tick() {
   posAttr.needsUpdate = true;
   creature.geometry.computeVertexNormals();
 
-  // (3) Cores: base do material + brilho dos músculos que estão CONTRAINDO (ativação < 0).
+  // (3) Cores: base do material + brilho dos músculos que estão CONTRAINDO (ativação < 0). Com cérebro, a ativação inclui o δ e o ciano mostra o desvio.
+  const kBrain = replay.brain && replay.brain.length ? replay.brain[Math.min(Math.round(t * replay.fps), replay.brain.length - 1)] : null;
+  updateVision(replay.brain ? Math.round(t * replay.fps) : 0);
   const col = creature.rawCol, base = creature.baseColor;
   for (let p = 0; p < creature.pointMuscles.length; p++) {
     let glow = 0;
     const ms = creature.pointMuscles[p];
-    for (const vi of ms) glow += Math.max(0, -activation(t, replay.voxels[vi][9]));
-    if (ms.length) glow /= ms.length;
+    let dev = 0;  // com cérebro: o quanto o músculo se desvia do ritmo (|δ|, de 0 a 2)
+    for (const vi of ms) {
+      if (kBrain) {
+        const d = kBrain[8 + kBrain[7] + vi], sn = Math.sin(2 * Math.PI * replay.frequency * t + replay.voxels[vi][9]);
+        const lo = Math.min(-1, sn), hi = Math.max(1, sn), v = Math.min(hi, Math.max(lo, sn + d));  // a mesma conta de OpenLoopController::scaleWithDelta
+        let ramp = 0;  // a mesma rampa smoothstep de activation()
+        if (t > replay.settleTime) { const u = (t - replay.settleTime) / replay.rampTime; ramp = u >= 1 ? 1 : u * u * (3 - 2 * u); }
+        glow += Math.max(0, -ramp * v);
+        dev += Math.abs(d);
+      } else {
+        glow += Math.max(0, -activation(t, replay.voxels[vi][9]));
+      }
+    }
+    if (ms.length) { glow /= ms.length; dev /= ms.length; }
     col[p * 3] = base[p * 3] + GLOW_COLOR.r * glow * 0.5;
-    col[p * 3 + 1] = base[p * 3 + 1] + GLOW_COLOR.g * glow * 0.5;
-    col[p * 3 + 2] = base[p * 3 + 2] + GLOW_COLOR.b * glow * 0.5;
+    col[p * 3 + 1] = base[p * 3 + 1] + GLOW_COLOR.g * glow * 0.5 + 0.35 * Math.min(1, dev / 1.5);  // ciano = desvio do ritmo (o cérebro agindo)
+    col[p * 3 + 2] = base[p * 3 + 2] + GLOW_COLOR.b * glow * 0.5 + 0.5 * Math.min(1, dev / 1.5);
   }
   const colAttr = creature.geometry.attributes.color;
   applyStencils(creature.sub, col, colAttr.array);
