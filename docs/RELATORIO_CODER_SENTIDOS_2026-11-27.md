@@ -91,3 +91,22 @@ Linha de comando exata da TR_s12 (e da TR0_s12 com `--track-spec flat`) com `--g
 - **T8 por geração** (execução real na GPU, configuração da TR_s12, semente 12, 10 gerações, cada uma sozinha na GPU; a CPU estava com a suíte de testes): **com cérebro ativo (`--brain completa`, 25% das mutações de cérebro) 37,4 s/geração (493 simulações, 1,32/s) × sem cérebro 34,6 s/geração (493 simulações, 1,43/s) = +8%** (orçamento: +15%). Fumaça da evolução com cérebro ativo na GPU: roda, as origens saem como "mutação (cérebro)" (20 filhos em 10 gerações), 23 simulações inválidas contra 18 do cego (mesma ordem; o piloto aplica o critério ≤ 2×).
 - Suíte final `genese-tests` (código final, depois de todas as etapas): **5039 verificações, 0 falhas**.
 - **T5 extra** (σ = 0,3 na saída): concordância de validade 249/250 = 99,6%, mediana do erro 0,031 (≤ 0,033 do cego).
+
+## E6 — congelar e preparar as filas (nada lançado)
+
+- `runs/bin_sentidos/` (não versionado; `runs/` não vai para o git): `genese-evolve-gpu` (o MESMO binário dos portões da E4, md5 `500b09191e63c2829a6aecb5c982e7a9`), `genese-gpu-check`, `genese-gpu-proto` e `libgenese_core.a` (a biblioteca para o `analysis/terreno_cpu.cpp`). **md5 em `experiments/sentidos.md5`** (versionado). O `genese-gpu-proto` congelado é o do código final (com `--mute-test`/T8).
+- Filas (a primeira linha de cada uma é `GATE md5sum --status -c experiments/sentidos.md5`; lançar com `BIN=runs/bin_sentidos/genese-evolve-gpu nohup experiments/fila.sh <arquivo> 2`; conferi o formato com um verificador: o nome de cada linha bate com o `--name`):
+  - `experiments/sentidos_piloto_jobs.txt`: `SENS_p11_completa` e `SENS_p11_media` (semente 11, 100 gerações; linha do TR_p11 + `--brain`), com a regra de ida-ou-não e de escolha do tamanho do plano §5.2 no cabeçalho.
+  - `experiments/sentidos_CO_jobs.txt`: `SENS_s12` e `SENS_s13` (540 gerações, linha exata do TR + `--brain completa`; `SENS_s14` comentada).
+  - `experiments/sentidos_CF_jobs.txt`: corpo fixo, 3 corpos × (CF-cego, CF-cérebro), 400 gerações, semente 100 + s; os 3 genomas (ids 5715, 11986, 14494, extraídos das populações da TR_s12, s13 e s14) em `experiments/sentidos_corpos/`.
+  - `experiments/sentidos_ABL_jobs.txt`: ablações CF-sem-visão e CF-sem-sentidos (`--brain-mask vision|senses`), mesmos corpos e sementes.
+- `experiments/sentidos_analise.sh`: **confere o md5**, compila `terreno_cpu` contra a biblioteca congelada e roda as condições intacto/visao/tato/mensagens/delta (as lesões do plano §5.6) numa população com cérebro. Testado (CPU, 2 genomas de uma rodada de fumaça, pista 40 do banco): o genoma com cérebro ativo muda de nota em cada lesão (0,927 intacto, 0,731 visão, 1,822 tato, 0,356 mensagens, 0,066 δ = 0), o de cérebro mudo não muda em nenhuma (0,854 em todas), como deve ser.
+- `--brain media` e as máscaras `--brain-mask vision|senses` rodam (fumaça na CPU de 4 gerações); `--fixed-body` + CF-cego/CF-cérebro rodam (6 gerações; a silhueta fica uma só em toda a linhagem; só mutação de ritmo e, no CF-cérebro, de cérebro).
+
+## Pendências e riscos [para o orquestrador]
+1. **A régua da §5.7 ainda precisa da aprovação do Felipe antes de lançar qualquer fila** (plano §5.1 item 5). Nada foi lançado.
+2. **T9 (energia criada)** com cérebro de saída grande no quadrúpede (até 3,1 J em 8 s; cego 0,49 J): reportado, o limite do teste é 1 J na escala 0,3. A defesa continua sendo o detector V2 e a validação em pistas inéditas (R7).
+3. **Sentidos [limitações do desenho do plano]**: o equilíbrio (2 números) não distingue "de cabeça para baixo" de "em pé"; a visão é só 1D (a grade 2D dá erro explícito).
+4. **Não testado**: o clique na caixa de lesão no navegador; o `b03`... (feito, ver E4); o WASM com cérebro a 20 s (o caso do `determinism_wasm.sh` foi rodado a 8 s e o ao vivo no Node a 8 s); as máscaras de ablação só têm a fumaça de execução (sem teste unitário de efeito); CPU com cérebro: custo medido ruidoso.
+5. A `web/viewer/data/index.json` modificada (pré-existente) **não foi commitada**.
+6. Lição de processo: os portões na GPU dividiram a placa e a CPU com a suíte de testes e a análise T5 (250 simulações em CPU), então os tempos por geração de execuções diferentes não são comparáveis; o T8 foi medido com execuções alternadas no mesmo lote.

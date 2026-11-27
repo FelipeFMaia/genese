@@ -1,0 +1,10 @@
+# Fila gerada em 27/11 (Coder). NÃO LANÇAR sem: (1) a régua da §5.7 do plano aprovada pelo Felipe; (2) o portão abaixo passando.
+# Lançar (da raiz):  BIN=runs/bin_sentidos/genese-evolve-gpu nohup experiments/fila.sh <este arquivo> 2 > /dev/null 2>&1 &
+# O executável é o CONGELADO em runs/bin_sentidos/ (md5 em experiments/sentidos.md5); a linha de comando é a do TR (experiments/terreno_s13_s14_jobs.txt)
+# mais SÓ as opções do cérebro (o `diff` dos config.txt deve mostrar apenas name, as linhas do cérebro e a proveniência: plano §4.7 item 3b).
+# PILOTO de ida-ou-não e escolha do tamanho (plano §5.2): semente 11, 100 gerações, as duas ao mesmo tempo (P = 2). Controle: runs/TR_p11 (mesma linha, sem --brain).
+# Vai se: inválidas no treino <= 2x as do TR_p11; s/geração <= 1,3x; concordância de validade float x double >= 90% nos 5 escolhidos; sem NaN/explosão sistemática.
+# Tamanho: fica a `completa`, salvo se a média dos 5 da `media` (banco 0-9, CPU double) superar a da completa em mais de 25%.
+GATE md5sum --status -c experiments/sentidos.md5
+SENS_p11_completa | --gpu --threads 1 --selection afpo --grid 10 --pop 25 --duration 20 --material-cost 1,0.35,0.2 --muscle-amp 0.20 --min-fill 0.10 --synth-mode pareto --synth-age median --genocide-patience 50 --protect-threshold 0.004 --track-per-gen 1 --speed-rule v2 --track-spec calibrated --seed 11 --gens 100 --save-pop-at 0,10,20,30,40,50,60,70,80,90,99 --brain completa --name SENS_p11_completa
+SENS_p11_media | --gpu --threads 1 --selection afpo --grid 10 --pop 25 --duration 20 --material-cost 1,0.35,0.2 --muscle-amp 0.20 --min-fill 0.10 --synth-mode pareto --synth-age median --genocide-patience 50 --protect-threshold 0.004 --track-per-gen 1 --speed-rule v2 --track-spec calibrated --seed 11 --gens 100 --save-pop-at 0,10,20,30,40,50,60,70,80,90,99 --brain media --name SENS_p11_media
