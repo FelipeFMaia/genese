@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "../body/voxel_grid.hpp"
+#include "../control/brain.hpp"
 #include "../control/open_loop.hpp"
 #include "../physics/params.hpp"
 #include "../math/rotation.hpp"
@@ -76,10 +77,13 @@ struct EvalResult {
 /// por dentro e o que o site usa para mostrar a criatura AO VIVO (WASM), com a
 /// garantia de que a nota no navegador é exatamente a da evolução (mesmo código).
 /// Uso: Evaluation ev(body, p, w, T); while (ev.step()) { ... }; EvalResult r = ev.finish();
+/// Com `brain` (controle de nível 2), o cérebro decide no início de cada período de `period` quadros, ANTES do quadro, e o
+/// músculo aplica a correção δ interpolada (SoftBody::setMuscleDelta). Sem `brain` (nullptr), nada muda: o caminho cego.
+/// O cérebro é de quem chama (ver core/eval/creature.hpp, makeCreature) e precisa viver mais que a avaliação.
 class Evaluation {
 public:
     Evaluation(SoftBody& body, const SimParams& params, const WorldParams& world, double duration,
-               Recorder* rec = nullptr);
+               Recorder* rec = nullptr, BrainRuntime* brain = nullptr);
     /// Avança um quadro. Devolve false quando a avaliação acabou (tempo esgotado ou
     /// criatura desclassificada pelo anti-trapaça).
     bool step();
@@ -96,6 +100,7 @@ private:
     const SimParams& params_;
     const WorldParams& world_;
     Recorder* rec_;
+    BrainRuntime* brain_;
     EvalResult r_;
     bool done_ = false, emptyBody_ = false;
     int frame_ = 0, totalFrames_ = 0, settleFrames_ = 0;
@@ -115,7 +120,7 @@ EvalResult evaluate(const VoxelGrid& grid, const OpenLoopController& ctrl, const
 
 /// Variante que expõe o corpo simulado ao final (usada pelos testes e pelo replay).
 EvalResult evaluate(SoftBody& body, const SimParams& params, const WorldParams& world, double duration,
-                    Recorder* rec = nullptr);
+                    Recorder* rec = nullptr, BrainRuntime* brain = nullptr);
 
 /// Cria o controle de nível 1 a partir dos parâmetros globais de simulação.
 inline OpenLoopController defaultController(const SimParams& p) {

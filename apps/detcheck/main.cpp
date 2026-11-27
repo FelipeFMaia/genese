@@ -14,11 +14,15 @@
 //   --speed-rule legacy|v2: regra do detector de velocidade (padrão legacy).
 //   --track-spec default|calibrated e --track-mirror 0|1: o TrackSpec da pista (padrão: default, sem espelho). Com o espelho a pista é
 //   simétrica e a nota é |dx|.
+//   --make-brain saida.jsonl: em vez de avaliar, grava os genomas lidos de `arquivo.jsonl` com um CÉREBRO ATIVO (visão completa; camada de
+//   saída aleatória, escala 1,0 ou --brain-scale S) para o caso do cérebro de tests/determinism_wasm.sh (nativo × WASM). Usa o PCG32 próprio: o mesmo arquivo
+//   em qualquer máquina.
 //   --track-seed N: avalia os genomas na PISTA com obstáculos de semente N (e as criaturas feitas à mão
 //   também), em vez da planície; exercita o contato com o terreno nativo × WASM.
 // Rodar a versão nativa e a WASM (node build-wasm/genese-detcheck.js ...) e
 // comparar as saídas com diff: tests/determinism_wasm.sh faz isso.
 // =============================================================================
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -55,10 +59,14 @@ int main(int argc, char** argv) {
     int trackSeed = 0;
     bool speedV2 = false;  // --speed-rule v2 (SimParams::speedRule)
     bool trackCalibrated = false, trackMirror = false;  // --track-spec calibrated / --track-mirror 1
+    std::string makeBrain;                              // --make-brain saida.jsonl
+    double brainScale = 1.0;                            // --brain-scale S (com --make-brain): pesos de saída U(−1, 1)·S·√(3/fan_in)
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc) { trackSeed = std::atoi(argv[++i]); continue; }
         if (!std::strcmp(argv[i], "--track-spec") && i + 1 < argc) { trackCalibrated = !std::strcmp(argv[++i], "calibrated"); continue; }
         if (!std::strcmp(argv[i], "--track-mirror") && i + 1 < argc) { trackMirror = std::atoi(argv[++i]) != 0; continue; }
+        if (!std::strcmp(argv[i], "--make-brain") && i + 1 < argc) { makeBrain = argv[++i]; continue; }
+        if (!std::strcmp(argv[i], "--brain-scale") && i + 1 < argc) { brainScale = std::atof(argv[++i]); continue; }
         if (!std::strcmp(argv[i], "--speed-rule") && i + 1 < argc) { speedV2 = !std::strcmp(argv[++i], "v2"); continue; }
         if (!std::strcmp(argv[i], "--max") && i + 1 < argc) maxN = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--duration") && i + 1 < argc) duration = std::atof(argv[++i]);
@@ -89,6 +97,26 @@ int main(int argc, char** argv) {
     if (!f) { std::fprintf(stderr, "não abriu %s\n", path.c_str()); return 1; }
     std::string line;
     int n = 0;
+    if (!makeBrain.empty()) {
+        std::FILE* out = std::fopen(makeBrain.c_str(), "w");
+        if (!out) { std::fprintf(stderr, "não gravou %s\n", makeBrain.c_str()); return 1; }
+        while (n < maxN && std::getline(f, line)) {
+            const size_t g = line.find("\"genome\":");
+            Genome gen;
+            if (g == std::string::npos || !Genome::fromJson(line.substr(g + 9), gen)) continue;
+            gen.brainSpec = BrainSpec::complete();
+            brainInit(gen.brainSpec, gen.brain, 77, static_cast<uint64_t>(n));
+            const BrainLayout L = gen.brainSpec.layout();
+            const BrainLayer& o = L.layers[L.outLayer];
+            Rng rr(5, static_cast<uint64_t>(n));
+            for (int k = 0; k < o.nW + o.nB; ++k) gen.brain[o.offW + k] = rr.uniform(-1.0, 1.0) * brainScale * std::sqrt(3.0 / o.fanIn);
+            std::fprintf(out, "{\"genome\":%s}\n", gen.toJson().c_str());
+            ++n;
+        }
+        std::fclose(out);
+        std::printf("%d genomas com cérebro ativo gravados em %s\n", n, makeBrain.c_str());
+        return 0;
+    }
     while (n < maxN && std::getline(f, line)) {
         const size_t g = line.find("\"genome\":");
         Individual ind;

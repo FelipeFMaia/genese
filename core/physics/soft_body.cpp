@@ -134,6 +134,7 @@ SoftBody::SoftBody(const VoxelGrid& grid, const SimParams& params, const OpenLoo
     const double L = p_.voxelSize;
     const double voxelMass = p_.density * L * L * L;
     const int nx = grid.nx(), ny = grid.ny(), nz = grid.nz();
+    gridNx_ = nx; gridNy_ = ny; gridNz_ = nz;
 
     // 1) PONTOS. O canto (cx, cy, cz), com cx em [0, nx] etc., recebe um índice
     //    global na primeira vez que algum voxel o usa. A varredura segue a ordem
@@ -323,7 +324,15 @@ void SoftBody::updateMuscleScales(double t) {
     // Trabalho de volume: usa o volume atual e o volume-alvo antigo/novo de cada músculo.
     for (size_t k = 0; k < muscleVoxels_.size(); ++k) {
         const double sOld = muscleScale_[k];
-        const double sNew = ctrl_.scale(t, voxels_[muscleVoxels_[k]].phase);
+        double sNew;
+        if (deltaNew_) {
+            // Ramo do CÉREBRO: δ interpolado entre a decisão anterior e a nova (ver setMuscleDelta).
+            const double frac = static_cast<double>(deltaSub0_ + curSub_ + 1) / static_cast<double>(deltaTotal_);
+            const double d = deltaOld_[k] + (deltaNew_[k] - deltaOld_[k]) * frac;
+            sNew = ctrl_.scaleWithDelta(t, voxels_[muscleVoxels_[k]].phase, d);
+        } else {
+            sNew = ctrl_.scale(t, voxels_[muscleVoxels_[k]].phase);  // o caminho CEGO: a linha de sempre
+        }
         const int vi = muscleVoxels_[k];
         Vec3 corners[8];
         for (int c = 0; c < 8; ++c) corners[c] = x_[voxels_[vi].corner[c]];
@@ -622,6 +631,7 @@ void SoftBody::stepFrame(const WorldParams& world) {
     const Vec3 gravity(0.0, -world.gravity, 0.0);
 
     for (int s = 0; s < p_.substeps; ++s) {
+        curSub_ = s;
         const double tEnd = time_ + h;
 
         // (1) Predição: integra a gravidade e anda com a velocidade atual.
@@ -691,6 +701,12 @@ SoftBody::Topology SoftBody::exportTopology() const {
                                                          : (v.material == Material::Muscle ? p_.stiffMuscle : p_.stiffSoft));
     t.volRest0 = volRest0_;
     t.volMuscleRef = volMuscleRef_;
+    t.gridNx = gridNx_; t.gridNy = gridNy_; t.gridNz = gridNz_;
+    for (const Voxel& v : voxels_) {
+        t.voxelGx.push_back(v.gx); t.voxelGy.push_back(v.gy); t.voxelGz.push_back(v.gz);
+        t.voxelMaterial.push_back(static_cast<int>(v.material));
+        t.voxelPhase.push_back(v.phase);
+    }
     t.muscleVoxels = muscleVoxels_;
     for (int vi : muscleVoxels_) t.musclePhase.push_back(voxels_[vi].phase);
     t.muscleScale = muscleScale_;

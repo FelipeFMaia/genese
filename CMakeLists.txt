@@ -30,6 +30,8 @@ add_library(genese_core STATIC
   core/body/shape_metrics.cpp
   core/physics/soft_body.cpp
   core/physics/terrain.cpp
+  core/control/senses.cpp
+  core/control/brain.cpp
   core/eval/evaluate.cpp
   core/eval/terrain_probe.cpp
   core/io/replay_writer.cpp

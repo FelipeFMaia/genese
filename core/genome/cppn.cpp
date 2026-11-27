@@ -3,10 +3,13 @@
 // =============================================================================
 #include "cppn.hpp"
 
+#include "../control/brain.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "../math/detmath.hpp"
 
@@ -361,7 +364,7 @@ double Genome::distance(const Genome& a, const Genome& b) {
 // (ver docs/DIARIO.md, rodada A).
 std::string Genome::toJson() const {
     std::string s;
-    char buf[160];
+    char buf[512];
     std::snprintf(buf, sizeof buf, "{\"frequency\":%.17g,\"amplitude\":%.17g,\"ampFixed\":%d,\"bilateral\":%d,\"separated\":%d,",
                   frequency, amplitude, amplitudeFixed ? 1 : 0, bilateral ? 1 : 0, separated ? 1 : 0);
     s += buf;
@@ -381,7 +384,33 @@ std::string Genome::toJson() const {
         std::snprintf(buf, sizeof buf, "%s[%d,%d,%.17g,%d,%d]", i ? "," : "", c.in, c.out, c.weight, c.enabled ? 1 : 0, c.innov);
         s += buf;
     }
-    s += "]}";
+    s += "]";
+    if (hasBrain()) {
+        // Bloco do CÉREBRO, no FIM e só quando existe (sem cérebro o JSON é o de sempre, byte a byte). As chaves não colidem
+        // com as que o leitor procura por texto ("frequency", "nodes", "conns", ...: ver fromJson, que as procura antes deste bloco).
+        const BrainSpec& b = brainSpec;
+        std::snprintf(buf, sizeof buf, ",\"brain\":{\"version\":2,\"visionSamples\":%d,\"visionStep\":%.17g,\"visionScale\":%.17g,\"numConv\":%d,",
+                      b.visionSamples, b.visionStep, b.visionScale, b.numConv);
+        s += buf;
+        s += "\"convFilters\":[";
+        for (int k = 0; k < b.numConv; ++k) s += (k ? "," : "") + std::to_string(b.convFilters[k]);
+        s += "],\"convKernel\":[";
+        for (int k = 0; k < b.numConv; ++k) s += (k ? "," : "") + std::to_string(b.convKernel[k]);
+        s += "],\"convPool\":[";
+        for (int k = 0; k < b.numConv; ++k) s += (k ? "," : "") + std::to_string(b.convPool[k]);
+        std::snprintf(buf, sizeof buf, "],\"latent\":%d,\"columns\":%d,\"hidden\":%d,\"msgChannels\":%d,\"memory\":%d,\"period\":%d,",
+                      b.latent, b.columns, b.hidden, b.msgChannels, b.memory, b.period);
+        s += buf;
+        std::snprintf(buf, sizeof buf, "\"touchScale\":%.17g,\"heightScale\":%.17g,\"speedScale\":%.17g,\"cmHeightScale\":%.17g,\"maskVision\":%d,\"maskSenses\":%d,\"w\":[",
+                      b.touchScale, b.heightScale, b.speedScale, b.cmHeightScale, b.maskVision, b.maskSenses);
+        s += buf;
+        for (size_t i = 0; i < brain.size(); ++i) {
+            std::snprintf(buf, sizeof buf, "%s%.17g", i ? "," : "", brain[i]);
+            s += buf;
+        }
+        s += "]}";
+    }
+    s += "}";
     return s;
 }
 
@@ -436,6 +465,54 @@ bool Genome::fromJson(const std::string& js, Genome& out) {
         c.innov = static_cast<int>(std::strtol(end + 1, &end, 10));
         out.conns.push_back(c);
         i = static_cast<size_t>(end - js.c_str()) + 1;
+    }
+    // Bloco do cérebro (opcional, depois das conexões). Versão desconhecida ou bloco malformado: RECUSA o genoma (nunca lê "cego" em silêncio).
+    if (const size_t bpos = js.find("\"brain\":{"); bpos != std::string::npos && bpos > cpos) {
+        const std::string blk = js.substr(bpos + 9);
+        auto num = [&](const char* key, double def) {
+            const size_t p = blk.find(std::string("\"") + key + "\":");
+            return p == std::string::npos ? def : std::strtod(blk.c_str() + p + std::strlen(key) + 3, nullptr);
+        };
+        auto ints = [&](const char* key, int* dst, int n) {
+            const size_t p = blk.find(std::string("\"") + key + "\":[");
+            if (p == std::string::npos) return false;
+            const char* q = blk.c_str() + p + std::strlen(key) + 4;
+            for (int k = 0; k < n; ++k) { char* e = nullptr; dst[k] = static_cast<int>(std::strtol(q, &e, 10)); q = *e == ',' ? e + 1 : e; }
+            return true;
+        };
+        if (num("version", -1) != 2) return false;
+        BrainSpec& b = out.brainSpec;
+        b.visionSamples = static_cast<int>(num("visionSamples", b.visionSamples));
+        b.visionStep = num("visionStep", b.visionStep);
+        b.visionScale = num("visionScale", b.visionScale);
+        b.numConv = static_cast<int>(num("numConv", b.numConv));
+        if (b.numConv < 1 || b.numConv > kBrainMaxConv) return false;
+        if (!ints("convFilters", b.convFilters, b.numConv) || !ints("convKernel", b.convKernel, b.numConv) ||
+            !ints("convPool", b.convPool, b.numConv)) return false;
+        b.latent = static_cast<int>(num("latent", b.latent));
+        b.columns = static_cast<int>(num("columns", b.columns));
+        b.hidden = static_cast<int>(num("hidden", b.hidden));
+        b.msgChannels = static_cast<int>(num("msgChannels", b.msgChannels));
+        b.memory = static_cast<int>(num("memory", b.memory));
+        b.period = static_cast<int>(num("period", b.period));
+        b.touchScale = num("touchScale", b.touchScale);
+        b.heightScale = num("heightScale", b.heightScale);
+        b.speedScale = num("speedScale", b.speedScale);
+        b.cmHeightScale = num("cmHeightScale", b.cmHeightScale);
+        b.maskVision = static_cast<int>(num("maskVision", 0));
+        b.maskSenses = static_cast<int>(num("maskSenses", 0));
+        if (b.check()[0] != '\0') return false;
+        const size_t wpos = blk.find("\"w\":[");
+        if (wpos == std::string::npos) return false;
+        const char* q = blk.c_str() + wpos + 5;
+        out.brain.reserve(static_cast<size_t>(b.numGenes()));
+        while (*q && *q != ']') {
+            char* e = nullptr;
+            out.brain.push_back(std::strtod(q, &e));
+            if (e == q) return false;
+            q = *e == ',' ? e + 1 : e;
+        }
+        if (static_cast<int>(out.brain.size()) != b.numGenes()) return false;
     }
     return out.nodes.size() >= static_cast<size_t>(kNumInputs + kNumOutputs);
 }
@@ -597,9 +674,21 @@ bool sameMaterials(const VoxelGrid& a, const VoxelGrid& b) {
 Genome varyGenomeSeparated(const Genome& base, const BodySpec& spec, Rng& rng, InnovationTracker& tracker,
                            const MutationRates& rates, double scale, bool* bodyChanged, int* tries,
                            double* occupancyChanged) {
-    const bool body = rng.chance(0.5);
-    const int part = body ? kBodyPart : kRhythmPart;
+    // UM número decide a parte: corpo se u < bodyShare (com o padrão 0,5, exatamente o `chance(0.5)` de sempre);
+    // cérebro (só se o genoma tem) se u >= 1 − brainShare; senão, ritmo. O sorteio gasta o mesmo número com ou sem cérebro.
+    const double u = rng.uniform();
+    const bool body = u < rates.bodyShare;
     const int nOps = std::max(1, std::min(4, static_cast<int>(scale + 0.5)));  // mutação variável
+    if (!body && base.hasBrain() && u >= 1.0 - rates.brainShare) {
+        // Mutação de CÉREBRO: o corpo e o ritmo não mudam (não há o que conferir de viabilidade) e a idade não zera.
+        Genome cand = base;
+        for (int k = 0; k < nOps; ++k) brainMutate(cand.brainSpec, cand.brain, rng);
+        if (bodyChanged) *bodyChanged = false;
+        if (tries) *tries = 1;
+        if (occupancyChanged) *occupancyChanged = 0.0;
+        return cand;
+    }
+    const int part = body ? kBodyPart : kRhythmPart;
     const VoxelGrid baseBody = expressBody(base, spec);
     Genome cand = base;
     int t = 0;

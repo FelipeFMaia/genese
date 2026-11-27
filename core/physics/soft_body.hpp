@@ -64,6 +64,10 @@ public:
         std::vector<int> voxelCorners;      ///< 8 por voxel
         std::vector<double> volRest0;
         std::vector<int> volMuscleRef;      ///< índice do músculo ou -1
+        // Posição e identidade de cada voxel na grade (para o cérebro: vizinhos de face, identidade, fase de TODO voxel).
+        std::vector<int> voxelGx, voxelGy, voxelGz, voxelMaterial;  ///< posição na grade e Material (como int)
+        std::vector<double> voxelPhase;     ///< fase da CPPN de cada voxel (só a dos músculos age na física)
+        int gridNx = 0, gridNy = 0, gridNz = 0;  ///< dimensões da grade de origem
         std::vector<double> voxelK;         ///< rigidez das molas do PRÓPRIO voxel (pelo material)
         std::vector<int> pointVoxelBegin, pointVoxels;  ///< CSR ponto → (voxel·8 + canto), voxel crescente
         // Músculos
@@ -92,6 +96,16 @@ public:
     const std::vector<Vec3>& velocities() const { return v_; }
     const std::vector<Voxel>& voxels() const { return voxels_; }
     const OpenLoopController& controller() const { return ctrl_; }
+
+    /// CORREÇÃO DE ATUAÇÃO DO CÉREBRO (controle de nível 2; docs/PLANO_SENTIDOS_2026-11-27.md §3.1). Com `dNew` não nulo, o
+    /// músculo k usa  s = 1 + A·rampa·clip(sen + δ_k, min(−1, sen), max(1, sen)),  com δ_k interpolado LINEARMENTE entre `dOld[k]` e
+    /// `dNew[k]` ao longo dos `total` sub-passos do período do cérebro: no sub-passo j do quadro (0-based), a fração é
+    /// (sub0 + j + 1)/total. `sub0` = índice do 1º sub-passo do quadro dentro do período. Com `dNew` nulo (o padrão) o músculo é o
+    /// de sempre, o mesmo código de antes, bit a bit. Os vetores têm um valor por músculo (mesma ordem de muscleVoxels). Ficam
+    /// guardados POR PONTEIRO: quem chama (BrainRuntime) mantém os vetores vivos e os atualiza a cada decisão.
+    void setMuscleDelta(const double* dOld, const double* dNew, int sub0, int total) {
+        deltaOld_ = dOld; deltaNew_ = dNew; deltaSub0_ = sub0; deltaTotal_ = total;
+    }
 
     Vec3 centerOfMass() const;
     double maxSpeed() const;          ///< maior velocidade entre os pontos [m/s]
@@ -140,6 +154,10 @@ private:
     SimParams p_;
     OpenLoopController ctrl_;
     double time_ = 0.0;
+    int gridNx_ = 0, gridNy_ = 0, gridNz_ = 0;                  ///< dimensões da grade de origem (exportTopology)
+    const double *deltaOld_ = nullptr, *deltaNew_ = nullptr;    ///< ver setMuscleDelta (nullptr = músculo de sempre)
+    int deltaSub0_ = 0, deltaTotal_ = 1;
+    int curSub_ = 0;                                            ///< índice do sub-passo atual dentro do quadro (só para o δ)
 
     // ----- Pontos (estrutura de arrays, boa para cache) -----
     std::vector<Vec3> x_, xPrev_, v_;

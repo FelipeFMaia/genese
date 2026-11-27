@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "../body/voxel_grid.hpp"
+#include "../control/brain_spec.hpp"
 #include "../math/rng.hpp"
 
 namespace genese {
@@ -114,6 +115,12 @@ struct MutationRates {
     double freqPerturb = 0.2;
     double freqSigma = 0.25;      ///< [Hz]
     double ampSigma = 0.03;       ///< desvio da mutação da força do músculo
+    /// Partes do genoma SEPARADO (varyGenomeSeparated), sorteadas com UM número u = rng.uniform():
+    ///   corpo se u < bodyShare; cérebro se o genoma TEM cérebro e u >= 1 − brainShare; senão, ritmo.
+    /// Os padrões (0,5 e 0,25) dão corpo 50%, ritmo 25% e cérebro 25% com cérebro, e, SEM cérebro, exatamente o
+    /// `rng.chance(0.5)` de sempre (corpo 50%, ritmo 50%): o caminho cego não muda nenhum bit. bodyShare = 0 é o corpo FIXO.
+    double bodyShare = 0.5;
+    double brainShare = 0.25;
 };
 
 class Genome {
@@ -144,6 +151,12 @@ public:
     /// Genoma SEPARADO em corpo e ritmo (ver Part). Mutações e novas ligações respeitam
     /// as partes. false = genomas antigos (uma rede só, sem restrições).
     bool separated = false;
+    /// CÉREBRO (controle de nível 2; docs/PLANO_SENTIDOS_2026-11-27.md): a terceira parte do genoma, ao lado do corpo e do ritmo.
+    /// Vetor de pesos (mapa em brainSpec.layout()); VAZIO = o bicho é cego (o caminho de sempre). Com cérebro, `brainSpec`
+    /// (tamanhos, período, escalas, máscaras) vai INTEIRO no JSON, num bloco "brain" no fim com "version": 2.
+    std::vector<double> brain;
+    BrainSpec brainSpec;
+    bool hasBrain() const { return !brain.empty(); }
 
     /// Genoma mínimo: todas as entradas ligadas a todas as saídas, com pesos
     /// aleatórios, mais `extraNodes` divisões aleatórias (variedade inicial).

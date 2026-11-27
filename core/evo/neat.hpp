@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "../eval/creature.hpp"
 #include "../eval/evaluate.hpp"
 #include "../genome/cppn.hpp"
 
@@ -33,11 +34,11 @@ namespace genese {
 
 /// Controle de nível 1 de um genoma: ritmo (sempre do genoma) e força (do genoma,
 /// se ele a evolui; senão, o valor fixo da simulação).
+/// Para os avaliadores que NÃO suportam o cérebro: encerra o programa com erro se o genoma tiver cérebro (requireNoBrain).
+/// Quem suporta o cérebro monta a criatura por makeCreature (core/eval/creature.hpp).
 inline OpenLoopController controllerFor(const Genome& g, const SimParams& sim) {
-    OpenLoopController c = defaultController(sim);
-    c.frequency = g.frequency;
-    if (g.amplitude >= 0.0) c.amplitude = g.amplitude;
-    return c;
+    requireNoBrain(g, "este avaliador (controllerFor)");
+    return controllerOfGenome(g, sim);
 }
 
 /// Perturbação RELATIVA da frequência do ritmo da k-ésima réplica da medição de sensibilidade
@@ -269,6 +270,18 @@ struct EvoConfig {
     /// Tamanho relativo da perturbação da frequência nas réplicas (réplica r>=1: sinal alternado
     /// +, −, +, −... e módulo ceil(r/2) × gpuReplicaDelta).
     double gpuReplicaDelta = 1e-8;
+
+    // ----- Cérebro (controle de nível 2; docs/PLANO_SENTIDOS_2026-11-27.md) -----
+    /// true = todo indivíduo NOVO ganha um cérebro MUDO (camada de saída em zero, o resto aleatório, de um PCG32 separado da
+    /// semente da rodada e do id do indivíduo) com o formato `brainSpec`; a mutação sorteia corpo / ritmo / cérebro com os
+    /// pesos de MutationRates (bodyShare, brainShare). Com false (padrão) nada muda: a evolução é a de sempre, bit a bit. Só AFPO.
+    bool brainOn = false;
+    BrainSpec brainSpec;
+    /// CORPO FIXO (`--fixed-body genoma.json`; plano §5.3): a população inicial são `populationSize` CÓPIAS deste genoma (cada
+    /// uma com o seu cérebro mudo, se brainOn), sem imigrantes e sem genocídio, e a mutação nunca toca no corpo
+    /// (MutationRates::bodyShare = 0, posto pelo programa). A síntese continua ligada (consenso do ritmo + mediana do cérebro).
+    bool fixedBody = false;
+    Genome fixedBodyGenome;
 
     // ----- Custo de tamanho (Cheney et al. 2013) -----
     /// nota = distância × (1 − sizeCost × voxels / células da grade). 0 = sem custo (padrão).

@@ -35,7 +35,8 @@ void Evolution::evaluateOne(Individual& ind, const EvoConfig& cfg) {
     ind.evaluated = true;
     if (ind.voxels == 0) { ind.valid = false; ind.fitness = 0.0; ind.reason = "corpo inviável"; return; }
     if (ind.muscles == 0) { ind.valid = false; ind.fitness = 0.0; ind.reason = "sem músculo"; return; }
-    const EvalResult r = evaluate(grid, controllerFor(ind.genome, cfg.sim), cfg.sim, cfg.world, cfg.evalDuration);
+    Creature cr = makeCreature(ind.genome, grid, cfg.sim);  // corpo + ritmo + (se o genoma tem) cérebro
+    const EvalResult r = evaluateCreature(cr, cfg.sim, cfg.world, cfg.evalDuration);
     ind.valid = r.valid;
     ind.reason = r.reason;
     ind.fitness = r.valid ? r.fitness : 0.0;
@@ -73,18 +74,17 @@ std::vector<double> Evolution::robustNotes(const Individual& ind, const EvoConfi
     std::vector<double> notes(K, 0.0);
     const VoxelGrid grid = expressBody(ind.genome, cfg.body);
     if (grid.countFilled() == 0 || grid.count(Material::Muscle) == 0) return notes;  // inviável: 0
-    const OpenLoopController ctrl = controllerFor(ind.genome, cfg.sim);
     auto one = [&](int k) {
         EvalResult r;
         if (k == 0) {
-            r = evaluate(grid, ctrl, cfg.sim, cfg.world, cfg.evalDuration);
+            Creature c = makeCreature(ind.genome, grid, cfg.sim);
+            r = evaluateCreature(c, cfg.sim, cfg.world, cfg.evalDuration);
         } else {
             if (cfg.robustPerturb == RobustPerturb::Freq) {
                 // --robust-perturb freq: a frequência do ritmo × (1 + d_k), |d_k| em [1e-9, 1e-8] (a mesma
                 // perturbação da S2-f, `genese-reeval --perturb freq`). Perturba a DINÂMICA de verdade.
-                OpenLoopController c2 = ctrl;
-                c2.frequency *= 1.0 + freqPerturbation(k);
-                r = evaluate(grid, c2, cfg.sim, cfg.world, cfg.evalDuration);
+                Creature c = makeCreature(ind.genome, grid, cfg.sim, 1.0 + freqPerturbation(k));
+                r = evaluateCreature(c, cfg.sim, cfg.world, cfg.evalDuration);
             } else {
                 Rng rs(0x524F425553544B31ULL /* "ROBUSTK1" */, static_cast<uint64_t>(k));
                 auto jitter = [&]() {  // sinal aleatório, módulo em [0,5; 1] × robustShift
@@ -92,9 +92,9 @@ std::vector<double> Evolution::robustNotes(const Individual& ind, const EvoConfi
                     return rs.chance(0.5) ? m : -m;
                 };
                 const double dx = jitter(), dz = jitter();
-                SoftBody body(grid, cfg.sim, ctrl);
-                body.translateXZ(dx, dz);
-                r = evaluate(body, cfg.sim, cfg.world, cfg.evalDuration);
+                Creature c = makeCreature(ind.genome, grid, cfg.sim);
+                c.body->translateXZ(dx, dz);
+                r = evaluateCreature(c, cfg.sim, cfg.world, cfg.evalDuration);
             }
         }
         notes[k] = r.valid ? r.fitness : 0.0;
@@ -248,6 +248,10 @@ Individual Evolution::makeRandom() {
     stampRunGenes(ind.genome, cfg_);
     ind.id = nextId_++;
     ind.origin = "aleatório";
+    if (cfg_.brainOn) {  // cérebro MUDO, de um fluxo PCG32 separado (semente da rodada, fluxo = id): não gasta o gerador principal
+        ind.genome.brainSpec = cfg_.brainSpec;
+        brainInit(cfg_.brainSpec, ind.genome.brain, cfg_.seed, static_cast<uint64_t>(ind.id));
+    }
     return ind;
 }
 
@@ -309,6 +313,12 @@ Genome Evolution::synthesize() const {
     g.amplitudeFixed = !pop_.empty() && pop_[0].genome.amplitudeFixed;  // força fixa: continua fixa
     g.bilateral = !pop_.empty() && pop_[0].genome.bilateral;            // simetria: continua
     g.falloff = !pop_.empty() ? pop_[0].genome.falloff : 0.0;           // queda radial: continua
+    if (!pop_.empty() && pop_[0].genome.hasBrain()) {                   // cérebro: mediana elemento a elemento (plano §3.9)
+        std::vector<const std::vector<double>*> brains;
+        for (const Individual& ind : pop_) brains.push_back(&ind.genome.brain);
+        g.brainSpec = pop_[0].genome.brainSpec;
+        g.brain = brainMedian(brains);
+    }
 
     // Genes da maioria, do mais frequente ao menos frequente (empate: inovação menor primeiro).
     std::vector<std::pair<int, int>> order;  // (−contagem, inovação)
@@ -631,7 +641,19 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
     const auto t0 = std::chrono::steady_clock::now();
     const int mu = cfg_.populationSize;
     pop_.clear();
-    for (int i = 0; i < mu; ++i) pop_.push_back(makeRandom());
+    for (int i = 0; i < mu; ++i) {
+        if (!cfg_.fixedBody) { pop_.push_back(makeRandom()); continue; }
+        // Corpo FIXO: cópias do mesmo genoma (cada uma com o seu id e, se brainOn, o seu cérebro mudo).
+        Individual ind;
+        ind.genome = cfg_.fixedBodyGenome;
+        ind.id = nextId_++;
+        ind.origin = "corpo fixo";
+        if (cfg_.brainOn) {
+            ind.genome.brainSpec = cfg_.brainSpec;
+            brainInit(cfg_.brainSpec, ind.genome.brain, cfg_.seed, static_cast<uint64_t>(ind.id));
+        }
+        pop_.push_back(std::move(ind));
+    }
     // `extra` (opcional): cópias perturbadas dos pais para a REAVALIAÇÃO (--reeval-survivors). Vão no
     // MESMO lote que os novos (na GPU, uma criatura a mais por pai) e só recebem a nota: nada de
     // energia nem de hashes (não são indivíduos novos). Sem `extra`, o caminho é o de sempre.
@@ -716,6 +738,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
                 child.parentId = parent.id;
                 child.id = nextId_++;
                 child.origin = bodyChanged ? "mutação (corpo)" : "mutação (ritmo)";
+                if (parent.genome.hasBrain() && child.genome.brain != parent.genome.brain) child.origin = "mutação (cérebro)";  // só com cérebro
                 kids.push_back(std::move(child));
             }
             // (3) Imigrantes aleatórios: a predação randômica do professor, no AFPO.

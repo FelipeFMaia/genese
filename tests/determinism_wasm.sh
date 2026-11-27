@@ -70,4 +70,13 @@ if [ -f web/viewer/wasm/genese-live.mjs ]; then
   node tests/live_wasm.mjs "$TMP/g.jsonl" 2 "$DUR" 7 v2 calibrada-espelhada > "$TMP/web_live3.txt"
   if diff "$TMP/nat_live3.txt" "$TMP/web_live3.txt" > "$TMP/diff.txt"; then echo "OK (ao vivo, pista espelhada, calibrada, V2): LiveCreature = nativo, bit a bit"; else echo "FALHOU (ao vivo, pista espelhada)"; cat "$TMP/diff.txt"; exit 1; fi
 fi
+# (7) o CÉREBRO ATIVO (controle de nível 2; docs/PLANO_SENTIDOS_2026-11-27.md): os mesmos genomas com um cérebro de saída aleatória (gerado pelo
+#     próprio detcheck, com o PCG32), na pista espelhada calibrada com a regra V2. Nativo × WASM, bit a bit; e o cérebro TEM de mudar o resultado
+#     (senão o teste não provaria nada).
+${BUILD:-build}/genese-detcheck "$TMP/g.jsonl" --max 2 --make-brain "$TMP/gb.jsonl" > /dev/null
+grep -q '"brain":{"version":2' "$TMP/gb.jsonl" || { echo "FALHOU: não consegui gerar genomas com cérebro"; exit 1; }
+${BUILD:-build}/genese-detcheck "$TMP/gb.jsonl" --max 2 --duration "$DUR" --track-seed 7 --speed-rule v2 --track-spec calibrated --track-mirror 1 | grep '^genoma' > "$TMP/nativo_b.txt"
+node ${WASM_BUILD:-build-wasm}/genese-detcheck.js "$TMP/gb.jsonl" --max 2 --duration "$DUR" --track-seed 7 --speed-rule v2 --track-spec calibrated --track-mirror 1 | grep '^genoma' > "$TMP/wasm_b.txt"
+if diff "$TMP/nativo_b.txt" "$TMP/wasm_b.txt" > "$TMP/diff.txt"; then echo "OK (cérebro ativo, pista espelhada, calibrada, V2): nativo e WASM idênticos bit a bit"; cat "$TMP/nativo_b.txt"; else echo "FALHOU (cérebro ativo)"; cat "$TMP/diff.txt"; exit 1; fi
+if diff "$TMP/nativo_b.txt" "$TMP/nativo_m.txt" > /dev/null; then echo "FALHOU: o cérebro ativo não mudou o resultado (o genoma não o está usando)"; exit 1; fi
 rm -rf "$TMP"

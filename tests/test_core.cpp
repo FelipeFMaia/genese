@@ -18,6 +18,7 @@
 // Mini framework próprio: nenhum pacote para instalar.
 // =============================================================================
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -28,11 +29,14 @@
 #include <cstring>
 #include <functional>
 #include <fstream>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "body/presets.hpp"
 #include "body/shape_metrics.hpp"
+#include "control/brain.hpp"
+#include "eval/creature.hpp"
 #include "eval/evaluate.hpp"
 #include "eval/terrain_probe.hpp"
 #include "evo/neat.hpp"
@@ -1750,6 +1754,636 @@ static void testSpeedV2() {
     }
 }
 
+
+// -----------------------------------------------------------------------------
+// CÉREBRO (controle de nível 2; docs/PLANO_SENTIDOS_2026-11-27.md). T1: a matemática; T6: o genoma.
+// -----------------------------------------------------------------------------
+static bool sameBits(double a, double b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+static void testBrainMath() {
+    std::printf("[cérebro 1] T1: matemática do cérebro (exp/tanh/sen iguais às de det::, contagem de genes, camadas, inicialização, mutação)\n");
+    // (a) As cópias HD de det::exp/tanh/sin são idênticas BIT A BIT (1e6 entradas, incluindo os extremos). Um teste igual roda na
+    //     GPU em gpu/brain_gpu.cuh (genese-gpu-proto --brain-math).
+    {
+        Rng r(2024, 5);
+        long diffs = 0;
+        const long N = 1000000;
+        auto chk = [&](double x) {
+            if (!sameBits(bm::btanh(x), det::tanh(x))) ++diffs;
+            if (!sameBits(bm::bexp(x), det::exp(x))) ++diffs;
+            if (!sameBits(bm::bsin(x), det::sin(x))) ++diffs;
+        };
+        for (long i = 0; i < N; ++i) chk(r.uniform(-30.0, 30.0));
+        for (long i = 0; i < 20000; ++i) chk(r.uniform(-800.0, 800.0));
+        const double specials[] = {0.0, -0.0, 1e-300, -1e-300, 20.0, -20.0, 20.000000001, -20.000000001, 709.0, -709.0, 709.7, -745.0, -746.0,
+                                   1e-18, 0.5, -0.5, 1.0, -1.0, 700.0, 1e5, -1e5};
+        for (double x : specials) chk(x);
+        std::printf("    1,02e6 entradas: %ld diferenças bit a bit entre brain_math e det::\n", diffs);
+        CHECK(diffs == 0, "exp/tanh/sin do cérebro devem ser idênticos às de det:: (%ld diferenças)", diffs);
+    }
+    // (b) Contagem de genes (plano §3.4, §3.5 e §3.7).
+    {
+        const BrainSpec c = BrainSpec::complete(), m = BrainSpec::medium();
+        CHECK(std::string(c.check()).empty() && std::string(m.check()).empty(), "os presets deveriam ser válidos");
+        const BrainLayout lc = c.layout(), lm = m.layout();
+        std::printf("    completa: visão %d + voxel %d = %d genes (entradas %d, saídas %d); média: visão %d + voxel %d = %d\n", lc.visionTotal,
+                    lc.total - lc.visionTotal, lc.total, c.numInputs(), c.numOutputs(), lm.visionTotal, lm.total - lm.visionTotal, lm.total);
+        CHECK(lc.visionTotal == 976 && lc.total - lc.visionTotal == 2193 && lc.total == 3169, "contagem da completa");
+        CHECK(lm.visionTotal == 436 && lm.total - lm.visionTotal == 777 && lm.total == 1213, "contagem da média");
+        CHECK(c.numInputs() == 50 && c.numOutputs() == 17 && m.numInputs() == 38 && m.numOutputs() == 9, "entradas e saídas");
+        CHECK(c.flatSize() == 40 && m.flatSize() == 40, "saída do último pooling");
+        BrainSpec bad = c; bad.columns = 2;
+        CHECK(std::string(bad.check()).find("columns") != std::string::npos, "columns > 1 deve dar erro explícito");
+    }
+    // (c) A rede de visão: determinística, em [−1, 1] e sensível à cerca. (A versão em paralelo, na GPU, é conferida no T4.)
+    {
+        const BrainSpec sp = BrainSpec::complete();
+        const BrainOffsets off = sp.offsets();
+        std::vector<double> w;
+        brainInit(sp, w, 5, 9);
+        std::vector<double> strip(sp.visionSamples);
+        Rng r(3);
+        for (double& v : strip) v = r.uniform(-1.0, 1.0);
+        std::vector<double> scr(bm::visionScratchSize(sp)), l1(sp.latent), l2(sp.latent);
+        bm::visionForward(sp, off, w.data(), strip.data(), scr.data(), l1.data(), 0, 1, bm::NoSync());
+        bm::visionForward(sp, off, w.data(), strip.data(), scr.data(), l2.data(), 0, 1, bm::NoSync());
+        CHECK(l1 == l2, "a rede de visão deve ser determinística");
+        bool finite = true, inRange = true;
+        for (double v : l1) { finite = finite && std::isfinite(v); inRange = inRange && v >= -1.0 && v <= 1.0; }
+        CHECK(finite && inRange, "a saída da visão deve ficar em [−1, 1]");
+        // Sensível à entrada: a faixa com uma "cerca" muda a saída.
+        std::vector<double> flat(sp.visionSamples, 0.0), fence = flat;
+        for (int j = 34; j < 37; ++j) fence[j] = 1.0;
+        std::vector<double> la(sp.latent), lb(sp.latent);
+        bm::visionForward(sp, off, w.data(), flat.data(), scr.data(), la.data(), 0, 1, bm::NoSync());
+        bm::visionForward(sp, off, w.data(), fence.data(), scr.data(), lb.data(), 0, 1, bm::NoSync());
+        CHECK(la != lb, "a visão deveria enxergar a cerca");
+    }
+    // (d) Inicialização: camada de saída = 0, o resto não; determinística; independe do gerador principal; mutação.
+    {
+        const BrainSpec sp = BrainSpec::complete();
+        const BrainLayout L = sp.layout();
+        std::vector<double> a, b, c;
+        brainInit(sp, a, 12, 3);
+        brainInit(sp, b, 12, 3);
+        brainInit(sp, c, 12, 4);
+        CHECK(a == b && a != c, "a inicialização depende só da semente e do fluxo");
+        const BrainLayer& out = L.layers[L.outLayer];
+        bool outZero = true, restNonZero = true;
+        for (int i = 0; i < out.nW + out.nB; ++i) outZero = outZero && a[out.offW + i] == 0.0;
+        for (int i = 0; i < out.offW; ++i) restNonZero = restNonZero && a[i] != 0.0;
+        CHECK(outZero, "a camada de saída deve começar em ZERO (cérebro mudo)");
+        CHECK(restNonZero, "as outras camadas começam aleatórias");
+        bool inBound = true;
+        for (const BrainLayer& l : L.layers) {
+            if (l.isOutput) continue;
+            const double g = std::sqrt(3.0 / l.fanIn);
+            for (int i = 0; i < l.nW; ++i) inBound = inBound && std::fabs(a[l.offW + i]) <= g;
+        }
+        CHECK(inBound, "pesos iniciais em ±√(3/fan_in)");
+        Rng r1(1, 7), r2(1, 7);
+        std::vector<double> m1 = a, m2 = a;
+        brainMutate(sp, m1, r1);
+        brainMutate(sp, m2, r2);
+        CHECK(m1 == m2 && m1 != a, "a mutação é determinística e muda os pesos");
+        // A mutação atinge TODOS os pesos (também a camada de saída, que começou em zero).
+        int touched = 0;
+        for (size_t i = 0; i < a.size(); ++i) touched += m1[i] != a[i];
+        std::printf("    mutação: %d de %zu pesos alterados\n", touched, a.size());
+        CHECK(touched == static_cast<int>(a.size()), "a mutação deve perturbar todos os pesos");
+        // σ log-uniforme em [0,01; 0,3]: o desvio observado, relativo a √(3/fan_in), fica nessa faixa.
+        double lo = 1e9, hi = 0.0;
+        for (int k = 0; k < 40; ++k) {
+            std::vector<double> m = std::vector<double>(a.size(), 0.0);
+            Rng rk(100 + k, 1);
+            brainMutate(sp, m, rk);
+            const BrainLayer& hl = L.layers[L.hidLayer];
+            double ss = 0.0;
+            for (int i = 0; i < hl.nW; ++i) ss += m[hl.offW + i] * m[hl.offW + i];
+            const double rel = std::sqrt(ss / hl.nW) / std::sqrt(3.0 / hl.fanIn);
+            lo = std::min(lo, rel); hi = std::max(hi, rel);
+        }
+        std::printf("    σ efetivo (40 mutações, camada oculta): de %.4f a %.4f (esperado dentro de [0,01; 0,3])\n", lo, hi);
+        CHECK(lo > 0.008 && hi < 0.33 && lo < 0.05 && hi > 0.15, "σ log-uniforme em [0,01; 0,3]");
+        // Mediana elemento a elemento.
+        std::vector<double> x(a.size(), 1.0), y(a.size(), 5.0), z(a.size(), 2.0);
+        const std::vector<double> med = brainMedian({&x, &y, &z});
+        CHECK(med[0] == 2.0 && med.back() == 2.0, "mediana de 1, 5, 2 = 2");
+    }
+}
+
+static void testBrainGenome() {
+    std::printf("[cérebro 2] T6: genoma com cérebro (JSON, operador de 3 partes, geração 0 igual à sem cérebro)\n");
+    BodySpec bs;
+    bs.resolution = 6;
+    bs.minFill = 0.1;
+    // (a) JSON: ida e volta exata com cérebro; sem cérebro, o texto é o de sempre; versão desconhecida é recusada.
+    Rng rng(31, 2);
+    InnovationTracker tr;
+    Genome g = randomViableGenome(rng, tr, 3, false, bs, true);
+    const std::string blind = g.toJson();
+    CHECK(blind.find("brain") == std::string::npos && blind.find("version") == std::string::npos, "sem cérebro o JSON não tem bloco novo");
+    g.brainSpec = BrainSpec::complete();
+    brainInit(g.brainSpec, g.brain, 31, 77);
+    Rng rm(9, 9);
+    brainMutate(g.brainSpec, g.brain, rm);
+    const std::string withBrain = g.toJson();
+    CHECK(withBrain.compare(0, blind.size() - 1, blind, 0, blind.size() - 1) == 0, "o JSON com cérebro começa igual ao sem cérebro (bloco só no fim)");
+    Genome h;
+    CHECK(Genome::fromJson(withBrain, h), "leitura do JSON com cérebro");
+    CHECK(h.brain == g.brain && h.brainSpec == g.brainSpec, "o cérebro volta idêntico (17 dígitos)");
+    CHECK(h.toJson() == withBrain, "ida e volta byte a byte");
+    {
+        std::string v3 = withBrain;
+        const size_t p = v3.find("\"version\":2");
+        v3[p + 10] = '3';
+        Genome t;
+        CHECK(!Genome::fromJson(v3, t), "o leitor deve RECUSAR a versão 3");
+        std::string cut = withBrain.substr(0, withBrain.size() / 2) + "]}}";
+        CHECK(!Genome::fromJson(cut, t), "o leitor deve recusar um bloco truncado");
+    }
+    Genome bl;
+    CHECK(Genome::fromJson(blind, bl) && !bl.hasBrain() && bl.toJson() == blind, "genoma sem cérebro: ida e volta byte a byte");
+    // Um JSON REAL de uma rodada antiga (se o arquivo existir): releitura e escrita devolvem exatamente o mesmo texto.
+    {
+        std::ifstream f("runs/TR_s12/population_g000.jsonl");
+        std::string line;
+        int n = 0, same = 0;
+        while (n < 25 && std::getline(f, line)) {
+            const size_t p = line.find("\"genome\":");
+            if (p == std::string::npos) continue;
+            const std::string js = line.substr(p + 9, line.size() - p - 9 - 1);  // sem o '}' final da linha
+            Genome r;
+            if (!Genome::fromJson(js, r)) continue;
+            ++n;
+            same += r.toJson() == js;
+        }
+        std::printf("    JSON das rodadas antigas (runs/TR_s12, g000): %d de %d idênticos byte a byte%s\n", same, n, n ? "" : " (arquivo ausente: pulado)");
+        CHECK(n == 0 || same == n, "o JSON sem cérebro deve ser o de sempre, byte a byte");
+    }
+    // (b) Operador de 3 partes: o MESMO u decide. Sem cérebro, é o chance(0.5) de antes; com cérebro, corpo < 0,5 ≤ ritmo < 0,75 ≤ cérebro.
+    {
+        MutationRates mr;
+        int nb = 0, nr = 0, nc = 0;
+        const int N = 400;
+        Genome base = g;  // com cérebro
+        InnovationTracker t2;
+        for (int k = 0; k < N; ++k) {
+            Rng a(1000 + k, 1), probe(1000 + k, 1);
+            const double u = probe.uniform();
+            bool bodyChanged = false;
+            const Genome ch = varyGenomeSeparated(base, bs, a, t2, mr, 1.0, &bodyChanged);
+            const bool brainChanged = ch.brain != base.brain;
+            if (u < 0.5) { ++nb; CHECK(bodyChanged && !brainChanged, "u < 0,5 deve mutar o CORPO (k=%d)", k); }
+            else if (u < 0.75) { ++nr; CHECK(!bodyChanged && !brainChanged, "0,5 ≤ u < 0,75 deve mutar o RITMO (k=%d)", k); }
+            else { ++nc; CHECK(!bodyChanged && brainChanged && ch.frequency == base.frequency, "u ≥ 0,75 deve mutar só o CÉREBRO (k=%d)", k); }
+        }
+        std::printf("    %d filhos: corpo %d, ritmo %d, cérebro %d (esperado ~50%%/25%%/25%%)\n", N, nb, nr, nc);
+        CHECK(nb > 150 && nb < 250 && nr > 60 && nr < 140 && nc > 60 && nc < 140, "proporções 50/25/25");
+        // Sem cérebro: u ≥ 0,5 é SEMPRE ritmo (o caminho cego não muda).
+        Genome blindG = base;
+        blindG.brain.clear();
+        int nb2 = 0, nr2 = 0;
+        for (int k = 0; k < 100; ++k) {
+            Rng a(2000 + k, 1), probe(2000 + k, 1);
+            const double u = probe.uniform();
+            bool bodyChanged = false;
+            varyGenomeSeparated(blindG, bs, a, t2, mr, 1.0, &bodyChanged);
+            CHECK(bodyChanged == (u < 0.5), "sem cérebro: corpo se u < 0,5 (como o chance(0.5) de antes)");
+            (u < 0.5 ? nb2 : nr2)++;
+        }
+        // brainShare = 0 (portão do cérebro mudo): u ≥ 0,5 vira sempre ritmo, mesmo com cérebro.
+        MutationRates m0;
+        m0.brainShare = 0.0;
+        bool allRhythm = true;
+        for (int k = 0; k < 100; ++k) {
+            Rng a(3000 + k, 1), probe(3000 + k, 1);
+            const double u = probe.uniform();
+            bool bodyChanged = false;
+            const Genome ch = varyGenomeSeparated(base, bs, a, t2, m0, 1.0, &bodyChanged);
+            if (u >= 0.5) allRhythm = allRhythm && !bodyChanged && ch.brain == base.brain;
+        }
+        CHECK(allRhythm, "com brainShare = 0 nunca se muta o cérebro");
+        // bodyShare = 0 (corpo fixo): nunca muta o corpo.
+        MutationRates mf;
+        mf.bodyShare = 0.0; mf.brainShare = 0.5;
+        bool noBody = true;
+        for (int k = 0; k < 100; ++k) {
+            Rng a(4000 + k, 1);
+            bool bodyChanged = true;
+            varyGenomeSeparated(base, bs, a, t2, mf, 1.0, &bodyChanged);
+            noBody = noBody && !bodyChanged;
+        }
+        CHECK(noBody, "com bodyShare = 0 nunca se muta o corpo");
+        std::printf("    sem cérebro: corpo %d, ritmo %d em 100\n", nb2, nr2);
+    }
+    // (c) Geração 0 com cérebro = a sem cérebro (o cérebro vem de um fluxo separado): mesmos corpos e ritmos; só o bloco do cérebro difere.
+    {
+        auto cfgFor = [](bool brain) {
+            EvoConfig cfg = tinyConfig(1);
+            cfg.selection = Selection::Afpo;
+            cfg.populationSize = 8;
+            cfg.generations = 2;
+            cfg.costMuscle = 1.0; cfg.costSoft = 0.35; cfg.costRigid = 0.2;
+            cfg.brainOn = brain;
+            cfg.brainSpec = BrainSpec::medium();
+            return cfg;
+        };
+        Evolution e0(cfgFor(false)), e1(cfgFor(true));
+        std::vector<std::string> g0, g1;
+        std::vector<double> f0, f1;
+        e0.run([&](const GenerationStats& st, const Evolution& e) {
+            if (st.generation == 0) { for (const Individual& i : e.population()) { Genome c = i.genome; g0.push_back(c.toJson()); f0.push_back(i.fitness); } }
+        });
+        e1.run([&](const GenerationStats& st, const Evolution& e) {
+            if (st.generation == 0) { for (const Individual& i : e.population()) { Genome c = i.genome; CHECK(c.hasBrain(), "todo indivíduo da geração 0 tem cérebro"); c.brain.clear(); g1.push_back(c.toJson()); f1.push_back(i.fitness); } }
+        });
+        CHECK(g0 == g1, "a geração 0 com cérebro deve ter os mesmos corpos e ritmos (e genes da CPPN) da sem cérebro");
+        CHECK(f0 == f1, "e as MESMAS notas, porque o cérebro está mudo");
+        std::printf("    geração 0: %zu genomas iguais sem o bloco do cérebro; notas iguais: %d\n", g0.size(), f0 == f1);
+    }
+}
+
+// -----------------------------------------------------------------------------
+// T2: os sentidos (referencial do corpo, faixa de visão, vizinhos, sentidos locais)
+// -----------------------------------------------------------------------------
+static void testBrainSenses() {
+    std::printf("[cérebro 3] T2: sentidos (ajuste afim, vizinhos de face, faixa de visão, tato e altura nos casos limite)\n");
+    const double eps = 1e-12;
+    // (a) α e β: no repouso, Σ α_i X_i = e_x e Σ β_i X_i = e_y (F = I); Σα = Σβ = 0.
+    for (const char* nome : {"lagarta", "quadrupede", "bloco"}) {
+        SimParams sp;
+        SoftBody body(presets::byName(nome), sp, defaultController(sp));
+        const SoftBody::Topology top = body.exportTopology();
+        const BrainStatic st = BrainStatic::build(top);
+        double ax[3] = {0, 0, 0}, bx[3] = {0, 0, 0}, sa = 0, sb = 0;
+        for (int i = 0; i < st.np; ++i) {
+            ax[0] += st.alpha[i] * top.x[i].x; ax[1] += st.alpha[i] * top.x[i].y; ax[2] += st.alpha[i] * top.x[i].z;
+            bx[0] += st.beta[i] * top.x[i].x; bx[1] += st.beta[i] * top.x[i].y; bx[2] += st.beta[i] * top.x[i].z;
+            sa += st.alpha[i]; sb += st.beta[i];
+        }
+        std::printf("    %-10s Σα·X = (%.3f, %.3f, %.3f), Σβ·X = (%.3f, %.3f, %.3f), Σα = %.1e, Σβ = %.1e\n", nome, ax[0], ax[1], ax[2], bx[0], bx[1], bx[2], sa, sb);
+        CHECK(std::fabs(ax[0] - 1) < eps && std::fabs(ax[1]) < eps && std::fabs(ax[2]) < eps, "%s: Σα·X deve ser e_x", nome);
+        CHECK(std::fabs(bx[0]) < eps && std::fabs(bx[1] - 1) < eps && std::fabs(bx[2]) < eps, "%s: Σβ·X deve ser e_y", nome);
+        CHECK(std::fabs(sa) < eps && std::fabs(sb) < eps, "%s: Σα = Σβ = 0", nome);
+        // (b) Vizinhos: simétricos pelo lado oposto e conferidos por força bruta na grade.
+        const VoxelGrid g = presets::byName(nome);
+        int pairs = 0, listed = 0;
+        for (int z = 0; z < g.nz(); ++z)
+            for (int y = 0; y < g.ny(); ++y)
+                for (int x = 0; x < g.nx(); ++x) {
+                    if (g.material(x, y, z) == Material::Empty) continue;
+                    pairs += g.filled(x + 1, y, z) + g.filled(x, y + 1, z) + g.filled(x, y, z + 1);
+                }
+        bool opposite = true;
+        for (int v = 0; v < st.nv; ++v)
+            for (int d = 0; d < 6; ++d) {
+                const int n = st.neigh[v * 6 + d];
+                if (n < 0) continue;
+                ++listed;
+                opposite = opposite && st.neigh[n * 6 + (d ^ 1)] == v;
+                const int dg[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+                opposite = opposite && top.voxelGx[n] == top.voxelGx[v] + dg[d][0] && top.voxelGy[n] == top.voxelGy[v] + dg[d][1] &&
+                           top.voxelGz[n] == top.voxelGz[v] + dg[d][2];
+            }
+        CHECK(opposite, "%s: o vizinho do lado d tem o voxel como vizinho do lado oposto e a posição certa", nome);
+        CHECK(listed == 2 * pairs, "%s: %d entradas de vizinho contra %d pares de voxels adjacentes", nome, listed, pairs);
+    }
+    // (c) Referencial a partir de uma nuvem girada/esticada: h = F·e_x, u = F·e_y, rumo ĥ e a reduções de ordem fixa.
+    {
+        SimParams sp;
+        SoftBody body(presets::quadrupede(), sp, defaultController(sp));
+        const SoftBody::Topology top = body.exportTopology();
+        const BrainStatic st = BrainStatic::build(top);
+        const BrainSpec spec = BrainSpec::complete();
+        // Centro de massa do repouso (em ordem fixa)
+        double cx = 0, cy = 0, cz = 0;
+        for (int i = 0; i < st.np; ++i) { cx += st.mass[i] * top.x[i].x; cy += st.mass[i] * top.x[i].y; cz += st.mass[i] * top.x[i].z; }
+        cx /= st.totalMass; cy /= st.totalMass; cz /= st.totalMass;
+        std::vector<double> partial;
+        for (double deg : {0.0, 30.0, 90.0, 180.0, 270.0}) {
+            const double th = deg * det::PI / 180.0, c = std::cos(th), s = std::sin(th);
+            // R_y(θ): e_x → (cos, 0, −sin), e_z → (sin, 0, cos); esticado em x por 1,3 (F = R·diag(1,3; 1; 1)).
+            std::vector<Vec3> x(st.np), v(st.np);
+            for (int i = 0; i < st.np; ++i) {
+                const double X = (top.x[i].x - cx) * 1.3, Y = top.x[i].y - cy, Z = top.x[i].z - cz;
+                x[i] = Vec3(c * X + s * Z + 7.0, Y + 0.4, -s * X + c * Z - 2.0);
+                v[i] = Vec3(0.5, 0.0, 0.0);
+            }
+            double red[bm::kBrainReductions];
+            reduceFixed(st, x.data(), v.data(), red, partial);
+            bm::BrainFrame fr;
+            bm::computeFrame(spec, red, st.totalMass, TerrainHeight{}, fr);
+            std::printf("    giro %5.0f°: h = (%.4f, %.4f, %.4f) (esperado |h| = 1,3), rumo = (%.4f, %.4f), u·lado = %.1e, v_frente = %.4f\n", deg, red[6], red[7], red[8], fr.fx, fr.fz, fr.g[1], fr.g[2]);
+            CHECK(std::fabs(red[6] - 1.3 * c) < 1e-9 && std::fabs(red[8] + 1.3 * s) < 1e-9 && std::fabs(red[7]) < 1e-9, "h = F·e_x para o giro de %.0f°", deg);
+            CHECK(std::fabs(fr.fx - c) < 1e-9 && std::fabs(fr.fz + s) < 1e-9, "rumo ĥ para o giro de %.0f°", deg);
+            CHECK(std::fabs(red[9]) < 1e-9 && std::fabs(red[10] - 1.0) < 1e-9 && std::fabs(red[11]) < 1e-9, "u = F·e_y (o eixo de cima não gira) para %.0f°", deg);
+            CHECK(std::fabs(fr.cmx - 7.0) < 1e-9 && std::fabs(fr.cmz + 2.0) < 1e-9, "centro de massa");
+            // v = (0,5; 0; 0): na frente ĥ = (c, −s): 0,5·c/2; no lado s = (fz, 0, −fx) = (−s, 0, −c): −0,5·s/2
+            CHECK(std::fabs(fr.g[2] - 0.5 * c / 2.0) < 1e-9 && std::fabs(fr.g[4] + 0.5 * s / 2.0) < 1e-9, "velocidade do centro de massa nos eixos do corpo (frente %.4f, lado %.4f)", fr.g[2], fr.g[4]);
+        }
+        // As reduções de ordem fixa conferem com a soma ingênua (a menos de arredondamento).
+        std::vector<Vec3> x(st.np), v(st.np);
+        Rng r(5);
+        for (int i = 0; i < st.np; ++i) { x[i] = Vec3(r.uniform(-3, 3), r.uniform(0, 2), r.uniform(-3, 3)); v[i] = Vec3(r.uniform(-1, 1), 0, 0); }
+        double red[bm::kBrainReductions], naive[3] = {0, 0, 0};
+        reduceFixed(st, x.data(), v.data(), red, partial);
+        for (int i = 0; i < st.np; ++i) { naive[0] += st.mass[i] * x[i].x; naive[1] += st.mass[i] * x[i].y; naive[2] += st.mass[i] * x[i].z; }
+        CHECK(std::fabs(red[0] - naive[0]) < 1e-9 && std::fabs(red[1] - naive[1]) < 1e-9 && std::fabs(red[2] - naive[2]) < 1e-9, "Σ m·x de ordem fixa ≈ soma ingênua");
+        // E é a mesma em duas chamadas (determinística) e independe da área de trabalho anterior.
+        double red2[bm::kBrainReductions];
+        std::vector<double> dirty(10, 3.0);
+        reduceFixed(st, x.data(), v.data(), red2, dirty);
+        CHECK(std::memcmp(red, red2, sizeof red) == 0, "a redução de ordem fixa é idêntica bit a bit");
+    }
+    // (d) Faixa de visão: cerca de 10 cm a 1 m (e a 1,15 m); corpo virado para trás (ĥ = −e_x) vê a faixa invertida; de lado, constante.
+    {
+        const BrainSpec spec = BrainSpec::complete();
+        Terrain fence = makeSingleObstacle(Obstacle::Kind::Fence, 0.10);
+        const double cmx = 0.0;
+        bm::BrainFrame fr;
+        fr.cmx = cmx; fr.cmy = 0.3; fr.cmz = 0.0; fr.groundCm = fence.heightAt(cmx);
+        TerrainHeight H{&fence};
+        fr.fx = 1.0; fr.fz = 0.0;
+        double fwd[61], back[61];
+        for (int j = 0; j < 61; ++j) fwd[j] = bm::visionSample(spec, fr, H, j);
+        fr.fx = -1.0;
+        for (int j = 0; j < 61; ++j) back[j] = bm::visionSample(spec, fr, H, j);
+        fr.fx = 0.0; fr.fz = 1.0;
+        double side[61];
+        for (int j = 0; j < 61; ++j) side[j] = bm::visionSample(spec, fr, H, j);
+        int firstUp = -1, lastUp = -1;
+        for (int j = 0; j < 61; ++j) if (fwd[j] > 0) { if (firstUp < 0) firstUp = j; lastUp = j; }
+        std::printf("    cerca de 10 cm em [%.2f, %.2f]: a faixa 'para frente' a vê nos índices %d a %d (valor %.3f; centro = 30)\n",
+                    fence.obstacles[0].xStart, fence.obstacles[0].xEnd, firstUp, lastUp, fwd[firstUp]);
+        // índice j ↔ x = (j − 30)·5 cm: a cerca de [1,00; 1,15) ocupa j = 50..52 (±1 pela borda da célula)
+        CHECK(firstUp >= 49 && firstUp <= 51 && lastUp >= 52 && lastUp <= 53, "a cerca aparece nos índices de 50 a 52");
+        CHECK(std::fabs(fwd[51] - 0.10 / 0.3) < 1e-12, "valor = altura ÷ 0,3 m");
+        bool rev = true, constant = true, others = true;
+        for (int j = 0; j < 61; ++j) { rev = rev && back[j] == fwd[60 - j]; constant = constant && side[j] == side[0]; }
+        for (int j = 0; j < 40; ++j) others = others && fwd[j] == 0.0;
+        CHECK(rev, "o corpo virado 180° vê a faixa INVERTIDA");
+        CHECK(constant && side[0] == 0.0, "o corpo virado 90° vê a faixa constante (o perfil não muda em z)");
+        CHECK(others, "chão plano atrás: zeros");
+        // Buraco de 30 cm: o fundo satura em −1.
+        Terrain gap = makeSingleObstacle(Obstacle::Kind::Gap, 0.30);
+        TerrainHeight Hg{&gap};
+        fr.fx = 1.0; fr.fz = 0.0; fr.groundCm = 0.0;
+        double minv = 0; for (int j = 0; j < 61; ++j) minv = std::min(minv, bm::visionSample(spec, fr, Hg, j));
+        CHECK(minv == -1.0, "o buraco (−1 m) satura a faixa em −1");
+        // Pista espelhada: H(x) = H(−x) nos centros das células, e a faixa de um corpo em x = 0,025 + k·5 cm (centro de célula) vê os dois lados iguais.
+        TrackSpec ms = calibratedTrackSpec(); ms.mirror = true;
+        const Terrain mt = makeTrack(11, ms);
+        bool sym = true;
+        for (int k = 0; k < 120; ++k) sym = sym && mt.heightAt(0.025 + 0.05 * k) == mt.heightAt(-(0.025 + 0.05 * k));
+        CHECK(sym, "o perfil da pista espelhada é simétrico em x = 0");
+    }
+    // (e) Sentidos locais nos casos limite (um voxel de 10 cm).
+    {
+        const BrainSpec spec = BrainSpec::complete();
+        auto cube = [](double y0, double sx, double sy, double sz, double P[8][3]) {
+            for (int c = 0; c < 8; ++c) { P[c][0] = ((c & 1) ? 0.1 * sx : 0.0); P[c][1] = y0 + ((c & 2) ? 0.1 * sy : 0.0); P[c][2] = ((c & 4) ? 0.1 * sz : 0.0); }
+        };
+        double P[8][3], V[8][3] = {};
+        bm::BrainFrame fr;
+        double out[kBrainLocalSenses];
+        const double V0 = 0.1 * 0.1 * 0.1;
+        // chão plano, voxel apoiado: 4 cantos tocam (1) e 4 estão a 10 cm (0) → tato 0,5; sem estiramento; altura do centro 5 cm → 0,1
+        cube(0.0, 1, 1, 1, P);
+        bm::localSenses(spec, P, V, V0, fr, TerrainHeight{}, out);
+        CHECK(std::fabs(out[0] - 0.5) < 1e-12 && std::fabs(out[1]) < 1e-12 && std::fabs(out[5] - 0.1) < 1e-12, "apoiado no chão: tato %.4f, estiramento %.2e, altura %.4f", out[0], out[1], out[5]);
+        // no ar a 1 m: tato 0, altura saturada em 1
+        cube(1.0, 1, 1, 1, P);
+        bm::localSenses(spec, P, V, V0, fr, TerrainHeight{}, out);
+        CHECK(out[0] == 0.0 && out[5] == 1.0, "no ar: tato 0 e altura 1");
+        // sobre um buraco (chão a −1 m): tato 0, altura 1
+        Terrain gap = makeSingleObstacle(Obstacle::Kind::Gap, 0.50);
+        cube(0.0, 1, 1, 1, P);
+        for (int c = 0; c < 8; ++c) P[c][0] += 1.1;  // dentro do buraco (que começa em x = 1,0)
+        bm::localSenses(spec, P, V, V0, fr, TerrainHeight{&gap}, out);
+        CHECK(out[0] == 0.0 && out[5] == 1.0, "sobre o buraco: tato %.3f, altura %.3f", out[0], out[5]);
+        // encostado na parede de uma cerca de 10 cm (o voxel tem x em [0,95; 1,05): pisa em parte na cerca): os cantos do lado da cerca tocam
+        Terrain fence = makeSingleObstacle(Obstacle::Kind::Fence, 0.10);
+        cube(0.10, 1, 1, 1, P);
+        for (int c = 0; c < 8; ++c) P[c][0] += 1.02;  // totalmente sobre a cerca (x de 1,02 a 1,12)
+        bm::localSenses(spec, P, V, V0, fr, TerrainHeight{&fence}, out);
+        CHECK(std::fabs(out[0] - 0.5) < 1e-12, "sobre a cerca: tato 0,5 (4 cantos apoiados em 10 cm), obtido %.4f", out[0]);
+        // estiramento: voxel esticado 10% em x → V = 1,1·V0 → 0,1; 4× o volume satura em 1
+        cube(0.0, 1.1, 1, 1, P);
+        bm::localSenses(spec, P, V, V0, fr, TerrainHeight{}, out);
+        CHECK(std::fabs(out[1] - 0.1) < 1e-12, "estiramento %.6f (esperado 0,1)", out[1]);
+        cube(0.0, 4, 1, 1, P);
+        bm::localSenses(spec, P, V, V0, fr, TerrainHeight{}, out);
+        CHECK(out[1] == 1.0, "estiramento satura em 1");
+        // velocidade: todos os cantos a 1 m/s para +x com a frente em +x → 0,5; com a frente em −x → −0,5; lado = 0
+        for (int c = 0; c < 8; ++c) { V[c][0] = 1.0; V[c][1] = -4.0; V[c][2] = 0.0; }
+        cube(0.0, 1, 1, 1, P);
+        fr.fx = 1.0; fr.fz = 0.0; fr.sx = 0.0; fr.sz = -1.0;
+        bm::localSenses(spec, P, V, V0, fr, TerrainHeight{}, out);
+        CHECK(std::fabs(out[2] - 0.5) < 1e-12 && out[3] == -1.0 && std::fabs(out[4]) < 1e-12, "velocidade: frente %.3f, cima %.3f (saturada), lado %.3f", out[2], out[3], out[4]);
+        fr.fx = -1.0; fr.sz = 1.0;
+        bm::localSenses(spec, P, V, V0, fr, TerrainHeight{}, out);
+        CHECK(std::fabs(out[2] + 0.5) < 1e-12, "com a frente invertida, a velocidade para a frente muda de sinal");
+    }
+}
+
+// -----------------------------------------------------------------------------
+// T3: cérebro MUDO = bicho CEGO, bit a bit (CPU). O teste mais importante do caminho cego.
+// -----------------------------------------------------------------------------
+namespace {
+struct MuteCase { std::string name; Genome g; VoxelGrid grid; };
+std::vector<MuteCase> muteCases(bool useTrGenomes) {
+    std::vector<MuteCase> cs;
+    {
+        Genome gl, gq;
+        cs.push_back({"lagarta", gl, presets::lagarta()});
+        cs.push_back({"quadrupede", gq, presets::quadrupede()});
+    }
+    if (useTrGenomes) {  // dois genomas de uma rodada real do terreno (se a pasta runs/ existir)
+        std::ifstream f("runs/TR_s12/population_g040.jsonl");
+        std::string line;
+        BodySpec bs; bs.resolution = 10; bs.minFill = 0.0;
+        int n = 0;
+        while (n < 2 && std::getline(f, line)) {
+            const size_t p = line.find("\"genome\":");
+            Genome g;
+            if (p == std::string::npos || !Genome::fromJson(line.substr(p + 9, line.size() - p - 10), g)) continue;
+            VoxelGrid grid = expressBody(g, bs);
+            if (grid.countFilled() == 0 || grid.count(Material::Muscle) == 0) continue;
+            cs.push_back({"TR_s12_g40_#" + std::to_string(n), g, grid});
+            ++n;
+        }
+    }
+    return cs;
+}
+double envDouble(const char* name, double def) { const char* e = std::getenv(name); return e ? std::atof(e) : def; }
+}  // namespace
+
+static void testBrainMute() {
+    const double dur = envDouble("GENESE_T3_DURATION", 6.0);
+    std::printf("[cérebro 4] T3: cérebro MUDO = cego, bit a bit (CPU, %.0f s; GENESE_T3_DURATION muda)\n", dur);
+    std::vector<MuteCase> cases = muteCases(true);
+    struct W { std::string name; WorldParams w; };
+    std::vector<W> worlds;
+    worlds.push_back({"planície", worldByName("plains")});
+    {
+        TrackSpec cal = calibratedTrackSpec(); cal.mirror = true;
+        WorldParams t = trackWorld(7, cal); t.name = "track";
+        worlds.push_back({"pista calibrada espelhada", t});
+        WorldParams fl = worldByName("plains"); fl.name = "track";
+        fl.terrain = std::make_shared<Terrain>(makeFlat(cal));
+        worlds.push_back({"pista plana espelhada", fl});
+    }
+    SimParams sp;
+    sp.speedRule = SpeedRule::V2;
+    struct Job { size_t c, w; int kind; };  // kind: 0 cego, 1 mudo completa, 2 mudo média
+    std::vector<Job> jobs;
+    for (size_t c = 0; c < cases.size(); ++c)
+        for (size_t w = 0; w < worlds.size(); ++w) for (int k = 0; k < 3; ++k) jobs.push_back({c, w, k});
+    std::vector<uint64_t> hashes(jobs.size());
+    std::vector<EvalResult> res(jobs.size());
+    std::atomic<size_t> next{0};
+    auto work = [&]() {
+        for (size_t j = next++; j < jobs.size(); j = next++) {
+            Genome g = cases[jobs[j].c].g;
+            if (jobs[j].kind > 0) {
+                g.brainSpec = jobs[j].kind == 1 ? BrainSpec::complete() : BrainSpec::medium();
+                brainInit(g.brainSpec, g.brain, 12, 100 + jobs[j].c);
+            }
+            Creature cr = makeCreature(g, cases[jobs[j].c].grid, sp);
+            CHECK(jobs[j].kind == 0 ? !cr.brain : static_cast<bool>(cr.brain), "a fábrica monta o cérebro só quando o genoma o tem");
+            res[j] = evaluateCreature(cr, sp, worlds[jobs[j].w].w, dur);
+            hashes[j] = hashPositions(*cr.body);
+        }
+    };
+    std::vector<std::thread> pool;
+    for (int t = 0; t < 3; ++t) pool.emplace_back(work);
+    for (auto& t : pool) t.join();
+    int same = 0, total = 0;
+    for (size_t j = 0; j < jobs.size(); j += 3) {
+        for (int k = 1; k <= 2; ++k) {
+            ++total;
+            const bool eq = hashes[j] == hashes[j + k] && sameBits(res[j].fitness, res[j + k].fitness) && res[j].valid == res[j + k].valid &&
+                            sameBits(res[j].maxSpeedSeen, res[j + k].maxSpeedSeen);
+            same += eq;
+            CHECK(eq, "%s em '%s': cérebro mudo (%s) difere do cego", cases[jobs[j].c].name.c_str(), worlds[jobs[j].w].name.c_str(), k == 1 ? "completa" : "média");
+        }
+        std::printf("    %-14s %-26s nota %.6f m  hash %016llx  (mudo completa/média idênticos: %d/%d)\n", cases[jobs[j].c].name.c_str(), worlds[jobs[j].w].name.c_str(),
+                    res[j].fitness, static_cast<unsigned long long>(hashes[j]), hashes[j] == hashes[j + 1], hashes[j] == hashes[j + 2]);
+    }
+    std::printf("    %d de %d comparações idênticas\n", same, total);
+    // Um cérebro com a saída NÃO zerada tem de mudar o bicho (o teste detecta se o cérebro estivesse desconectado).
+    {
+        Genome g = cases[1].g;  // quadrúpede
+        g.brainSpec = BrainSpec::complete();
+        brainInit(g.brainSpec, g.brain, 12, 5);
+        const BrainLayout L = g.brainSpec.layout();
+        Rng rr(4, 4);
+        for (int i = L.layers[L.outLayer].offW; i < L.total; ++i) g.brain[i] = rr.uniform(-0.5, 0.5);
+        Creature c1 = makeCreature(g, cases[1].grid, sp);
+        evaluateCreature(c1, sp, worlds[0].w, dur);
+        Creature c0 = makeCreature(cases[1].g, cases[1].grid, sp);
+        evaluateCreature(c0, sp, worlds[0].w, dur);
+        CHECK(hashPositions(*c1.body) != hashPositions(*c0.body), "um cérebro ativo deveria mudar o movimento");
+        double dmax = 0; for (double d : c1.brain->deltaNew()) dmax = std::max(dmax, std::fabs(d));
+        std::printf("    cérebro ativo (saída aleatória): |δ| máximo %.3f, decisões %d\n", dmax, c1.brain->decisions());
+        CHECK(dmax > 0.01, "o cérebro ativo deveria produzir δ não nulo");
+        // Determinismo: a mesma criatura duas vezes dá o mesmo hash.
+        Creature c2 = makeCreature(g, cases[1].grid, sp);
+        evaluateCreature(c2, sp, worlds[0].w, dur);
+        CHECK(hashPositions(*c1.body) == hashPositions(*c2.body), "o cérebro ativo é determinístico (duas execuções)");
+    }
+}
+
+// -----------------------------------------------------------------------------
+// T9: anti-trapaça e energia com o cérebro ativo
+// -----------------------------------------------------------------------------
+static void testBrainSafety() {
+    const int nBodies = static_cast<int>(envDouble("GENESE_T9_BODIES", 8));
+    const double dur = envDouble("GENESE_T9_DURATION", 6.0);
+    std::printf("[cérebro 5] T9: antitrapaça e balanço de energia com o cérebro ativo (%d corpos, %.0f s; GENESE_T9_BODIES/DURATION mudam)\n", nBodies, dur);
+    BodySpec bs; bs.resolution = static_cast<int>(envDouble("GENESE_T9_GRID", 8)); bs.minFill = 0.1;
+    SimParams sp; sp.speedRule = SpeedRule::V2;
+    TrackSpec cal = calibratedTrackSpec(); cal.mirror = true;
+    WorldParams world = trackWorld(21, cal); world.name = "track";
+    struct Item { Genome g; VoxelGrid grid; };
+    std::vector<Item> items;
+    Rng rng(99, 1);
+    InnovationTracker tr;
+    while (static_cast<int>(items.size()) < nBodies) {
+        Genome g = randomViableGenome(rng, tr, 3, false, bs, true);
+        items.push_back({g, expressBody(g, bs)});
+    }
+    const double scales[3] = {0.0, 0.3, 1.0};  // 0 = cego; 0,3 e 1,0 = pesos de saída aleatórios ~ N(0, escala·g)
+    std::vector<EvalResult> res(items.size() * 3);
+    std::atomic<size_t> next{0};
+    auto work = [&]() {
+        for (size_t j = next++; j < res.size(); j = next++) {
+            Genome g = items[j / 3].g;
+            const double sc = scales[j % 3];
+            if (sc > 0.0) {
+                g.brainSpec = BrainSpec::complete();
+                brainInit(g.brainSpec, g.brain, 99, j);
+                const BrainLayout L = g.brainSpec.layout();
+                Rng rr(77, j);
+                const BrainLayer& o = L.layers[L.outLayer];
+                for (int i = 0; i < o.nW + o.nB; ++i) g.brain[o.offW + i] = rr.uniform(-1.0, 1.0) * sc * std::sqrt(3.0 / o.fanIn);
+            }
+            Creature c = makeCreature(g, items[j / 3].grid, sp);
+            res[j] = evaluateCreature(c, sp, world, dur);
+        }
+    };
+    std::vector<std::thread> pool;
+    for (int t = 0; t < 3; ++t) pool.emplace_back(work);
+    for (auto& t : pool) t.join();
+    for (int k = 0; k < 3; ++k) {
+        int inval = 0, spikes = 0; double vmax = 0, comMax = 0, dist = 0;
+        for (size_t i = 0; i < items.size(); ++i) {
+            const EvalResult& r = res[i * 3 + k];
+            inval += !r.valid; spikes += r.spikeFrames > 0; vmax = std::max(vmax, r.maxSpeedSeen); comMax = std::max(comMax, r.maxComWindowSpeed);
+            dist += r.valid ? r.fitness : 0.0;
+        }
+        std::printf("    saída %s: inválidas %d/%zu, com picos > 25 m/s %d, vmax %.1f m/s, CM máx %.2f m/s, nota média %.3f m\n",
+                    k == 0 ? "ausente (cego) " : (k == 1 ? "aleatória 0,3 " : "aleatória 1,0 "), inval, items.size(), spikes, vmax, comMax, dist / items.size());
+    }
+    // O cérebro ativo não é um canal de energia grátis: o balanço E(t) − E(0) − W(t) (W = trabalho líquido exato dos músculos) mede a energia
+    // CRIADA pela numérica. Cego: 0,49 J no quadrúpede (0,4% de max E) e negativo na lagarta. Com cérebro de saída aleatória: escala 0,3
+    // (a "alta" do plano) tem de ficar em ≤ 1 J (dobro do cego) nas 3 sementes; as escalas 1,0 e 3,0 são só REPORTADAS (um caso do
+    // quadrúpede chega a ~3 J, 4,6% de max E: ver DIARIO e o relatório; pendência R7).
+    for (const char* nome : {"lagarta", "quadrupede"}) {
+        for (double sc : {0.3, 1.0}) {
+            double worstAll = -1e300, pctAll = 0.0;
+            for (int seed = 0; seed < 3; ++seed) {
+                Genome g;
+                g.brainSpec = BrainSpec::complete();
+                brainInit(g.brainSpec, g.brain, 3, seed);
+                const BrainLayout L = g.brainSpec.layout();
+                Rng rr(8, seed);
+                const BrainLayer& o = L.layers[L.outLayer];
+                for (int i = 0; i < o.nW + o.nB; ++i) g.brain[o.offW + i] = rr.uniform(-1.0, 1.0) * sc * std::sqrt(3.0 / o.fanIn);
+                WorldParams w = obstacleWorld(-1, 0.0);
+                Creature c = makeCreature(g, presets::byName(nome), sp);
+                c.body->enableNetWorkAccounting();
+                int frame = 0;
+                for (; frame < 30; ++frame) { c.brain->beforeFrame(*c.body, w.terrain.get(), frame, sp.substeps); c.body->stepFrame(w); }
+                const double e0 = totalEnergy(*c.body, w.gravity), w0 = c.body->muscleNetWork();
+                double emax = e0, worst = -1e300;
+                for (int f = 0; f < 480; ++f, ++frame) {
+                    c.brain->beforeFrame(*c.body, w.terrain.get(), frame, sp.substeps);
+                    c.body->stepFrame(w);
+                    const double e = totalEnergy(*c.body, w.gravity);
+                    emax = std::max(emax, e);
+                    worst = std::max(worst, e - e0 - (c.body->muscleNetWork() - w0));
+                }
+                worstAll = std::max(worstAll, worst);
+                pctAll = std::max(pctAll, 100.0 * worst / emax);
+            }
+            std::printf("    energia criada com cérebro ativo (saída %.1f), %-10s, 3 sementes: pior pico %.3f J (%.3f%% de max E)\n", sc, nome, worstAll, pctAll);
+            if (sc == 0.3) CHECK(worstAll <= 1.0, "%s: energia criada com o cérebro ativo (escala 0,3): %.3f J > 1 J", nome, worstAll);
+        }
+    }
+}
+
 // -----------------------------------------------------------------------------
 
 /// Só roda os testes cujo nome contém algum dos argumentos da linha de comando (sem argumentos: todos).
@@ -1792,6 +2426,11 @@ int main(int argc, char** argv) {
     if (want("testInvalidByReason")) testInvalidByReason();
     if (want("testMirrorTrack")) testMirrorTrack();
     if (want("testSpeedV2")) testSpeedV2();
+    if (want("testBrainMath")) testBrainMath();
+    if (want("testBrainGenome")) testBrainGenome();
+    if (want("testBrainSenses")) testBrainSenses();
+    if (want("testBrainMute")) testBrainMute();
+    if (want("testBrainSafety")) testBrainSafety();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

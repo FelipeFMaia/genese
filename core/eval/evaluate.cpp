@@ -33,8 +33,8 @@ void recordFrame(const SoftBody& body, Recorder& rec) {
 // ordem de operações (por isso o resultado é idêntico bit a bit ao de antes).
 // -----------------------------------------------------------------------------
 Evaluation::Evaluation(SoftBody& body, const SimParams& params, const WorldParams& world, double duration,
-                       Recorder* rec)
-    : body_(body), params_(params), world_(world), rec_(rec) {
+                       Recorder* rec, BrainRuntime* brain)
+    : body_(body), params_(params), world_(world), rec_(rec), brain_(brain) {
     if (body.numVoxels() == 0) {
         r_.valid = false;
         r_.reason = "corpo vazio";
@@ -60,6 +60,9 @@ bool Evaluation::step() {
     constexpr double kContactHeight = 1e-4;  // ponto a menos de 0,1 mm do chão = tocando
     const std::vector<double>& mass = body_.masses();
 
+    // CÉREBRO (nível 2): decide no INÍCIO de cada período (frame_ = quadros já feitos), antes de o corpo andar, e o δ de cada
+    // músculo é interpolado entre a decisão anterior e esta ao longo dos period·substeps sub-passos (BrainRuntime::beforeFrame).
+    if (brain_) brain_->beforeFrame(body_, world_.terrain.get(), frame_, params_.substeps);
     const int f = ++frame_;
     body_.stepFrame(world_);
     r_.frames = f;
@@ -193,8 +196,8 @@ EvalResult Evaluation::finish() const {
 }
 
 EvalResult evaluate(SoftBody& body, const SimParams& params, const WorldParams& world, double duration,
-                    Recorder* rec) {
-    Evaluation ev(body, params, world, duration, rec);
+                    Recorder* rec, BrainRuntime* brain) {
+    Evaluation ev(body, params, world, duration, rec, brain);
     while (ev.step()) {
     }
     return ev.finish();

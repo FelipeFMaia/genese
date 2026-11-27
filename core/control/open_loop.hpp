@@ -39,6 +39,19 @@ struct OpenLoopController {
 
     /// Escala do tamanho de repouso do músculo: 1 + A·s.
     double scale(double t, double phase) const { return 1.0 + amplitude * activation(t, phase); }
+
+    /// Escala com a correção do CÉREBRO (controle de nível 2, docs/PLANO_SENTIDOS_2026-11-27.md §3.1):
+    ///      s = 1 + A · rampa(t) · clip( sen(2π f t + φ) + δ,  min(−1, sen),  max(1, sen) )
+    /// Como |δ| ≤ 2, o cérebro alcança qualquer contração em [−A, +A] (autoridade total), mas NUNCA mais que o músculo do bicho
+    /// cego (o clip mantém a deformação em ±A). Os limites usam o próprio seno para que, com δ = 0, o clip não altere o valor
+    /// (nem por 1 ulp): com δ = +0, o resultado é bit a bit o de scale(). A rampa multiplica tudo (o cérebro não age no assentamento).
+    double scaleWithDelta(double t, double phase, double delta) const {
+        const double sn = det::sin(det::TWO_PI * frequency * t + phase);
+        const double lo = sn < -1.0 ? sn : -1.0, hi = sn > 1.0 ? sn : 1.0;
+        const double v = sn + delta;
+        const double c = v < lo ? lo : (v > hi ? hi : v);
+        return 1.0 + amplitude * (ramp(t) * c);
+    }
 };
 
 }  // namespace genese
