@@ -18,6 +18,7 @@
 
 #include "genome/cppn.hpp"
 #include "physics_gpu.cuh"
+#include "brain_gpu.cuh"
 
 namespace genese::gpu {
 
@@ -64,20 +65,27 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
     std::vector<SoftBody::Topology> tops;
     std::vector<OpenLoopController> ctrls;
     std::vector<const Terrain*> terrainsC;  // terreno de cada criatura simulada
+    std::vector<const Genome*> genomesC;    // genoma de cada criatura simulada (o cérebro, se tiver, vai na GPU)
     tops.reserve(N);
     for (size_t k = 0; k < inds.size(); ++k)
         for (size_t r = 0; r < R; ++r) {
-            ctrls.push_back(controllerFor(inds[k]->genome, cfg.sim));
+            ctrls.push_back(controllerOfGenome(inds[k]->genome, cfg.sim));  // o cérebro (se houver) é tratado por DeviceBrain, abaixo
             if (r > 0) {  // réplica perturbada: +, −, +, −... × ceil(r/2) × delta, na frequência do ritmo
                 const double mag = static_cast<double>((r + 1) / 2) * cfg.gpuReplicaDelta;
                 ctrls.back().frequency *= 1.0 + ((r % 2 == 1) ? mag : -mag);
             }
             tops.push_back(SoftBody(grids[k], cfg.sim, ctrls.back()).exportTopology());
             terrainsC.push_back(terrains[k]);
+            genomesC.push_back(&inds[k]->genome);
         }
     DeviceBatch<float> db;
     db.build(tops, ctrls);
     db.uploadTerrains(terrainsC);  // um perfil por criatura (nenhum = chão plano, caminho antigo)
+    // CÉREBRO (controle de nível 2): um kernel separado, em double, lançado no início de cada período (gpu/brain_gpu.cuh). Sem nenhum
+    // bicho com cérebro no lote, nada disto existe e o caminho é o de sempre.
+    genese_gpu::DeviceBrain brain;
+    brain.build(db, tops, genomesC);
+    if (brain.any && genese_gpu::brainSharedBytes(brain.spec) > 47 * 1024) throw std::runtime_error("cérebro grande demais para a memória compartilhada");
     db.b.recenter = 1;
     Common P = genese_gpu::commonFrom(cfg.sim, cfg.world, ctrls[0]);
     // Margem de segurança: a GPU (float) é 15% MAIS rigorosa que a CPU (double) no
@@ -119,6 +127,8 @@ void simulateChunk(const std::vector<Individual*>& inds, const std::vector<Voxel
         P.startPath = f == settleFrames ? 1 : 0;
         P.windowEnd = (f > settleFrames && (f - settleFrames) % winFrames == 0) ? 1 : 0;
         P.doFeet = (f > settleFrames && (f - settleFrames) % 2 == 0) ? 1 : 0;
+        brain.frameParams(P, f, cfg.sim.substeps);
+        if (brain.decidesAt(f)) brain.decide(db);  // o cérebro decide ANTES do quadro, na mesma fila da física
         genese_gpu::stepFrameGatherKernel<float><<<db.b.n, kThreads, shm>>>(db.b, P);
         CUDA_OK(cudaGetLastError());
         // Fila curta: a cada 32 quadros, esperamos a GPU (dormindo, ver available()).

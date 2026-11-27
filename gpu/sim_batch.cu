@@ -51,6 +51,8 @@
 #include "physics/soft_body.hpp"
 
 #include "physics_gpu.cuh"
+#include "brain_gpu.cuh"
+#include "eval/creature.hpp"
 
 using namespace genese;
 using namespace genese_gpu;
@@ -88,19 +90,27 @@ static uint64_t hashPositions(const Vec3* p, size_t n) {
 /// Roda `frames` quadros na GPU; devolve as distâncias (centro de massa entre o quadro
 /// de assentamento e o último, como em evaluate.cpp) e o tempo de GPU em segundos.
 template <typename T>
-static double runGpu(DeviceBatch<T>& db, const Common& P, int frames, int settleFrames, int threads,
-                     std::vector<double>* dist, std::vector<Vec3>* finalPos, int mode = 0) {
+static double runGpu(DeviceBatch<T>& db, const Common& P0, int frames, int settleFrames, int threads,
+                     std::vector<double>* dist, std::vector<Vec3>* finalPos, int mode = 0, DeviceBrain* brain = nullptr,
+                     int substeps = 40) {
     // mode: 0 = por mola (bit a bit com a CPU em double), 1 = por voxel, 2 = cada ponto calcula a sua força
     std::vector<Vec3> comStart(db.b.n);
     cudaEvent_t e0, e1;
     CUDA_OK(cudaEventCreate(&e0));
     CUDA_OK(cudaEventCreate(&e1));
     double gpuSeconds = 0.0;
+    int fcount = 0;  // quadros já lançados (1-based no início de cada quadro): o cérebro decide a cada `period` quadros
     auto runFrames = [&](int k) {
         CUDA_OK(cudaEventRecord(e0));
         const size_t shm = db.maxPoints * sizeof(V3<T>);
         const size_t shmGather = 2 * db.maxPoints * sizeof(V3<T>) + db.maxVoxels * 8 * sizeof(unsigned short);
         for (int f = 0; f < k; ++f) {
+            ++fcount;
+            Common P = P0;
+            if (brain) {  // CÉREBRO: o kernel separado, ANTES do quadro, na mesma fila da física
+                brain->frameParams(P, fcount, substeps);
+                if (brain->decidesAt(fcount)) brain->decide(db);
+            }
             if (mode == 2) stepFrameGatherKernel<T><<<db.b.n, threads, shmGather>>>(db.b, P);
             else if (mode == 1) stepFrameElementKernel<T><<<db.b.n, threads, shm>>>(db.b, P);
             else stepFrameKernel<T><<<db.b.n, threads, shm>>>(db.b, P);
@@ -136,6 +146,8 @@ int main(int argc, char** argv) {
     uint64_t trackSeed = 0;   // --track-seed N: chão = pista com obstáculos gerada pela semente N (0 = planície)
     bool cppnBodies = false;  // --cppn: corpos de CPPNs aleatórias viáveis (como a geração 0 da evolução)
     double wallScale = -1.0;  // --wall-friction-scale F (< 0 = não dado): WorldParams::wallFrictionScale na CPU e na GPU
+    bool muteTest = false;    // --mute-test: T3 na GPU (cérebro MUDO = cego, bit a bit, em double e em float); os genomas do --genomes precisam ter cérebro mudo
+    bool brainMath = false;   // --brain-math: confere bsin/bexp/btanh (brain_math.hpp) na GPU contra det:: no hospedeiro e sai
     std::string configPath;   // --config runs/X/config.txt: o TrackSpec (e se é plano) da rodada, para o --track-seed
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--batch") && i + 1 < argc) batch = std::atoi(argv[++i]);
@@ -144,9 +156,42 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--no-double")) skipDouble = true;
         else if (!std::strcmp(argv[i], "--genomes") && i + 1 < argc) genomesFile = argv[++i];
         else if (!std::strcmp(argv[i], "--cppn")) cppnBodies = true;
+        else if (!std::strcmp(argv[i], "--brain-math")) brainMath = true;
+        else if (!std::strcmp(argv[i], "--mute-test")) muteTest = true;
         else if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc) trackSeed = std::strtoull(argv[++i], nullptr, 10);
         else if (!std::strcmp(argv[i], "--config") && i + 1 < argc) configPath = argv[++i];
         else if (!std::strcmp(argv[i], "--wall-friction-scale") && i + 1 < argc) wallScale = std::atof(argv[++i]);  // atrito de parede (padrão: o do config ou 1,0)
+    }
+    if (brainMath) {
+        // T1 na GPU: as cópias de det::sin/exp/tanh do cérebro, rodando em dispositivo (--fmad=false), dão os MESMOS bits que det:: no hospedeiro.
+        std::vector<double> in;
+        Rng r(2024, 5);
+        for (int i = 0; i < 1000000; ++i) in.push_back(r.uniform(-30.0, 30.0));
+        for (int i = 0; i < 100000; ++i) in.push_back(r.uniform(-800.0, 800.0));
+        for (double x : {0.0, -0.0, 1e-300, -1e-300, 20.0, -20.0, 20.000000001, -20.000000001, 709.0, -709.0, 709.7, -745.0, -746.0, 1e-18, 0.5, -0.5,
+                         1.0, -1.0, 700.0, 1e5, -1e5, 3.0e8, -3.0e8})
+            in.push_back(x);
+        const int n = static_cast<int>(in.size());
+        double *dIn, *dS, *dE, *dT;
+        CUDA_OK(cudaMalloc(&dIn, n * sizeof(double))); CUDA_OK(cudaMalloc(&dS, n * sizeof(double)));
+        CUDA_OK(cudaMalloc(&dE, n * sizeof(double))); CUDA_OK(cudaMalloc(&dT, n * sizeof(double)));
+        CUDA_OK(cudaMemcpy(dIn, in.data(), n * sizeof(double), cudaMemcpyHostToDevice));
+        brainMathKernel<<<(n + 255) / 256, 256>>>(dIn, dS, dE, dT, n);
+        CUDA_OK(cudaGetLastError());
+        std::vector<double> hs(n), he(n), ht(n);
+        CUDA_OK(cudaMemcpy(hs.data(), dS, n * sizeof(double), cudaMemcpyDeviceToHost));
+        CUDA_OK(cudaMemcpy(he.data(), dE, n * sizeof(double), cudaMemcpyDeviceToHost));
+        CUDA_OK(cudaMemcpy(ht.data(), dT, n * sizeof(double), cudaMemcpyDeviceToHost));
+        long dS_ = 0, dE_ = 0, dT_ = 0;
+        auto same = [](double a, double b) { return std::memcmp(&a, &b, sizeof a) == 0; };
+        for (int i = 0; i < n; ++i) {
+            dS_ += !same(hs[i], det::sin(in[i]));
+            dE_ += !same(he[i], det::exp(in[i]));
+            dT_ += !same(ht[i], det::tanh(in[i]));
+        }
+        std::printf("brain-math na GPU: %d entradas; diferenças bit a bit contra det:: -> sin %ld, exp %ld, tanh %ld\n", n, dS_, dE_, dT_);
+        std::printf(dS_ + dE_ + dT_ == 0 ? "IDÊNTICO bit a bit\n" : "DIFERE\n");
+        return dS_ + dE_ + dT_ == 0 ? 0 : 1;
     }
     cudaDeviceProp prop{};
     CUDA_OK(cudaGetDeviceProperties(&prop, 0));
@@ -173,6 +218,8 @@ int main(int argc, char** argv) {
     std::vector<SoftBody::Topology> tops;
     std::vector<OpenLoopController> ctrls;
     std::vector<VoxelGrid> grids;
+    std::vector<Genome> genomesRead;                  // genomas lidos (com ou sem cérebro)
+    std::vector<const Genome*> gens;         // genoma de cada criatura do lote (nullptr = corpo aleatório sem genoma)
     if (!genomesFile.empty()) {
         // Criaturas evoluídas: cada linha do .jsonl tem um "genome" (formato do genese-evolve).
         std::ifstream f(genomesFile);
@@ -180,19 +227,19 @@ int main(int argc, char** argv) {
         BodySpec spec;
         spec.resolution = 10;
         if (!configPath.empty()) spec = fromRun.body;  // o corpo como a rodada o expressou (ver acima)
-        std::vector<Genome> gs;
         while (std::getline(f, line)) {
             const size_t gpos = line.find("\"genome\":");
             Genome g;
-            if (gpos != std::string::npos && Genome::fromJson(line.substr(gpos + 9), g)) gs.push_back(g);
+            if (gpos != std::string::npos && Genome::fromJson(line.substr(gpos + 9), g)) genomesRead.push_back(g);
         }
-        for (int c = 0; c < batch && !gs.empty(); ++c) {
-            const Genome& g = gs[gs.size() - 1 - (c % gs.size())];  // dos mais recentes para trás
+        for (int c = 0; c < batch && !genomesRead.empty(); ++c) {
+            const Genome& g = genomesRead[genomesRead.size() - 1 - (c % genomesRead.size())];  // dos mais recentes para trás
             VoxelGrid body = expressBody(g, spec);
             if (body.countFilled() == 0) continue;
             grids.push_back(body);
-            ctrls.push_back(controllerFor(g, sp));
+            ctrls.push_back(controllerOfGenome(g, sp));  // o cérebro (se houver) vai por DeviceBrain / BrainRuntime
             tops.push_back(SoftBody(grids.back(), sp, ctrls.back()).exportTopology());
+            gens.push_back(&g);
         }
         batch = static_cast<int>(grids.size());
         std::printf("%d criaturas evoluídas de %s\n", batch, genomesFile.c_str());
@@ -204,7 +251,7 @@ int main(int argc, char** argv) {
         for (int c = 0; c < batch; ++c) {
             const Genome g = randomViableGenome(rng, tr, 3, true, spec);
             grids.push_back(expressBody(g, spec));
-            ctrls.push_back(controllerFor(g, sp));
+            ctrls.push_back(controllerOfGenome(g, sp));
             tops.push_back(SoftBody(grids.back(), sp, ctrls.back()).exportTopology());
         }
     } else {
@@ -217,9 +264,53 @@ int main(int argc, char** argv) {
             tops.push_back(SoftBody(grids.back(), sp, ctrl).exportTopology());
         }
     }
+    if (gens.size() != tops.size()) gens.assign(tops.size(), nullptr);  // corpos aleatórios e CPPNs sem cérebro: cegos
     const Common P = commonFrom(sp, w, ctrls[0]);
     std::printf("Lote: %d criaturas 10³ (~%zu pontos e ~%zu molas cada), %.0f s simulados (%d quadros)\n\n", batch,
                 tops[0].x.size(), tops[0].springA.size(), seconds, frames);
+
+    if (muteTest) {
+        // T3 na GPU: o MESMO lote simulado sem cérebro (genomas tratados como cegos) e com o cérebro (mudo) tem de terminar com as MESMAS posições,
+        // bit a bit: em double (formulação por mola, a que bate com a CPU) e em float (cada-ponto com coordenadas locais, a da evolução).
+        double lastGpuSeconds = 0.0;  // tempo de GPU do último runOne (T8: custo do cérebro)
+        auto runOne = [&](auto tag, bool useBrain, int mode, bool recenter) {
+            using T = decltype(tag);
+            DeviceBatch<T> db;
+            db.build(tops, ctrls);
+            terr(db);
+            if (recenter) db.b.recenter = 1;
+            DeviceBrain br;
+            br.build(db, tops, useBrain ? gens : std::vector<const Genome*>(gens.size(), nullptr));
+            if (useBrain && !br.any) { std::fprintf(stderr, "--mute-test: nenhum genoma tem cérebro\n"); std::exit(2); }
+            std::vector<Vec3> pos;
+            lastGpuSeconds = runGpu(db, P, frames, settleFrames, threads, nullptr, &pos, mode, &br, sp.substeps);
+            std::vector<uint64_t> h;
+            for (int c = 0; c < db.b.n; ++c) h.push_back(hashPositions(pos.data() + db.pOff[c], db.pOff[c + 1] - db.pOff[c]));
+            return h;
+        };
+        uploadPairTable(sp.voxelSize);
+        int bad = 0;
+        for (int variant = 0; variant < 2; ++variant) {
+            const std::vector<uint64_t> blind = variant == 0 ? runOne(double{}, false, 0, false) : runOne(float{}, false, 2, true);
+            const std::vector<uint64_t> mute = variant == 0 ? runOne(double{}, true, 0, false) : runOne(float{}, true, 2, true);
+            int same = 0;
+            for (size_t c = 0; c < blind.size(); ++c) same += blind[c] == mute[c];
+            bad += static_cast<int>(blind.size()) - same;
+            std::printf("T3 GPU %s: %d/%zu criaturas com o cérebro MUDO idênticas às cegas (hash das posições finais)%s\n",
+                        variant == 0 ? "double (por mola)" : "float (cada-ponto, coordenadas locais)", same, blind.size(),
+                        same == static_cast<int>(blind.size()) ? "  IDÊNTICO bit a bit" : "  DIFERE");
+        }
+        // T8: custo do cérebro na GPU (float, cada-ponto, o caminho da evolução), no MESMO lote, alternando cego e com cérebro (3 repetições).
+        {
+            double tb = 0, tc = 0;
+            for (int rep = 0; rep < 3; ++rep) {
+                runOne(float{}, false, 2, true); tb += lastGpuSeconds;
+                runOne(float{}, true, 2, true); tc += lastGpuSeconds;
+            }
+            std::printf("T8 GPU float, lote de %zu criaturas, 20 s: cego %.2f s, com cérebro %.2f s por lote (média de 3): %+.1f%%\n", tops.size(), tb / 3, tc / 3, 100.0 * (tc - tb) / tb);
+        }
+        return bad == 0 ? 0 : 1;
+    }
 
     // ---- 1) CPU: referência (as primeiras criaturas; 1 thread) ----
     int nCpuWanted = 4;
@@ -229,31 +320,30 @@ int main(int argc, char** argv) {
     std::vector<double> cpuDist(nCpu);
     std::vector<uint64_t> cpuHash(nCpu);
     const auto t0 = std::chrono::steady_clock::now();
-    for (int c = 0; c < nCpu; ++c) {
-        SoftBody body(grids[c], sp, ctrls[c]);
+    // A simulação de referência na CPU de uma criatura; com cérebro, o protocolo de quadro é o da Evaluation (beforeFrame ANTES do quadro).
+    auto cpuRun = [&](int c, const OpenLoopController& ctrl, uint64_t* hash) {
+        SoftBody body(grids[c], sp, ctrl);
+        std::unique_ptr<BrainRuntime> brain;
+        if (gens[c] && gens[c]->hasBrain())
+            brain = std::make_unique<BrainRuntime>(gens[c]->brainSpec, gens[c]->brain, BrainStatic::build(body.exportTopology()), ctrl.frequency);
         Vec3 cs;
         for (int f = 1; f <= frames; ++f) {
+            if (brain) brain->beforeFrame(body, w.terrain.get(), f - 1, sp.substeps);
             body.stepFrame(w);
             if (f == settleFrames) cs = body.centerOfMass();
         }
         const Vec3 ce = body.centerOfMass();
-        cpuDist[c] = std::sqrt((ce.x - cs.x) * (ce.x - cs.x) + (ce.z - cs.z) * (ce.z - cs.z));
-        cpuHash[c] = hashPositions(body.positions().data(), body.positions().size());
-    }
+        if (hash) *hash = hashPositions(body.positions().data(), body.positions().size());
+        return std::sqrt((ce.x - cs.x) * (ce.x - cs.x) + (ce.z - cs.z) * (ce.z - cs.z));
+    };
+    for (int c = 0; c < nCpu; ++c) cpuDist[c] = cpuRun(c, ctrls[c], &cpuHash[c]);
     // Régua do caos: a MESMA criatura na CPU com a frequência mudada em 1 parte em 10⁷.
     // Se o float da GPU errar tanto quanto isso, a diferença é do caos, não da GPU.
     std::vector<double> cpuDistPert(nCpu);
     for (int c = 0; c < nCpu; ++c) {
         OpenLoopController cp = ctrls[c];
         cp.frequency *= 1.0 + 1e-7;
-        SoftBody body(grids[c], sp, cp);
-        Vec3 cs;
-        for (int f = 1; f <= frames; ++f) {
-            body.stepFrame(w);
-            if (f == settleFrames) cs = body.centerOfMass();
-        }
-        const Vec3 ce = body.centerOfMass();
-        cpuDistPert[c] = std::sqrt((ce.x - cs.x) * (ce.x - cs.x) + (ce.z - cs.z) * (ce.z - cs.z));
+        cpuDistPert[c] = cpuRun(c, cp, nullptr);
     }
     const double cpuPer = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / nCpu;
     std::printf("CPU (1 thread): %.2f s por criatura\n", cpuPer);
@@ -265,9 +355,11 @@ int main(int argc, char** argv) {
         std::vector<OpenLoopController> subc(ctrls.begin(), ctrls.begin() + nCpu);
         dbd.build(sub, subc);
         terr(dbd);
+        DeviceBrain brainD;
+        brainD.build(dbd, sub, std::vector<const Genome*>(gens.begin(), gens.begin() + nCpu));
         std::vector<double> dist;
         std::vector<Vec3> pos;
-        const double gs = runGpu(dbd, P, frames, settleFrames, threads, &dist, &pos);
+        const double gs = runGpu(dbd, P, frames, settleFrames, threads, &dist, &pos, 0, &brainD, sp.substeps);
         int same = 0;
         for (int c = 0; c < nCpu; ++c) {
             const uint64_t hg = hashPositions(pos.data() + dbd.pOff[c], dbd.pOff[c + 1] - dbd.pOff[c]);
@@ -282,8 +374,10 @@ int main(int argc, char** argv) {
     DeviceBatch<float> dbf;
     dbf.build(tops, ctrls);
     terr(dbf);
+    DeviceBrain brainF;
+    brainF.build(dbf, tops, gens);
     std::vector<double> distF;
-    const double gsF = runGpu(dbf, P, frames, settleFrames, threads, &distF, nullptr);
+    const double gsF = runGpu(dbf, P, frames, settleFrames, threads, &distF, nullptr, 0, &brainF, sp.substeps);
     for (int c = 0; c < nCpu; ++c)
         std::printf("  criatura %d: CPU %.4f m | GPU float %.4f m (diferença %+.1f%%)\n", c, cpuDist[c], distF[c],
                     100.0 * (distF[c] - cpuDist[c]) / std::max(1e-9, cpuDist[c]));
@@ -292,16 +386,20 @@ int main(int argc, char** argv) {
     DeviceBatch<float> dbe;
     dbe.build(tops, ctrls);
     terr(dbe);
+    DeviceBrain brainE;
+    brainE.build(dbe, tops, gens);
     std::vector<double> distE;
-    const double gsE = runGpu(dbe, P, frames, settleFrames, threads, &distE, nullptr, 1);
+    const double gsE = runGpu(dbe, P, frames, settleFrames, threads, &distE, nullptr, 1, &brainE, sp.substeps);
     {
         DeviceBatch<double> dbed;
         std::vector<SoftBody::Topology> sub(tops.begin(), tops.begin() + nCpu);
         std::vector<OpenLoopController> subc(ctrls.begin(), ctrls.begin() + nCpu);
         dbed.build(sub, subc);
         terr(dbed);
+        DeviceBrain brainED;
+        brainED.build(dbed, sub, std::vector<const Genome*>(gens.begin(), gens.begin() + nCpu));
         std::vector<double> distED;
-        runGpu(dbed, P, frames, settleFrames, threads, &distED, nullptr, 1);
+        runGpu(dbed, P, frames, settleFrames, threads, &distED, nullptr, 1, &brainED, sp.substeps);
         for (int c = 0; c < nCpu; ++c)
             std::printf("  criatura %d: CPU %.4f m | por voxel double %.4f m (%+.2f%%) | por voxel float %.4f m (%+.1f%%)\n", c,
                         cpuDist[c], distED[c], 100.0 * (distED[c] - cpuDist[c]) / std::max(1e-9, cpuDist[c]), distE[c],
@@ -315,14 +413,18 @@ int main(int argc, char** argv) {
     DeviceBatch<float> dbg;
     dbg.build(tops, ctrls);
     terr(dbg);
+    DeviceBrain brainG;
+    brainG.build(dbg, tops, gens);
     std::vector<double> distG;
-    const double gsG = runGpu(dbg, P, frames, settleFrames, threads, &distG, nullptr, 2);
+    const double gsG = runGpu(dbg, P, frames, settleFrames, threads, &distG, nullptr, 2, &brainG, sp.substeps);
     DeviceBatch<float> dbgr;  // o mesmo, com coordenadas locais
     dbgr.build(tops, ctrls);
     terr(dbgr);
     dbgr.b.recenter = 1;
+    DeviceBrain brainGR;
+    brainGR.build(dbgr, tops, gens);
     std::vector<double> distGR;
-    const double gsGR = runGpu(dbgr, P, frames, settleFrames, threads, &distGR, nullptr, 2);
+    const double gsGR = runGpu(dbgr, P, frames, settleFrames, threads, &distGR, nullptr, 2, &brainGR, sp.substeps);
     // Em double, as duas cópias das posições + os índices dos cantos passam do limite de
     // 48 KB de memória compartilhada por bloco da GTX 1050 (Pascal) quando a criatura é
     // grande. Então a conferência em double só roda se couber; a float é comparada com a
@@ -335,7 +437,9 @@ int main(int argc, char** argv) {
         std::vector<OpenLoopController> subc(ctrls.begin(), ctrls.begin() + nCpu);
         dbgd.build(sub, subc);
         terr(dbgd);
-        runGpu(dbgd, P, frames, settleFrames, threads, &distGD, nullptr, 2);
+        DeviceBrain brainGD;
+        brainGD.build(dbgd, sub, std::vector<const Genome*>(gens.begin(), gens.begin() + nCpu));
+        runGpu(dbgd, P, frames, settleFrames, threads, &distGD, nullptr, 2, &brainGD, sp.substeps);
     }
     for (int c = 0; c < nCpu; ++c) {
         std::printf("  criatura %d: CPU %.4f m | CPU c/ freq.×(1+10⁻⁷) %.4f m (%+.1f%%) | cada-ponto float %.4f m (%+.1f%%)", c,

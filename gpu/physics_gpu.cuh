@@ -128,6 +128,9 @@ struct Batch {
     double* muscleScale;
     const double *freq, *amp;  // por criatura
     double* time;              // por criatura
+    // CÉREBRO (controle de nível 2): correção de atuação δ de cada músculo (um por músculo, mesma indexação de muscleScale), a da decisão
+    // anterior e a nova. nullptr = o músculo de sempre (o caminho cego, o mesmo código de antes). Escritos por brainKernel (brain_gpu.cuh).
+    const double *deltaOld, *deltaNew;
     // COORDENADAS LOCAIS (só no kernel cada-ponto): a criatura é trazida de volta para
     // perto da origem a cada quadro, e o deslocamento acumulado fica aqui, em double.
     double *offX, *offZ;       // por criatura
@@ -174,8 +177,36 @@ struct Common {
     double spikeSpeed2 = 1e60;
     int windowEnd = 0;           ///< 1 = este quadro fecha uma janela de velocidade do centro de massa
     double winSeconds = 0.5, comMaxSpeed = 1e30;
+    int brainSub0 = 0;           ///< cérebro: índice do 1º sub-passo deste quadro dentro do período do cérebro
+    int brainTotal = 1;          ///< cérebro: sub-passos do período inteiro (period × substeps)
     double wallScale = 1.0;      ///< WorldParams::wallFrictionScale: fator sobre μs e μk no contato de LADO com o terreno (1,0 = como sempre)
 };
+
+/// Escala do músculo com a correção δ do cérebro: cópia de OpenLoopController::scaleWithDelta (core/control/open_loop.hpp), em double.
+__device__ double muscleScaleAtDelta(double t, double phase, double freq, double amp, double settle, double rampT, double delta) {
+    double ramp;
+    if (t <= settle) ramp = 0.0;
+    else {
+        const double u = (t - settle) / rampT;
+        ramp = (u >= 1.0) ? 1.0 : u * u * (3.0 - 2.0 * u);
+    }
+    const double TWO_PI = 6.28318530717958647692;
+    const double sn = detSin(TWO_PI * freq * t + phase);
+    const double lo = sn < -1.0 ? sn : -1.0, hi = sn > 1.0 ? sn : 1.0;
+    const double v = sn + delta;
+    const double c = v < lo ? lo : (v > hi ? hi : v);
+    return 1.0 + amp * (ramp * c);
+}
+
+/// Escala do músculo k da criatura b no sub-passo s do quadro: o músculo de sempre (sem cérebro) ou, com cérebro, com o δ interpolado
+/// linearmente entre a decisão anterior e a nova (a mesma conta de SoftBody::updateMuscleScales: frac = (sub0 + s + 1)/total).
+template <typename T>
+__device__ __forceinline__ double muscleScaleB(const Batch<T>& B, const Common& P, int b, int m0, int k, double tEnd, int s) {
+    if (!B.deltaNew) return muscleScaleAt(tEnd, B.musclePhase[m0 + k], B.freq[b], B.amp[b], P.settle, P.rampT);
+    const double frac = static_cast<double>(P.brainSub0 + s + 1) / static_cast<double>(P.brainTotal);
+    const double d = B.deltaOld[m0 + k] + (B.deltaNew[m0 + k] - B.deltaOld[m0 + k]) * frac;
+    return muscleScaleAtDelta(tEnd, B.musclePhase[m0 + k], B.freq[b], B.amp[b], P.settle, P.rampT, d);
+}
 
 // -----------------------------------------------------------------------------
 // CONTATO COM O CHÃO: plano y = 0 (como sempre) ou perfil de altura H(x) (terreno).
@@ -362,7 +393,7 @@ __global__ void stepFrameKernel(Batch<T> B, Common P) {
         __syncthreads();
         // (2) Músculos: escala de cada um no instante final do sub-passo...
         for (int k = tid; k < nm; k += nt)
-            B.muscleScale[m0 + k] = muscleScaleAt(tEnd, B.musclePhase[m0 + k], B.freq[b], B.amp[b], P.settle, P.rampT);
+            B.muscleScale[m0 + k] = muscleScaleB(B, P, b, m0, k, tEnd, s);
         __syncthreads();
         // ...e o novo comprimento de repouso das molas que encostam em músculo.
         for (int q = tid; q < nms; q += nt) {
@@ -484,7 +515,7 @@ __global__ void stepFrameElementKernel(Batch<T> B, Common P) {
             if (P.iters > 1) xPred[i] = x[i];
         }
         for (int k = tid; k < nm; k += nt)
-            B.muscleScale[m0 + k] = muscleScaleAt(tEnd, B.musclePhase[m0 + k], B.freq[b], B.amp[b], P.settle, P.rampT);
+            B.muscleScale[m0 + k] = muscleScaleB(B, P, b, m0, k, tEnd, s);
         __syncthreads();
         for (int it = 0; it < P.iters; ++it) {
             // (a) Cada voxel: 28 molas próprias + volume → 8 forças.
@@ -648,7 +679,7 @@ __global__ void __launch_bounds__(256) stepFrameGatherKernel(Batch<T> B, Common 
             xPred[i] = x[i];
         }
         for (int k = tid; k < nm; k += nt)
-            B.muscleScale[m0 + k] = muscleScaleAt(tEnd, B.musclePhase[m0 + k], B.freq[b], B.amp[b], P.settle, P.rampT);
+            B.muscleScale[m0 + k] = muscleScaleB(B, P, b, m0, k, tEnd, s);
         __syncthreads();
         for (int it = 0; it < P.iters; ++it) {
             for (int i = tid; i < np; i += nt) {
@@ -899,6 +930,7 @@ struct DeviceBatch {
         b.pointVoxelBegin = upload(pvb); b.pointVoxels = upload(pv);
         b.musclePhase = upload(mph); b.muscleScale = upload(msc);
         b.freq = upload(fr); b.amp = upload(am);
+        b.deltaOld = nullptr; b.deltaNew = nullptr;  // sem cérebro (DeviceBrain::attach liga)
         b.time = upload(std::vector<double>(n, 0.0));
         b.offX = upload(std::vector<double>(n, 0.0));
         b.offZ = upload(std::vector<double>(n, 0.0));
