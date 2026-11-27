@@ -416,3 +416,72 @@ Todos [VERIFICADO: CSVs de `runs/terreno_analise/s12/`; a pista 5 também pelo W
 4. **Orquestrador:** o site deve mostrar o recordista 6174, que está fora da régua, mas é o bicho mais impressionante do TR? Eu incluí, com a origem declarada.
 5. **Felipe:** o TR é lento em qualquer chão (3,5 m no plano). Para uma "corrida com obstáculos" vistosa no site, talvez valha uma pista mais fácil só para a demonstração.
    - Seria uma escolha editorial e declarada, sem mexer no experimento.
+
+
+## Apêndice (27/11): saída bruta da análise automática das sementes 12, 13 e 14
+
+> Copiada sem edição de `runs/terreno_analise_seguinte.out` (gerada em 26/11, 19:08, por `analysis/terreno_campanha.py relatorio --sementes 12 13 14`). A leitura conjunta das 3 sementes ainda não foi auditada (o Auditor foi interrompido); a leitura preliminar está no DIARIO de 27/11.
+
+| medida | s12 TR | s12 TR0 | s13 TR | s13 TR0 | s14 TR | s14 TR0 |
+|---|---|---|---|---|---|---|
+| g_2B (corte) | 507 | 498 | 508 | 501 | 536 | 501 |
+| indivíduos / silhuetas até o corte | 1163 / 677 | 836 / 405 | 1174 / 674 | 893 / 526 | 1066 / 529 | 859 / 461 |
+| **manipulação**: média no banco (20 pistas) dos 5 [m] | 3,273 | 1,362 | 3,978 | 6,317 | 3,371 | 1,254 |
+|   média na pista plana (K = 10) dos 5 [m] | 3,509 | 16,774 | 6,195 | 26,413 | 6,594 | 16,875 |
+| **PRIMÁRIA**: ramificação (mediana dos 5) | 0,324 | 0,476 | 0,110 | 0,284 | 0,118 | 0,319 |
+|   ramificação, mediana de todas as silhuetas até o corte | 0,240 | 0,261 | 0,229 | 0,234 | 0,203 | 0,253 |
+| S1 pés no chão na plana (mediana dos 5) | 1,43 | 6,64 | 5,24 | 1,06 | 1,79 | 2,91 |
+| S2 altura ÷ comprimento (mediana dos 5) | 1,00 | 1,00 | 1,00 | 1,25 | 0,70 | 0,90 |
+| S3 voxels (mediana dos 5) | 216 | 225 | 677 | 122 | 500 | 203 |
+| S3 fração de músculo (mediana dos 5) | 0,43 | 0,21 | 0,82 | 1,00 | 0,87 | 0,23 |
+| S3 fração de osso (mediana dos 5) | 0,43 | 0,00 | 0,00 | 0,00 | 0,08 | 0,00 |
+| S3 energia de manutenção (mediana dos 5) | 0,1533 | 0,1093 | 0,5665 | 0,1220 | 0,4611 | 0,1040 |
+| S3 voxels / músculo / osso, medianas de todas as silhuetas | 143 / 0,09 / 0,86 | 245 / 0,16 / 0,00 | 147 / 0,34 / 0,00 | 137 / 0,89 / 0,00 | 168 / 0,11 / 0,14 | 150 / 0,38 / 0,02 |
+| S4 famílias de silhueta (r = 50) até o corte | 120 | 71 | 208 | 76 | 151 | 93 |
+| S7 banco com parede × 0,5 ÷ banco (mediana dos 5) | 0,85 | 1,13 | 1,09 | 1,11 | 1,28 | 1,25 |
+| obstáculos vencidos no banco (média dos 5) | 1,71 | 0,09 | 2,45 | 3,49 | 1,61 | 0,16 |
+| maior degrau vencido no banco [cm] (máx. dos 5) | 12,6 | 11,4 | 12,6 | 15,5 | 11,8 | 10,5 |
+| maior cerca vencida no banco [cm] (máx. dos 5) | 12,1 | 8,0 | 13,1 | 13,5 | 11,2 | 8,9 |
+| razão de generalização banco ÷ treino (mediana dos 5) | 0,86 | 0,08 | 0,60 | 0,24 | 0,66 | 0,07 |
+| treino: inválidas / simulações até o corte [%] | 2,35 | 0,99 | 1,95 | 3,22 | 3,04 | 0,74 |
+| treino: inválidas por voxel invertido | 610 | 257 | 506 | 838 | 790 | 193 |
+| treino: NaN / explosão / centro de massa / outro | 0 / 1 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 1 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 1 / 0 / 0 | 0 / 0 / 0 / 0 |
+| treino: picos > 25 m/s [%] | 7,6 | 3,8 | 8,3 | 3,8 | 5,5 | 1,7 |
+| análise CPU: inválidas / simulações | 55 / 1127 | 2 / 755 | 40 / 1124 | 26 / 876 | 18 / 979 | 4 / 811 |
+| genocídios até o corte | 7 | 4 | 8 | 3 | 9 | 4 |
+| fração das gerações com a mutação no teto (4,0) | 0,57 | 0,37 | 0,61 | 0,32 | 0,64 | 0,43 |
+| recorde de validação no corte [m] (GPU float, 5 pistas) | 9,27 | 19,56 | 6,87 | 29,30 | 6,79 | 20,17 |
+
+semente 12: D (manipulação) = 1,911 m; primária TR 0,324 × TR0 0,476; matriz: TR banco 3,273 plana 3,509; TR0 banco 1,362 plana 16,774
+  TR os 5: id 5715 (pop g220): banco 4,220, plana 2,041, ramif 0,379, 224 vox, músc 0,12, osso 0,43, pés 1,53, parede05 5,063, treino 6,976 (n 11), inv banco 1/20, inv plana 0/10; id 8962 (pop g330): banco 3,066, plana 5,305, ramif 0,218, 133 vox, músc 0,17, osso 0,83, pés 1,31, parede05 2,236, treino 3,385 (n 2), inv banco 0/20, inv plana 0/10; id 12162 (pop g450): banco 3,058, plana 2,841, ramif 0,207, 178 vox, músc 0,89, osso 0,05, pés 0,45, parede05 1,816, treino 6,684 (n 5), inv banco 6/20, inv plana 3/10; id 7629 (pop g280): banco 3,042, plana 2,525, ramif 0,352, 276 vox, músc 0,43, osso 0,51, pés 1,43, parede05 2,579, treino 2,594 (n 1), inv banco 0/20, inv plana 0/10; id 2179 (pop g80): banco 2,981, plana 4,832, ramif 0,324, 216 vox, músc 0,76, osso 0,24, pés 3,21, parede05 3,477, treino 3,472 (n 1), inv banco 0/20, inv plana 0/10
+  TR motivos CPU: {'voxel invertido': 52, 'NaN/inf na simulação': 2, 'explosão numérica': 1}; estágio 1: mediana 1,000 m, inválidas 24/677
+  TR evolução (blocos de 50 gerações; melhor = média do best_raw_mean; pop = média da mediana do raw_mean):
+    0–49: 3,04 / 1,04 · 50–99: 3,17 / 1,28 · 100–149: 2,83 / 1,22 · 150–199: 4,22 / 1,43 · 200–249: 5,98 / 1,67 · 250–299: 3,43 / 1,59 · 300–349: 3,98 / 1,03 · 350–399: 3,34 / 1,33 · 400–449: 3,11 / 1,47 · 450–499: 3,58 / 1,69 · 500–539: 3,54 / 1,72
+  TR recordes aceitos: 10; no corte 9,267 (id 6174); final 9,267
+  TR0 os 5: id 13024 (pop g480): banco 1,348, plana 17,527, ramif 0,485, 225 vox, músc 0,21, osso 0,00, pés 6,60, parede05 1,394, treino 16,272 (n 2), inv banco 0/20, inv plana 0/10; id 12754 (pop g490): banco 1,388, plana 17,008, ramif 0,463, 249 vox, músc 0,22, osso 0,00, pés 7,11, parede05 1,970, treino 19,562 (n 22), inv banco 0/20, inv plana 0/10; id 12862 (pop g480): banco 1,324, plana 16,918, ramif 0,476, 243 vox, músc 0,21, osso 0,00, pés 7,38, parede05 1,345, treino 17,787 (n 8), inv banco 0/20, inv plana 0/10; id 13156 (pop g490): banco 1,370, plana 16,702, ramif 0,374, 206 vox, músc 0,26, osso 0,00, pés 6,31, parede05 1,547, treino 18,183 (n 7), inv banco 0/20, inv plana 0/10; id 12221 (pop g490): banco 1,381, plana 15,714, ramif 0,494, 221 vox, músc 0,19, osso 0,00, pés 6,64, parede05 1,686, treino 16,342 (n 42), inv banco 0/20, inv plana 0/10
+  TR0 motivos CPU: {'voxel invertido': 2}; estágio 1: mediana 5,079 m, inválidas 2/405
+  TR0 evolução (blocos de 50 gerações; melhor = média do best_raw_mean; pop = média da mediana do raw_mean):
+    0–49: 8,60 / 3,35 · 50–99: 11,47 / 7,57 · 100–149: 12,72 / 6,45 · 150–199: 14,50 / 10,39 · 200–249: 15,09 / 10,13 · 250–299: 15,11 / 9,26 · 300–349: 16,27 / 12,82 · 350–399: 16,35 / 11,99 · 400–449: 16,38 / 8,37 · 450–499: 18,95 / 11,36 · 500–539: 19,80 / 10,06
+  TR0 recordes aceitos: 40; no corte 19,562 (id 12754); final 19,874
+semente 13: D (manipulação) = -2,339 m; primária TR 0,110 × TR0 0,284; matriz: TR banco 3,978 plana 6,195; TR0 banco 6,317 plana 26,413
+  TR os 5: id 11986 (pop g440): banco 4,538, plana 8,996, ramif 0,143, 499 vox, músc 0,86, osso 0,09, pés 5,24, parede05 4,927, treino 7,615 (n 3), inv banco 2/20, inv plana 0/10; id 12297 (pop g450): banco 4,267, plana 8,888, ramif 0,110, 677 vox, músc 0,75, osso 0,00, pés 6,68, parede05 4,981, treino 7,158 (n 2), inv banco 3/20, inv plana 0/10; id 7173 (pop g270): banco 4,114, plana 6,051, ramif 0,000, 1000 vox, músc 0,63, osso 0,00, pés 0,94, parede05 5,174, treino 5,376 (n 9), inv banco 1/20, inv plana 0/10; id 12300 (pop g450): banco 3,571, plana 6,783, ramif 0,138, 406 vox, músc 0,83, osso 0,00, pés 2,58, parede05 3,348, treino 5,849 (n 2), inv banco 1/20, inv plana 0/10; id 12048 (pop g440): banco 3,402, plana 0,256, ramif 0,103, 696 vox, músc 0,82, osso 0,09, pés 7,28, parede05 2,951, treino 9,364 (n 1), inv banco 1/20, inv plana 0/10
+  TR motivos CPU: {'voxel invertido': 34, 'NaN/inf na simulação': 4, 'explosão numérica': 2}; estágio 1: mediana 0,941 m, inválidas 12/674
+  TR evolução (blocos de 50 gerações; melhor = média do best_raw_mean; pop = média da mediana do raw_mean):
+    0–49: 2,44 / 0,83 · 50–99: 3,17 / 0,97 · 100–149: 4,83 / 1,28 · 150–199: 3,90 / 1,27 · 200–249: 4,07 / 1,50 · 250–299: 4,60 / 1,64 · 300–349: 3,83 / 1,37 · 350–399: 3,11 / 1,21 · 400–449: 4,19 / 1,41 · 450–499: 4,96 / 1,39 · 500–539: 4,84 / 1,23
+  TR recordes aceitos: 7; no corte 6,874 (id 12654); final 6,874
+  TR0 os 5: id 12064 (pop g500): banco 7,123, plana 29,017, ramif 0,161, 236 vox, músc 0,89, osso 0,00, pés 1,35, parede05 4,816, treino 29,304 (n 56), inv banco 3/20, inv plana 0/10; id 13563 (pop g500): banco 7,770, plana 27,137, ramif 0,159, 242 vox, músc 0,88, osso 0,00, pés 1,39, parede05 8,295, treino 27,164 (n 1), inv banco 1/20, inv plana 0/10; id 13156 (pop g500): banco 4,821, plana 25,801, ramif 0,291, 120 vox, músc 1,00, osso 0,00, pés 1,04, parede05 6,411, treino 25,018 (n 16), inv banco 2/20, inv plana 0/10; id 12071 (pop g480): banco 6,488, plana 25,186, ramif 0,284, 122 vox, músc 1,00, osso 0,00, pés 1,06, parede05 7,227, treino 24,993 (n 36), inv banco 0/20, inv plana 0/10; id 11873 (pop g440): banco 5,384, plana 24,925, ramif 0,295, 120 vox, músc 1,00, osso 0,00, pés 0,88, parede05 6,896, treino 22,626 (n 3), inv banco 0/20, inv plana 0/10
+  TR0 motivos CPU: {'voxel invertido': 26}; estágio 1: mediana 10,511 m, inválidas 9/526
+  TR0 evolução (blocos de 50 gerações; melhor = média do best_raw_mean; pop = média da mediana do raw_mean):
+    0–49: 9,76 / 2,44 · 50–99: 14,08 / 10,07 · 100–149: 15,05 / 10,12 · 150–199: 15,98 / 8,66 · 200–249: 17,85 / 10,88 · 250–299: 21,99 / 13,81 · 300–349: 23,39 / 15,24 · 350–399: 24,60 / 16,26 · 400–449: 26,08 / 17,45 · 450–499: 29,30 / 17,46 · 500–539: 29,56 / 22,90
+  TR0 recordes aceitos: 38; no corte 29,304 (id 12064); final 29,578
+semente 14: D (manipulação) = 2,117 m; primária TR 0,118 × TR0 0,319; matriz: TR banco 3,371 plana 6,594; TR0 banco 1,254 plana 16,875
+  TR os 5: id 14494 (pop g530): banco 3,917, plana 8,033, ramif 0,110, 500 vox, músc 0,90, osso 0,09, pés 1,97, parede05 5,002, treino 5,901 (n 1), inv banco 0/20, inv plana 0/10; id 12858 (pop g470): banco 3,469, plana 6,828, ramif 0,171, 284 vox, músc 0,11, osso 0,00, pés 1,63, parede05 4,465, treino 4,799 (n 1), inv banco 0/20, inv plana 0/10; id 14474 (pop g530): banco 3,320, plana 6,304, ramif 0,118, 549 vox, músc 0,87, osso 0,13, pés 1,93, parede05 3,937, treino 3,687 (n 2), inv banco 0/20, inv plana 0/10; id 13659 (pop g500): banco 3,243, plana 7,955, ramif 0,101, 510 vox, músc 0,92, osso 0,08, pés 1,79, parede05 4,160, treino 5,232 (n 1), inv banco 0/20, inv plana 0/10; id 12019 (pop g440): banco 2,906, plana 3,850, ramif 0,322, 134 vox, músc 0,07, osso 0,00, pés 1,42, parede05 2,523, treino 4,579 (n 1), inv banco 0/20, inv plana 0/10
+  TR motivos CPU: {'voxel invertido': 18}; estágio 1: mediana 0,993 m, inválidas 17/529
+  TR evolução (blocos de 50 gerações; melhor = média do best_raw_mean; pop = média da mediana do raw_mean):
+    0–49: 2,79 / 0,99 · 50–99: 3,19 / 1,30 · 100–149: 2,83 / 0,92 · 150–199: 2,28 / 1,04 · 200–249: 2,86 / 1,34 · 250–299: 2,60 / 0,57 · 300–349: 2,99 / 0,75 · 350–399: 3,63 / 1,61 · 400–449: 4,43 / 1,56 · 450–499: 4,19 / 0,93 · 500–539: 4,70 / 1,58
+  TR recordes aceitos: 9; no corte 6,786 (id 9771); final 6,786
+  TR0 os 5: id 13038 (pop g500): banco 1,207, plana 20,030, ramif 0,284, 307 vox, músc 0,18, osso 0,00, pés 3,94, parede05 1,145, treino 20,166 (n 21), inv banco 0/20, inv plana 0/10; id 12925 (pop g500): banco 1,025, plana 17,943, ramif 0,210, 171 vox, músc 0,50, osso 0,00, pés 0,98, parede05 1,363, treino 18,421 (n 26), inv banco 0/20, inv plana 0/10; id 8365 (pop g500): banco 1,691, plana 17,267, ramif 0,343, 203 vox, músc 0,23, osso 0,00, pés 2,91, parede05 1,852, treino 17,295 (n 193), inv banco 0/20, inv plana 0/10; id 7912 (pop g300): banco 1,210, plana 14,725, ramif 0,337, 208 vox, músc 0,23, osso 0,00, pés 3,08, parede05 2,096, treino 16,637 (n 10), inv banco 0/20, inv plana 0/10; id 10230 (pop g400): banco 1,136, plana 14,409, ramif 0,319, 201 vox, músc 0,10, osso 0,00, pés 2,89, parede05 1,421, treino 13,472 (n 24), inv banco 0/20, inv plana 0/10
+  TR0 motivos CPU: {'voxel invertido': 4}; estágio 1: mediana 4,212 m, inválidas 4/461
+  TR0 evolução (blocos de 50 gerações; melhor = média do best_raw_mean; pop = média da mediana do raw_mean):
+    0–49: 8,21 / 3,30 · 50–99: 13,07 / 4,48 · 100–149: 14,96 / 7,03 · 150–199: 16,54 / 7,01 · 200–249: 17,04 / 5,82 · 250–299: 17,04 / 7,63 · 300–349: 17,35 / 10,58 · 350–399: 18,22 / 13,02 · 400–449: 18,39 / 6,85 · 450–499: 19,13 / 10,26 · 500–539: 20,17 / 9,50
+  TR0 recordes aceitos: 30; no corte 20,166 (id 13038); final 20,166

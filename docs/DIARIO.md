@@ -899,6 +899,18 @@ O site era `web/viewer/` (um bicho de cada vez) e `web/gallery/`. Passou a ter m
 **Pendências do site:** zoológico e laboratório (§11); README de entrega e vídeo; escolher a `pista_sugerida` e exportar os campeões do terreno quando a campanha terminar (`analysis/varrer_pistas.mjs`, `analysis/exportar_site.py` com o manifesto do terreno, e acrescentar `ciencia_terreno.json` com o resultado); testar o desempenho da corrida em GPU real e em celular de verdade; Three.js continua por CDN (jsdelivr, versão fixa 0.170.0): para apresentar sem internet, baixar o three para `web/vendor/` e trocar o importmap.
 
 
+## 2026-11-27 — Terreno: sementes 13 e 14 concluídas; leitura preliminar das 3 sementes; decisão pelos sentidos completos
+
+- **Campanha:** TR/TR0 das sementes 13 e 14 terminaram em 26/11 às 16h17 (540 gerações, código 0); a análise automática (CPU) terminou às 19h08. Tabela completa no apêndice de `docs/RELATORIO_TERRENO_2026-11-26.md`.
+- **Leitura preliminar (orquestrador, NÃO auditada):**
+  - banco de 20 pistas inéditas, média dos 5 melhores: TR × TR0 = 3,27 × 1,36 (s12), **3,98 × 6,32 (s13)**, 3,37 × 1,25 (s14). O treino com obstáculos vence em 2 de 3 sementes; na s13 o TR0 (campeões de ~120 voxels, 100% músculo, ~26 m no plano) vence também nos obstáculos (3,49 × 2,45 obstáculos vencidos);
+  - ramificação dos 5 melhores menor no TR nas 3 sementes (0,32 × 0,48; 0,11 × 0,28; 0,12 × 0,32), contra a hipótese;
+  - generalização banco ÷ treino maior no TR nas 3 (0,86/0,60/0,66 × 0,08/0,24/0,07);
+  - **correção:** a população "de osso" do TR (86%) é só da s12 (s13: 0; s14: 0,14). A frase "a marca do terreno está no material" não se sustenta; os campeões do TR em s13/s14 são grandes (400 a 1.000 voxels) e de muito músculo;
+  - maior degrau vencido: 12,6/12,6/11,8 cm (TR) e 11,4/15,5/10,5 (TR0); a pista vai até 27,9 cm.
+- **Processo (falha minha, registrada):** a recomendação da `AUDITORIA_FASE3` de adiar os sentidos ficou como pergunta ao Felipe e nunca foi respondida; o terreno cego foi rodado mesmo assim. O Felipe decidiu (27/11) pela **versão completa** dos sentidos e do cérebro. Plano do Auditor: `docs/PLANO_SENTIDOS_2026-11-27.md` (commit 4326530). Campanha escolhida: a **recomendada** (§5: piloto + corpo fixo 3 corpos × cego/cérebro + coevolução SENS × TR, ~24 h de GPU); A1 sem correção, para que TR_s12–s14 valham como braço cego.
+- **Controle de versão:** a tag `antes-sentidos` marca o código exato anterior ao trabalho do Coder dos sentidos (o executável congelado do terreno saiu desse código).
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
