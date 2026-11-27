@@ -925,6 +925,14 @@ Decisões de código que o plano não trazia (todas [INFERÊNCIA], escolha do Co
 - **Achado — amostragem na borda da célula:** com o CM em x = 0 exato as 61 amostras da visão caem nas bordas das células de 5 cm e `floor` decide por arredondamento; em movimento é irrelevante.
 - **Achado — energia criada (T9):** com cérebro de saída aleatória o quadrúpede cria até 2,6 J (escala 1,0) a 3,1 J (escala 3,0) por 8 s (cego: 0,49 J). Reportado; o detector do CM e a validação em pistas inéditas continuam sendo a defesa (R7 do plano segue aberto).
 
+## 2026-11-27 — Sentidos: piloto (semente 11, 100 gerações) e lançamento da campanha recomendada
+
+- **Código:** E1–E6 do Coder (`docs/RELATORIO_CODER_SENTIDOS_2026-11-27.md`); auditoria: aprovado com condições (`docs/AUDITORIA_SENTIDOS_2026-11-27.md`).
+- **Régua (§5.7) aprovada pelo Felipe** em 27/11 ("Manda bala" em resposta à mensagem que a descrevia: ganho ≥ 20% nos 3 de 3 corpos, banco novo 40–59). Pela condição C1, a frase primária é "o cérebro ajudou"; "usa a visão" só se a lesão de visão derrubar ≥ 20% nos 3 corpos. A1 sem correção.
+- **Piloto (C3 ok):** exeMd5 500b0919… no config.txt; geração 0 idêntica à do TR_p11. s/geração (em par): TR_p11 44,8; completa 50,9 (1,14×); média 53,1 (1,18×). Inválidas no treino: 91 (TR_p11) × 52 × 74; NaN/explosão 0.
+- **Tamanho (regra §5.2):** 5 melhores (rawMean) no banco 0–9, CPU double, intactos: completa 1,448 m, **média 1,879 m (+30%) → fica a `media`**. Ressalva: n = 1, 100 gerações, e a vantagem vem de 2 genomas do mesmo corpo de 571 voxels (3,00 e 2,53 m). CPU: 0/100 inválidas.
+- **Lançado:** `runs/sentidos_campanha.sh` (CF 6 rodadas × 400 gerações, depois CO SENS_s12 e s13 × 540), com `--brain media`.
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
