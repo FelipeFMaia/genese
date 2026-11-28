@@ -1,0 +1,4 @@
+860673b1c04b42f4cc26acc8b2a374f0  runs/bin_sentidos_cf/genese-evolve-gpu
+b2e128426cf52d5a57c021346f1b90af  runs/bin_sentidos_cf/genese-gpu-check
+6147ba9a2c9dfc642f09e0e2bd018a42  runs/bin_sentidos_cf/genese-gpu-proto
+d2fec9dd727d4b78611de56a19f08a10  runs/bin_sentidos_cf/libgenese_core.a

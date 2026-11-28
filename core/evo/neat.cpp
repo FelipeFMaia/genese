@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <numeric>
 #include <set>
@@ -641,6 +642,18 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
     const auto t0 = std::chrono::steady_clock::now();
     const int mu = cfg_.populationSize;
     pop_.clear();
+    // CORPO FIXO: (1) o rastreador de inovações precisa conhecer os números do genoma do arquivo (senão uma mutação de ritmo
+    // reusa um id de nó ou uma inovação do corpo e o corpo muda ou some: defeito achado em 27/11 nas rodadas CF);
+    // (2) a grade de materiais de referência, contra a qual TODO indivíduo a ser avaliado é conferido (ver evaluateNew).
+    VoxelGrid fixedGrid;
+    if (cfg_.fixedBody) {
+        std::vector<std::array<int, 3>> cs;
+        int maxNode = 0;
+        for (const ConnGene& c : cfg_.fixedBodyGenome.conns) cs.push_back({c.in, c.out, c.innov});
+        for (const NodeGene& n : cfg_.fixedBodyGenome.nodes) maxNode = std::max(maxNode, n.id);
+        tracker_.reserveFor(cs, maxNode);
+        fixedGrid = expressBody(cfg_.fixedBodyGenome, cfg_.body);
+    }
     for (int i = 0; i < mu; ++i) {
         if (!cfg_.fixedBody) { pop_.push_back(makeRandom()); continue; }
         // Corpo FIXO: cópias do mesmo genoma (cada uma com o seu id e, se brainOn, o seu cérebro mudo).
@@ -661,6 +674,19 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         std::vector<Individual*> todo;
         for (Individual& ind : v)
             if (!ind.evaluated) todo.push_back(&ind);
+        // Corpo fixo: a grade de TODO indivíduo novo (ritmo, cérebro, síntese, qualquer operador) tem de ser a do arquivo.
+        // Se não for, é um defeito do programa: para a rodada com mensagem em vez de simular outro corpo em silêncio.
+        if (cfg_.fixedBody)
+            for (const Individual* ind : todo) {
+                const VoxelGrid g = expressBody(ind->genome, cfg_.body);
+                bool same = g.size() == fixedGrid.size();
+                for (int c = 0; same && c < g.size(); ++c) same = g.materialAt(c) == fixedGrid.materialAt(c);
+                if (!same) {
+                    std::fprintf(stderr, "ERRO (corpo fixo): o indivíduo %d (%s) tem outro corpo que o do arquivo; rodada interrompida\n",
+                                 ind->id, ind->origin.c_str());
+                    std::abort();
+                }
+            }
         const size_t nNew = todo.size();
         if (extra)
             for (Individual& ind : *extra) todo.push_back(&ind);

@@ -85,6 +85,14 @@ int InnovationTracker::connInnov(int in, int out) {
     return id;
 }
 
+void InnovationTracker::reserveFor(const std::vector<std::array<int, 3>>& conns, int maxNodeId) {
+    for (const auto& c : conns) {
+        conn_[{c[0], c[1]}] = c[2];
+        if (c[2] + 1 > nextInnov_) nextInnov_ = c[2] + 1;
+    }
+    if (maxNodeId + 1 > nextNode_) nextNode_ = maxNodeId + 1;
+}
+
 int InnovationTracker::splitNode(int innov) {
     auto it = split_.find(innov);
     if (it != split_.end()) return it->second;

@@ -23,6 +23,7 @@
 // =============================================================================
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -83,6 +84,12 @@ public:
     /// Chamado a cada nova geração (o NEAT só unifica inovações dentro da geração).
     void newGeneration();
     int nextNodeId() const { return nextNode_; }
+    /// RESERVA os números de um genoma que veio de FORA da rodada (ex.: `--fixed-body`, o campeão de outra rodada): registra o
+    /// par (in → out) de cada ligação com a inovação que ele já tem e põe os contadores de inovação e de id de nó ACIMA dos
+    /// que o genoma usa. Sem isto, o rastreador recomeçava do zero e uma mutação de ritmo ganhava um id de nó ou uma inovação
+    /// JÁ USADOS pelo corpo do arquivo (nó duplicado no genoma; síntese que funde genes diferentes), e o corpo fixo deixava
+    /// de ser fixo. Só é chamada com corpo fixo: o caminho normal não passa por aqui.
+    void reserveFor(const std::vector<std::array<int, 3>>& conns /* {in, out, innov} */, int maxNodeId);
 
 private:
     int nextInnov_, nextNode_;

@@ -18,6 +18,7 @@
 // Mini framework próprio: nenhum pacote para instalar.
 // =============================================================================
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <map>
@@ -2395,6 +2396,107 @@ static bool want(const char* name) {
     return false;
 }
 
+// -----------------------------------------------------------------------------
+// Corpo fixo (`--fixed-body`): o corpo NUNCA muda (defeito achado em 27/11 nas rodadas CF)
+// -----------------------------------------------------------------------------
+// Causa: o rastreador de inovações recomeçava do zero numa rodada que parte de um genoma de OUTRA rodada. Uma mutação de
+// ritmo (nó novo, ligação nova) ganhava um id de nó ou um número de inovação já usados pelo corpo do arquivo: o genoma
+// ficava com nós duplicados e a síntese (que agrupa os genes por inovação) fundia genes diferentes; o corpo mudava ou sumia
+// (24 dos 25 indivíduos com 0 voxels na g050 da CF_cerebro_s12). A correção: InnovationTracker::reserveFor.
+static void testFixedBody() {
+    std::printf("[corpo fixo] a grade de voxels de todo indivíduo é a do arquivo\n");
+    std::ifstream f("experiments/sentidos_corpos/CF_s12_id5715.json");
+    std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    Genome fixedG;
+    if (!f || !Genome::fromJson(text, fixedG)) { std::printf("    (corpo de teste ausente; pulado)\n"); return; }
+    BodySpec bs;
+    bs.resolution = 10;
+    bs.minFill = 0.10;
+    const VoxelGrid ref = expressBody(fixedG, bs);
+    auto sameGrid = [&](const Genome& g) {
+        const VoxelGrid v = expressBody(g, bs);
+        if (v.size() != ref.size()) return false;
+        for (int i = 0; i < v.size(); ++i)
+            if (v.materialAt(i) != ref.materialAt(i)) return false;
+        return true;
+    };
+    auto dupNodes = [](const Genome& g) {
+        for (size_t i = 1; i < g.nodes.size(); ++i)
+            if (g.nodes[i].id <= g.nodes[i - 1].id) return true;
+        return false;
+    };
+    MutationRates mr;
+    mr.bodyShare = 0.0;  // corpo fixo: só ritmo (e cérebro, abaixo)
+    mr.brainShare = 0.0;
+    // (a) Reprodução do defeito: com o rastreador NOVO (sem reserveFor), mutações de ritmo em cadeia colidem com os números
+    // do corpo. Basta uma colisão de id de nó ou de inovação com um gene do corpo para o defeito existir.
+    int collisionsOld = 0, collisionsNew = 0, bodyChangedOld = 0, bodyChangedNew = 0;
+    for (int variant = 0; variant < 2; ++variant) {
+        InnovationTracker tr;
+        if (variant == 1) {
+            std::vector<std::array<int, 3>> cs;
+            int maxNode = 0;
+            for (const ConnGene& c : fixedG.conns) cs.push_back({c.in, c.out, c.innov});
+            for (const NodeGene& n : fixedG.nodes) maxNode = std::max(maxNode, n.id);
+            tr.reserveFor(cs, maxNode);
+        }
+        Rng rng(2711, 5);
+        Genome g = fixedG;
+        for (int k = 0; k < 400; ++k) {
+            bool bc = false;
+            g = varyGenomeSeparated(g, bs, rng, tr, mr, 1.0, &bc);
+            // Colisão de inovação: dois genes com o mesmo número mas pares (in, out) diferentes.
+            std::map<int, std::pair<int, int>> byInnov;
+            bool coll = dupNodes(g);
+            for (const ConnGene& c : g.conns) {
+                auto it = byInnov.find(c.innov);
+                if (it != byInnov.end() && it->second != std::make_pair(c.in, c.out)) coll = true;
+                byInnov[c.innov] = {c.in, c.out};
+            }
+            const bool changed = !sameGrid(g);
+            (variant == 0 ? collisionsOld : collisionsNew) += coll ? 1 : 0;
+            (variant == 0 ? bodyChangedOld : bodyChangedNew) += changed ? 1 : 0;
+        }
+    }
+    std::printf("    400 mutações de ritmo em cadeia: rastreador novo = %d genomas com colisão e %d com corpo mudado; com reserveFor = %d e %d\n",
+                collisionsOld, bodyChangedOld, collisionsNew, bodyChangedNew);
+    CHECK(collisionsOld > 0, "reprodução do defeito: o rastreador do zero colide com os números do corpo do arquivo");
+    CHECK(collisionsNew == 0, "com reserveFor não há nó nem inovação repetidos");
+    CHECK(bodyChangedNew == 0, "com reserveFor a mutação de ritmo nunca muda a grade de voxels");
+    // (b) Uma rodada curta e completa (AFPO, cérebro, síntese, 10³): em TODAS as gerações, todo indivíduo tem a grade do
+    // arquivo (o próprio laço também confere e aborta se não tiver).
+    EvoConfig cfg;
+    cfg.populationSize = 6;
+    cfg.generations = 8;
+    cfg.threads = 2;
+    cfg.evalDuration = 1.0;
+    cfg.body = bs;
+    cfg.world = worldByName("plains");
+    cfg.selection = Selection::Afpo;
+    cfg.predationRandom = false;
+    cfg.predationSynthesis = true;
+    cfg.synthMode = SynthMode::Pareto;
+    cfg.genocide = false;
+    cfg.costMuscle = 1.0; cfg.costSoft = 0.35; cfg.costRigid = 0.2;
+    cfg.brainOn = true;
+    cfg.brainSpec = BrainSpec::medium();
+    cfg.fixedBody = true;
+    cfg.fixedBodyGenome = fixedG;
+    cfg.mutation.bodyShare = 0.0;
+    Evolution e(cfg);
+    int seen = 0, bad = 0, synth = 0, brainKids = 0;
+    e.run([&](const GenerationStats&, const Evolution& ev) {
+        for (const Individual& i : ev.population()) {
+            ++seen;
+            if (!sameGrid(i.genome)) ++bad;
+            if (i.origin == "síntese") ++synth;
+            if (i.origin == "mutação (cérebro)") ++brainKids;
+        }
+    });
+    std::printf("    rodada curta: %d indivíduos vistos (síntese %d, cérebro %d), %d com corpo diferente\n", seen, synth, brainKids, bad);
+    CHECK(seen > 0 && bad == 0, "toda a população de uma rodada com corpo fixo tem a grade do arquivo");
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) g_only.push_back(argv[i]);
     if (want("testDetMath")) testDetMath();
@@ -2431,6 +2533,7 @@ int main(int argc, char** argv) {
     if (want("testBrainSenses")) testBrainSenses();
     if (want("testBrainMute")) testBrainMute();
     if (want("testBrainSafety")) testBrainSafety();
+    if (want("testFixedBody")) testFixedBody();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
