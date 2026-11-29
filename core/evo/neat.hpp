@@ -419,6 +419,15 @@ public:
     const Individual& best() const;           ///< melhor da geração atual
     const Individual& bestEver() const { return bestEver_; }
     const EvoConfig& config() const { return cfg_; }
+    /// CHECKPOINT (só AFPO; evolução incremental, plano de extensão de 300 para 400 gerações): grava em `path` o estado COMPLETO ao fim da geração em
+    /// curso (chamar de dentro do `onGeneration`): o gerador aleatório, o rastreador de inovações, a população (todos os campos, doubles em hexadecimal
+    /// exato), o recorde, os contadores e o número da geração. `loadState` (antes de `run`) restaura esse estado e `run` CONTINUA da geração seguinte:
+    /// rodar 3 gerações, gravar, retomar e rodar mais 2 dá, bit a bit, o mesmo que rodar 5 de uma vez (testado). A configuração (EvoConfig) tem de ser
+    /// a mesma, salvo `generations` (quem chama confere pelo config.txt). Devolvem false com a causa em `err`.
+    bool saveState(const std::string& path, std::string* err) const;
+    bool loadState(const std::string& path, std::string* err);
+    /// Geração em que a rodada retomada recomeça (0 = rodada nova, sem loadState).
+    int resumeGeneration() const { return resumed_ ? resumeGen_ : 0; }
     /// Resultado da verificação de identidade da partida de uma etapa (--init-pop): "OK n=25" ou vazio (sem etapa). Só existe depois
     /// da geração 0 começar (o `onGeneration` da geração 0 já a vê). Se a verificação falhar, a rodada aborta antes.
     const std::string& stageIdentity() const { return stageIdentity_; }
@@ -477,6 +486,10 @@ private:
     long long invalidSims_ = 0, spikeSims_ = 0;  ///< contadores do modo pista (ver GenerationStats)
     long long invNan_ = 0, invExplosion_ = 0, invCom_ = 0, invVoxel_ = 0, invNoBody_ = 0, invOther_ = 0;  ///< idem, por motivo
     std::string stageIdentity_;     ///< ver stageIdentity()
+    bool resumed_ = false;          ///< loadState foi chamado: run() continua em resumeGen_ com a população carregada
+    int resumeGen_ = 0;
+    double seconds_ = 0.0;          ///< `seconds` da última geração (vai no checkpoint)
+    double secondsOffset_ = 0.0;    ///< segundos já gastos antes da retomada (a coluna `seconds` continua crescente)
     std::vector<double> trackRef_;  ///< notas brutas ordenadas dos simulados na pista da geração (referência do percentil)
 };
 

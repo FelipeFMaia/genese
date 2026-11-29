@@ -84,6 +84,12 @@ public:
     /// Normal N(media, desvio).
     double normal(double mean, double sd) { return mean + sd * normal(); }
 
+    /// Estado COMPLETO do gerador (inclui o normal "guardado" do método polar): para gravar e retomar uma rodada exatamente do ponto em
+    /// que parou (checkpoint da evolução incremental; ver Evolution::saveState). Não altera a sequência.
+    struct State { uint64_t state = 0, inc = 1; double spare = 0.0; bool hasSpare = false; };
+    State save() const { return State{state_, inc_, spare_, hasSpare_}; }
+    void restore(const State& s) { state_ = s.state; inc_ = s.inc; spare_ = s.spare; hasSpare_ = s.hasSpare; }
+
 private:
     uint64_t state_ = 0, inc_ = 1;
     double spare_ = 0.0;

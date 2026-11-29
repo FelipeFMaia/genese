@@ -90,6 +90,10 @@ public:
     /// JÁ USADOS pelo corpo do arquivo (nó duplicado no genoma; síntese que funde genes diferentes), e o corpo fixo deixava
     /// de ser fixo. Só é chamada com corpo fixo: o caminho normal não passa por aqui.
     void reserveFor(const std::vector<std::array<int, 3>>& conns /* {in, out, innov} */, int maxNodeId);
+    /// Estado completo em texto (contadores e os dois registros), para o checkpoint da evolução (Evolution::saveState): uma linha,
+    /// só inteiros. `loadText` o restaura exatamente (devolve false se o texto for inválido).
+    std::string saveText() const;
+    bool loadText(const std::string& text);
 
 private:
     int nextInnov_, nextNode_;

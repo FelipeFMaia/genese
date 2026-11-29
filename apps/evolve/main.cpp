@@ -94,6 +94,15 @@
 //                 [--synth-group 0|1]  síntese por GRUPO de corpos idênticos (padrão 1 com --freeze-body): o consenso só usa o maior grupo de corpos
 //                                       iguais, para não desenhar um corpo novo. 0 só com --no-synth
 //
+// CHECKPOINT E RETOMADA EXATA (estender uma etapa de 300 para 400 gerações; sem as opções nada muda):
+//                 [--save-state-at G1,G2,...]   grava runs/<name>/state_gNNN.ckpt ao fim dessas gerações: o estado COMPLETO (gerador aleatório, rastreador de
+//                                       inovações, população com todos os campos exatos, recorde, contadores), para a rodada poder CONTINUAR bit a bit
+//                 [--resume runs/<origem>/state_gNNN.ckpt]   continua a rodada de origem a partir do checkpoint, com os MESMOS argumentos da original (menos
+//                                       --name, --gens e --save-pop-at; o config.txt novo é conferido contra o da origem e qualquer diferença recusa a retomada,
+//                                       salvo `exeMd5`, que tem de ser igual). A pasta nova (--name) recebe uma CÓPIA dos arquivos da origem (log.csv, lineage.csv,
+//                                       audit.csv, best.jsonl, populações, config.txt) e a rodada acrescenta as gerações novas: a origem fica intacta. As pistas
+//                                       por geração, as idades e a linhagem continuam como numa rodada direta com o --gens maior (portão: experiments/portao_retomada.sh)
+//
 // Saídas:
 //   runs/<name>/log.csv      uma linha por geração (para os gráficos)
 //   runs/<name>/best.jsonl   melhor genoma de cada geração (JSON por linha)
@@ -115,6 +124,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -157,6 +167,87 @@ static void writeGenomeReplay(const Individual& ind, const EvoConfig& cfg, const
                     cfg.sim, body, rec, r);
 }
 
+/// RETOMADA (--resume): confere que a linha de comando é a da rodada de origem, copia os arquivos dela para a pasta nova e prepara o config.txt novo.
+/// `cfgText` = o config.txt que ESTA invocação gravaria. Recusa (false + err) se: o checkpoint é ilegível; a pasta nova já tem rodada; algum parâmetro
+/// diferente dos da origem (fora name, gens, savePopAt, saveStateAt, a proveniência do git e identidadeEtapa); o executável (exeMd5) difere; o log.csv da origem
+/// não termina na geração do checkpoint; ou --gens não passa da geração do checkpoint.
+static bool prepareResume(const std::string& ckpt, const std::string& outDir, const std::string& name, const std::string& cfgText, int gens,
+                          const std::string& savePopAtText, int* ckptGen, std::string* err) {
+    namespace fs = std::filesystem;
+    auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
+    std::ifstream in(ckpt);
+    std::string l1, l2;
+    if (!in || !std::getline(in, l1) || l1 != "GENESE_CKPT 1" || !std::getline(in, l2) || std::sscanf(l2.c_str(), "generation %d", ckptGen) != 1)
+        return fail(ckpt + " não é um checkpoint legível");
+    const fs::path srcDir = fs::path(ckpt).parent_path();
+    if (fs::exists(outDir + "/log.csv")) return fail("a pasta " + outDir + " já tem uma rodada (log.csv); use outro --name");
+    if (fs::weakly_canonical(srcDir) == fs::weakly_canonical(outDir)) return fail("--name igual ao da origem: a origem seria sobrescrita; use outro --name");
+    if (gens <= *ckptGen + 1) return fail("--gens (" + std::to_string(gens) + ") não passa da geração do checkpoint (" + std::to_string(*ckptGen) + ")");
+    // config da origem × esta invocação
+    std::ifstream sc((srcDir / "config.txt").string());
+    if (!sc) return fail("a origem não tem config.txt");
+    std::string srcText((std::istreambuf_iterator<char>(sc)), std::istreambuf_iterator<char>());
+    auto toMap = [](const std::string& t) {
+        std::map<std::string, std::string> m;
+        size_t a = 0;
+        while (a < t.size()) {
+            size_t b = t.find('\n', a);
+            if (b == std::string::npos) b = t.size();
+            const std::string line = t.substr(a, b - a);
+            const size_t eq = line.find('=');
+            if (eq != std::string::npos) m[line.substr(0, eq)] = line.substr(eq + 1);
+            a = b + 1;
+        }
+        return m;
+    };
+    const auto mSrc = toMap(srcText), mNew = toMap(cfgText);
+    const std::set<std::string> ignore = {"name", "gens", "savePopAt", "saveStateAt", "gitDescribe", "gitDiffMd5", "gitUntracked", "identidadeEtapa",
+                                          "resumedFrom", "resumedFromMd5", "resumeGeneration"};
+    std::string diffs;
+    for (const auto& kv : mNew)
+        if (!ignore.count(kv.first)) {
+            auto it = mSrc.find(kv.first);
+            if (it == mSrc.end()) diffs += "  " + kv.first + ": ausente na origem (agora " + kv.second + ")\n";
+            else if (it->second != kv.second) diffs += "  " + kv.first + ": origem " + it->second + ", agora " + kv.second + "\n";
+        }
+    for (const auto& kv : mSrc)
+        if (!ignore.count(kv.first) && !mNew.count(kv.first)) diffs += "  " + kv.first + ": só na origem (" + kv.second + ")\n";
+    if (!diffs.empty()) return fail("a linha de comando não é a da rodada de origem (" + (srcDir / "config.txt").string() + "):\n" + diffs);
+    // o log da origem termina na geração do checkpoint
+    {
+        std::ifstream lg((srcDir / "log.csv").string());
+        std::string line, last;
+        while (std::getline(lg, line)) if (!line.empty()) last = line;
+        int lastGen = -1;
+        if (std::sscanf(last.c_str(), "%d,", &lastGen) != 1 || lastGen != *ckptGen)
+            return fail("o log.csv da origem termina na geração " + std::to_string(lastGen) + ", e o checkpoint é da geração " + std::to_string(*ckptGen));
+    }
+    // cópia dos arquivos da origem (a origem fica intacta) e o config.txt novo
+    for (const char* fn : {"log.csv", "lineage.csv", "audit.csv", "best.jsonl"})
+        if (fs::exists(srcDir / fn)) fs::copy_file(srcDir / fn, fs::path(outDir) / fn, fs::copy_options::overwrite_existing);
+    for (const auto& e : fs::directory_iterator(srcDir)) {
+        const std::string f = e.path().filename().string();
+        int g = -1;
+        if (std::sscanf(f.c_str(), "population_g%d.jsonl", &g) == 1 && g <= *ckptGen) fs::copy_file(e.path(), fs::path(outDir) / f, fs::copy_options::overwrite_existing);
+    }
+    std::string out;
+    size_t a = 0;
+    while (a < srcText.size()) {
+        size_t b = srcText.find('\n', a);
+        if (b == std::string::npos) b = srcText.size();
+        std::string line = srcText.substr(a, b - a);
+        if (line.rfind("name=", 0) == 0) line = "name=" + name;
+        else if (line.rfind("gens=", 0) == 0) line = "gens=" + std::to_string(gens);
+        else if (line.rfind("savePopAt=", 0) == 0) line = "savePopAt=" + savePopAtText;
+        out += line + "\n";
+        a = b + 1;
+    }
+    out += "resumedFrom=" + ckpt + "\nresumedFromMd5=" + Md5::ofFile(ckpt) + "\nresumeGeneration=" + std::to_string(*ckptGen + 1) + "\n";
+    std::ofstream nc(outDir + "/config.txt");
+    nc << out;
+    return static_cast<bool>(nc);
+}
+
 int main(int argc, char** argv) {
     EvoConfig cfg;
     std::string name = "run", runsDir = "runs", viewerDir = "web/viewer/data", worldName = "plains";
@@ -169,6 +260,9 @@ int main(int argc, char** argv) {
     std::vector<std::string> trackSets;  // --track-set campo=valor,... (aplicados ao TrackSpec depois do laço)
     std::string brainName, brainMask, fixedBodyPath;  // --brain, --brain-mask, --fixed-body
     std::string initPopPath;                            // --init-pop (evolução incremental)
+    std::string resumePath;                             // --resume (retomada exata a partir de um checkpoint)
+    std::set<int> saveStateAt;                          // --save-state-at
+    std::string saveStateAtText;
     bool freezeBodyOpt = false;                         // --freeze-body
     bool trackSeedGiven = false;                        // --track-seed / --track-gen-offset (pistas pareadas)
     uint64_t trackSeedOpt = 0;
@@ -281,6 +375,15 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--fixed-body")) fixedBodyPath = next();
         else if (!std::strcmp(a, "--init-pop")) initPopPath = next();
         else if (!std::strcmp(a, "--freeze-body")) freezeBodyOpt = true;
+        else if (!std::strcmp(a, "--resume")) resumePath = next();
+        else if (!std::strcmp(a, "--save-state-at")) {  // "99,299"
+            saveStateAtText = next();
+            std::string tok;
+            for (char ch : saveStateAtText + ",") {
+                if (ch == ',') { if (!tok.empty()) saveStateAt.insert(std::atoi(tok.c_str())); tok.clear(); }
+                else tok += ch;
+            }
+        }
         else if (!std::strcmp(a, "--track-seed")) { trackSeedOpt = std::strtoull(next(), nullptr, 10); trackSeedGiven = true; }
         else if (!std::strcmp(a, "--track-gen-offset")) { trackGenOffsetOpt = std::max(0, std::atoi(next())); trackSeedGiven = true; }
         else if (!std::strcmp(a, "--synth-group")) synthGroupOpt = std::atoi(next());
@@ -425,7 +528,10 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(outDir);
     if (replays) std::filesystem::create_directories(viewerDir);
 
-    if (std::FILE* c = std::fopen((outDir + "/config.txt").c_str(), "w")) {
+    // O config.txt é montado em MEMÓRIA: numa rodada nova vai para o arquivo; numa retomada é conferido contra o da origem (prepareResume).
+    char* cfgBuf = nullptr;
+    size_t cfgLen = 0;
+    if (std::FILE* c = open_memstream(&cfgBuf, &cfgLen)) {
         std::fprintf(c, "name=%s\nseed=%llu\ngrid=%d\npop=%d\ngens=%d\nworld=%s\nduration=%.2f\n"
                         "variableMutation=%d\npredationSynthesis=%d\npredationRandom=%d\ngenocide=%d\n"
                         "mutation=%s\nminFill=%.3f\nsizeCost=%.3f\ncostMuscle=%.3f\ncostSoft=%.3f\ncostRigid=%.3f\n"
@@ -489,27 +595,43 @@ int main(int argc, char** argv) {
             std::fprintf(c, "initPop=%s\ninitPopMd5=%s\ninitPopReplaced=%d\nbrainRelease=%s\n", initPopPath.c_str(), initPopMd5.c_str(), cfg.stage->replaced,
                          cfg.stage->release.c_str());
         if (cfg.world.wallFrictionScale != 1.0) std::fprintf(c, "wallFrictionScale=%.17g\n", cfg.world.wallFrictionScale);  // só se mudou: o config das outras rodadas não muda
+        if (!saveStateAt.empty()) std::fprintf(c, "saveStateAt=%s\n", saveStateAtText.c_str());  // só com --save-state-at
         std::fclose(c);
     }
-    std::FILE* log = std::fopen((outDir + "/log.csv").c_str(), "w");
-    std::FILE* bestLog = std::fopen((outDir + "/best.jsonl").c_str(), "w");
+    const std::string cfgText = cfgBuf ? std::string(cfgBuf, cfgLen) : std::string();
+    std::free(cfgBuf);
+    int resumeGen = -1;  // geração do checkpoint (a retomada começa na seguinte)
+    if (!resumePath.empty()) {
+        if (cfg.selection != Selection::Afpo) { std::fprintf(stderr, "--resume só vale com --selection afpo\n"); return 1; }
+        std::string err;
+        if (!prepareResume(resumePath, outDir, name, cfgText, cfg.generations, savePopAtText, &resumeGen, &err)) { std::fprintf(stderr, "--resume: %s\n", err.c_str()); return 1; }
+        cfg.stage.reset();  // a população vem do checkpoint (o --init-pop da linha só serviu para o config.txt ser igual ao da origem)
+    } else if (std::FILE* cf = std::fopen((outDir + "/config.txt").c_str(), "w")) {
+        std::fwrite(cfgText.data(), 1, cfgText.size(), cf);
+        std::fclose(cf);
+    }
+    const char* fmode = resumePath.empty() ? "w" : "a";  // retomada: continua os arquivos copiados da origem (sem cabeçalho)
+    std::FILE* log = std::fopen((outDir + "/log.csv").c_str(), fmode);
+    std::FILE* bestLog = std::fopen((outDir + "/best.jsonl").c_str(), fmode);
     if (!log || !bestLog) { std::fprintf(stderr, "não consegui escrever em %s\n", outDir.c_str()); return 1; }
+    if (resumePath.empty()) {
     std::fprintf(log, "generation,best,mean,median,species,best_voxels,best_muscles,best_hidden,best_conns,"
                       "mutation_scale,compat_threshold,evaluations,seconds,event,best_distance,best_age,best_energy,"
                       "robust_record,robust_rejected,distinct_silhouettes,distinct_bodies,body_mutations,age_resets");
     // Colunas EXTRAS só com --reeval-survivors (sem a opção o log é idêntico, byte a byte, ao de antes).
     std::fprintf(log, cfg.reevalSurvivors ? ",reevaluations,best_neval,best_first,mean_neval" : "");
     std::fprintf(log, cfg.trackPerGen > 0 ? ",track_seed,best_raw_mean,invalid_sims,spike_sims,inv_nan,inv_explosao,inv_com,inv_voxel,inv_sem_corpo,inv_outro\n" : "\n");  // só com --track-per-gen: a semente da pista da geração
+    }
     // Linhagem (AFPO): uma linha por indivíduo vivo por geração; e auditorias do recorde robusto.
     std::FILE* lineage = nullptr;
     std::FILE* audit = nullptr;
     if (cfg.selection == Selection::Afpo) {
-        lineage = std::fopen((outDir + "/lineage.csv").c_str(), "w");
-        if (lineage) std::fprintf(lineage, "generation,id,parent_id,origin,age,fitness,silhouette_hash,body_hash%s%s\n",
+        lineage = std::fopen((outDir + "/lineage.csv").c_str(), fmode);
+        if (lineage && resumePath.empty()) std::fprintf(lineage, "generation,id,parent_id,origin,age,fitness,silhouette_hash,body_hash%s%s\n",
                                        cfg.reevalSurvivors ? ",n_eval,first_fitness" : "", cfg.trackPerGen > 0 ? ",born_gen,raw_mean" : "");
         if (cfg.robustRecordK > 0 || cfg.trackPerGen > 0) {  // com pista por geração: as validações do recorde (gpu_fitness = nota de treino; media_cpu = média nas pistas de validação, pelo avaliador da rodada)
-            audit = std::fopen((outDir + "/audit.csv").c_str(), "w");
-            if (audit) std::fprintf(audit, cfg.trackPerGen > 0 ? "generation,id,gpu_fitness,recorde_antes,media_validacao,aceito,notas_validacao\n"  // modo pista: o avaliador da rodada (config.txt: validationEvaluator), e não necessariamente a CPU
+            audit = std::fopen((outDir + "/audit.csv").c_str(), fmode);
+            if (audit && resumePath.empty()) std::fprintf(audit, cfg.trackPerGen > 0 ? "generation,id,gpu_fitness,recorde_antes,media_validacao,aceito,notas_validacao\n"  // modo pista: o avaliador da rodada (config.txt: validationEvaluator), e não necessariamente a CPU
                                                   : "generation,id,gpu_fitness,recorde_antes,media_cpu,aceito,notas_cpu\n");
         }
     }
@@ -552,6 +674,12 @@ int main(int argc, char** argv) {
                 "musc", "nos", "mut", "tempo");
 
     Evolution evo(cfg);
+    if (!resumePath.empty()) {
+        std::string err;
+        if (!evo.loadState(resumePath, &err)) { std::fprintf(stderr, "--resume: %s\n", err.c_str()); return 1; }
+        std::printf("Retomada do checkpoint %s: continua da geração %d até a %d (as %d primeiras vieram da origem)\n", resumePath.c_str(), evo.resumeGeneration(),
+                    cfg.generations - 1, evo.resumeGeneration());
+    }
     evo.run([&](const GenerationStats& s, const Evolution& e) {
         if (s.generation == 0 && cfg.stage) {  // identidade na partida: só com --init-pop (o config.txt das outras rodadas não muda)
             if (std::FILE* c = std::fopen((outDir + "/config.txt").c_str(), "a"))
@@ -597,6 +725,12 @@ int main(int argc, char** argv) {
             char fn[64];
             std::snprintf(fn, sizeof fn, "/population_g%03d.jsonl", s.generation);
             writePopulation(outDir + fn, e.population());
+        }
+        if (saveStateAt.count(s.generation) && cfg.selection == Selection::Afpo) {  // checkpoint: o estado completo ao fim desta geração
+            char fn[64];
+            std::snprintf(fn, sizeof fn, "/state_g%03d.ckpt", s.generation);
+            std::string err;
+            if (!e.saveState(outDir + fn, &err)) std::fprintf(stderr, "AVISO: checkpoint da geração %d não gravado: %s\n", s.generation, err.c_str());
         }
         std::printf("%5d %8.3f %8.3f %8.3f %5d %6d %6d %5d %6.2f %7.0fs %s\n", s.generation, s.best, s.mean, s.median,
                     s.species, s.bestVoxels, s.bestMuscles, s.bestHidden, s.mutationScale, s.seconds, s.event.c_str());

@@ -3143,6 +3143,111 @@ static void testTrackSeedPaired() {
     }
 }
 
+// -----------------------------------------------------------------------------
+// Checkpoint e retomada exata (estender uma etapa de 300 para 400 gerações): 3 + 2 gerações = 5 de uma vez, bit a bit
+// -----------------------------------------------------------------------------
+static void testResume() {
+    std::printf("[incremental] retomada exata: rodar 3 gerações, gravar o checkpoint, retomar e rodar mais 2 = rodar 5 de uma vez\n");
+    // O que o laço produz de observável numa geração (tudo menos os segundos): as estatísticas do log.csv, as auditorias e a população INTEIRA em JSON
+    // (campos de nota, idade, origem, linhagem e o genoma), mais o melhor de todos.
+    auto snapshot = [](const GenerationStats& st, const Evolution& ev) {
+        char b[600];
+        std::snprintf(b, sizeof b, "g%d best=%.17g mean=%.17g med=%.17g sp=%d vox=%d mus=%d hid=%d con=%d mut=%.17g ev=%lld re=%lld age=%d en=%.17g rr=%.17g rej=%d sil=%d bod=%d bm=%d ar=%d ts=%llu raw=%.17g inv=%lld spk=%lld %lld %lld %lld %lld %lld %lld ne=%d nm=%.17g bf=%.17g bd=%.17g\n",
+                      st.generation, st.best, st.mean, st.median, st.species, st.bestVoxels, st.bestMuscles, st.bestHidden, st.bestConns, st.mutationScale,
+                      st.evaluations, st.reevaluations, st.bestAge, st.bestEnergy, st.robustRecord, st.robustRejected, st.silhouettes, st.bodies, st.bodyMutations,
+                      st.ageResets, static_cast<unsigned long long>(st.trackSeed), st.bestRawMean, st.invalidSims, st.spikeSims, st.invNan, st.invExplosion, st.invCom,
+                      st.invVoxel, st.invNoBody, st.invOther, st.bestNEval, st.meanNEval, st.bestFirst, st.bestDistance);
+        std::string t = b;
+        for (const AuditRecord& a : st.audits) {
+            std::snprintf(b, sizeof b, " audit g%d id%d gpu=%.17g rec=%.17g mean=%.17g acc=%d:", a.generation, a.id, a.gpuFitness, a.recordBefore, a.mean, a.accepted ? 1 : 0);
+            t += b;
+            for (double v : a.cpuValues) { std::snprintf(b, sizeof b, " %.17g", v); t += b; }
+            t += "\n";
+        }
+        for (const Individual& i : ev.population()) {
+            std::snprintf(b, sizeof b, " id%d fit=%.17g valid=%d age=%d en=%.17g origin=%s parent=%d nEval=%d sumFit=%.17g first=%.17g raw=%.17g born=%d dead=%d sil=%llu body=%llu dist=%.17g ",
+                          i.id, i.fitness, i.valid ? 1 : 0, i.age, i.energy, i.origin.c_str(), i.parentId, i.nEval, i.sumFit, i.firstFitness, i.sumRaw, i.bornGen,
+                          i.dead ? 1 : 0, static_cast<unsigned long long>(i.silhouetteHash), static_cast<unsigned long long>(i.bodyHash), i.metrics.fitness);
+            t += b;
+            t += i.genome.toJson() + "\n";
+        }
+        t += " bestEver id" + std::to_string(ev.bestEver().id) + " robust=" + std::to_string(ev.bestEver().robust) + "\n";
+        return t;
+    };
+    for (int variant = 0; variant < 2; ++variant) {
+        auto cfgOf = [&](int gens) {
+            EvoConfig q = tinyConfig(1);
+            q.selection = Selection::Afpo;
+            q.populationSize = 8;
+            q.generations = gens;
+            q.seed = 77;
+            q.costMuscle = 1.0; q.costSoft = 0.35; q.costRigid = 0.2;
+            q.trackPerGen = 1;
+            q.trackSpec = calibratedTrackSpec();
+            q.trackValidation = 2;
+            q.genocidePatience = 2;      // dispara o genocídio, o imigrante e a síntese dentro das 5 gerações (todos os caminhos aleatórios)
+            q.synthMode = SynthMode::Pareto;
+            if (variant == 1) {          // cérebro + corpo travado, a população vinda de um arquivo (a etapa incremental inteira)
+                q.brainOn = true;
+                q.brainSpec = BrainSpec::medium();
+                q.freezeBody = true;
+                q.synthGroup = true;
+                q.predationRandom = false;
+                q.genocide = false;
+                q.mutation.bodyShare = 0.0;
+                q.mutation.brainShare = 0.5;
+            }
+            return q;
+        };
+        auto withStage = [&](EvoConfig q) {
+            if (variant == 0) return q;
+            std::vector<Genome> gs = syntheticBodies(4, q.body, 4401);
+            std::string text;
+            for (int i = 0; i < 8; ++i) text += stageLine(900 + i, 1.0 + i, brainyGenome(gs[i % 4], 0, 900 + i));  // com cérebro (o avaliador de mentira usa o JSON inteiro como nota)
+            std::vector<StageRecord> rec;
+            std::string err;
+            std::istringstream in(text);
+            readStageRecordsFrom(in, "sintético", rec, &err);
+            auto st = std::make_shared<StagePopulation>();
+            CHECK(buildStagePopulation(rec, q, *st, &err), "%s", err.c_str());
+            q.stage = st;
+            return q;
+        };
+        auto runIt = [&](EvoConfig q, const std::string& loadPath, const std::string& savePath, int saveAt, std::vector<std::string>& out) {
+            FakeEval fk;
+            q.batchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c) { return fk(v, c); };
+            Evolution e(q);
+            std::string err;
+            if (!loadPath.empty()) CHECK(e.loadState(loadPath, &err), "loadState: %s", err.c_str());
+            e.run([&](const GenerationStats& st, const Evolution& ev) {
+                out.push_back(snapshot(st, ev));
+                if (!savePath.empty() && st.generation == saveAt) CHECK(ev.saveState(savePath, &err), "saveState: %s", err.c_str());
+            });
+        };
+        const std::string ck = "genese_test_resume.ckpt";
+        std::vector<std::string> direct, first, second;
+        runIt(withStage(cfgOf(5)), "", "", -1, direct);
+        runIt(withStage(cfgOf(3)), "", ck, 2, first);       // 3 gerações (0..2), checkpoint ao fim da geração 2
+        runIt(withStage(cfgOf(5)), ck, "", -1, second);     // retoma na geração 3 e vai até a 4
+        std::remove(ck.c_str());
+        bool eq = direct.size() == 5 && first.size() == 3 && second.size() == 2;
+        for (int g = 0; eq && g < 3; ++g) eq = direct[g] == first[g];
+        for (int g = 0; eq && g < 2; ++g) eq = direct[3 + g] == second[g];
+        std::printf("    %s: direto %zu gerações, 3 + retomada de 2 → %zu + %zu; saídas (estatísticas, auditorias, população inteira, linhagem) %s\n",
+                    variant == 0 ? "AFPO comum com genocídio e síntese" : "etapa incremental (cérebro, corpo travado, --init-pop)", direct.size(), first.size(),
+                    second.size(), eq ? "IDÊNTICAS" : "DIFEREM");
+        if (!eq)
+            for (size_t g = 0; g < second.size() && direct.size() == 5; ++g)
+                if (direct[3 + g] != second[g]) {
+                    size_t k = 0;
+                    while (k < second[g].size() && k < direct[3 + g].size() && second[g][k] == direct[3 + g][k]) ++k;
+                    std::printf("    primeira diferença na geração %zu, byte %zu: '%.60s' × '%.60s'\n", 3 + g, k, direct[3 + g].c_str() + k, second[g].c_str() + k);
+                    break;
+                }
+        CHECK(eq, "3 gerações + retomada de 2 têm de dar exatamente o que 5 de uma vez dão (variante %d)", variant);
+    }
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) g_only.push_back(argv[i]);
     if (want("testDetMath")) testDetMath();
@@ -3184,6 +3289,7 @@ int main(int argc, char** argv) {
     if (want("testFreezeBody")) testFreezeBody();
     if (want("testBrainRelease")) testBrainRelease();
     if (want("testTrackSeedPaired")) testTrackSeedPaired();
+    if (want("testResume")) testResume();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

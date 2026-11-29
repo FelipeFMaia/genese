@@ -6,6 +6,7 @@
 #include "../control/brain.hpp"
 
 #include <algorithm>
+#include <sstream>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -91,6 +92,37 @@ void InnovationTracker::reserveFor(const std::vector<std::array<int, 3>>& conns,
         if (c[2] + 1 > nextInnov_) nextInnov_ = c[2] + 1;
     }
     if (maxNodeId + 1 > nextNode_) nextNode_ = maxNodeId + 1;
+}
+
+std::string InnovationTracker::saveText() const {
+    // formato: nextInnov nextNode nConn {in out innov}* nSplit {innov node}*  (os mapas são std::map: ordem fixa)
+    std::string t = std::to_string(nextInnov_) + " " + std::to_string(nextNode_) + " " + std::to_string(conn_.size());
+    for (const auto& kv : conn_) t += " " + std::to_string(kv.first.first) + " " + std::to_string(kv.first.second) + " " + std::to_string(kv.second);
+    t += " " + std::to_string(split_.size());
+    for (const auto& kv : split_) t += " " + std::to_string(kv.first) + " " + std::to_string(kv.second);
+    return t;
+}
+
+bool InnovationTracker::loadText(const std::string& text) {
+    std::istringstream in(text);
+    size_t nc = 0, ns = 0;
+    int ni = 0, nn = 0;
+    if (!(in >> ni >> nn >> nc)) return false;
+    std::map<std::pair<int, int>, int> conn;
+    std::map<int, int> split;
+    for (size_t i = 0; i < nc; ++i) {
+        int a, b, c;
+        if (!(in >> a >> b >> c)) return false;
+        conn[{a, b}] = c;
+    }
+    if (!(in >> ns)) return false;
+    for (size_t i = 0; i < ns; ++i) {
+        int a, b;
+        if (!(in >> a >> b)) return false;
+        split[a] = b;
+    }
+    nextInnov_ = ni; nextNode_ = nn; conn_ = std::move(conn); split_ = std::move(split);
+    return true;
 }
 
 int InnovationTracker::splitNode(int innov) {

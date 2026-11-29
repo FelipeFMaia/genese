@@ -12,9 +12,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <numeric>
 #include <set>
+#include <sstream>
 #include <thread>
 
 namespace genese {
@@ -661,6 +663,140 @@ std::vector<int> paretoSelect(const std::vector<Obj>& o, int mu, int* frontSize)
 }
 }  // namespace
 
+// -----------------------------------------------------------------------------
+// Checkpoint: gravar e retomar a rodada EXATAMENTE do ponto em que parou (docs/PLANO_INCREMENTAL_2026-11-29.md; decisão de estender 300 → 400)
+// -----------------------------------------------------------------------------
+// As populações salvas (--save-pop-at) NÃO bastam: a nota sai com 6 casas, a soma de percentis acumulada não é gravada, e o estado do gerador
+// aleatório, do rastreador de inovações, do recorde e dos contadores nem existe no arquivo. O checkpoint grava tudo o que o laço do AFPO lê na
+// geração seguinte; os doubles vão em hexadecimal exato (%a), os genomas com 17 dígitos (toJson). Formato: texto, "chave valor" por linha; um
+// indivíduo por linha com campos separados por TAB e o genoma por último.
+namespace {
+
+std::string hexd(double v) { char b[64]; std::snprintf(b, sizeof b, "%a", v); return b; }
+
+/// Um indivíduo em uma linha (todos os campos que o laço lê depois: ver Individual).
+std::string individualLine(const char* tag, const Individual& i) {
+    std::string t = tag;
+    auto add = [&](const std::string& f) { t += '\t'; t += f; };
+    add(std::to_string(i.id)); add(hexd(i.fitness)); add(i.valid ? "1" : "0"); add(i.reason);
+    add(std::to_string(i.voxels)); add(std::to_string(i.muscles)); add(std::to_string(i.rigid)); add(std::to_string(i.age));
+    add(hexd(i.energy)); add(std::to_string(i.species)); add(i.origin); add(i.evaluated ? "1" : "0"); add(hexd(i.symmetry));
+    add(std::to_string(i.parentId)); add(std::to_string(i.nEval)); add(hexd(i.sumFit)); add(hexd(i.firstFitness)); add(hexd(i.robust));
+    add(std::to_string(i.silhouetteHash)); add(std::to_string(i.bodyHash)); add(std::to_string(i.bornGen)); add(i.dead ? "1" : "0");
+    add(hexd(i.sumRaw)); add(hexd(i.metrics.fitness)); add(std::to_string(i.metrics.spikeFrames));
+    add(i.genome.toJson());
+    return t;
+}
+
+bool parseIndividual(const std::string& line, Individual& i) {
+    std::vector<std::string> f;
+    size_t a = 0;
+    for (;;) {
+        const size_t b = line.find('\t', a);
+        if (b == std::string::npos) { f.push_back(line.substr(a)); break; }
+        f.push_back(line.substr(a, b - a));
+        a = b + 1;
+    }
+    if (f.size() != 27) return false;  // tag + 25 campos + genoma
+    size_t k = 1;
+    auto I = [&]() { return std::atoi(f[k++].c_str()); };
+    auto D = [&]() { return std::strtod(f[k++].c_str(), nullptr); };
+    auto U = [&]() { return static_cast<uint64_t>(std::strtoull(f[k++].c_str(), nullptr, 10)); };
+    i.id = I(); i.fitness = D(); i.valid = I() != 0; i.reason = f[k++];
+    i.voxels = I(); i.muscles = I(); i.rigid = I(); i.age = I();
+    i.energy = D(); i.species = I(); i.origin = f[k++]; i.evaluated = I() != 0; i.symmetry = D();
+    i.parentId = I(); i.nEval = I(); i.sumFit = D(); i.firstFitness = D(); i.robust = D();
+    i.silhouetteHash = U(); i.bodyHash = U(); i.bornGen = I(); i.dead = I() != 0;
+    i.sumRaw = D(); i.metrics.fitness = D(); i.metrics.spikeFrames = I();
+    return Genome::fromJson(f[k], i.genome);
+}
+
+}  // namespace
+
+bool Evolution::saveState(const std::string& path, std::string* err) const {
+    auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
+    if (cfg_.selection != Selection::Afpo) return fail("checkpoint só no AFPO");
+    std::string tmp = path + ".tmp";
+    std::FILE* f = std::fopen(tmp.c_str(), "w");
+    if (!f) return fail("não consegui escrever " + tmp);
+    const Rng::State r = rng_.save();
+    std::fprintf(f, "GENESE_CKPT 1\ngeneration %d\nseed %llu\npop %zu\nseconds %s\n", generation_, static_cast<unsigned long long>(cfg_.seed), pop_.size(), hexd(seconds_).c_str());
+    std::fprintf(f, "rng %llu %llu %s %d\n", static_cast<unsigned long long>(r.state), static_cast<unsigned long long>(r.inc), hexd(r.spare).c_str(), r.hasSpare ? 1 : 0);
+    std::fprintf(f, "tracker %s\n", tracker_.saveText().c_str());
+    std::fprintf(f, "scalars %d %d %s %s %d %lld %lld %lld %lld %lld %lld %lld %lld %lld\n", nextId_, nextSpeciesId_, hexd(mutationScale_).c_str(), hexd(bestSoFar_).c_str(),
+                 lastGlobalImprovement_, evaluations_, reevaluations_, invalidSims_, spikeSims_, invNan_, invExplosion_, invCom_, invVoxel_, invNoBody_);
+    std::fprintf(f, "scalars2 %lld\n", invOther_);
+    std::fprintf(f, "validated");
+    for (int id : validated_) std::fprintf(f, " %d", id);
+    std::fprintf(f, "\naudited");
+    for (int id : audited_) std::fprintf(f, " %d", id);
+    std::fprintf(f, "\n%s\n", individualLine("BEST", bestEver_).c_str());
+    for (const Individual& i : pop_) std::fprintf(f, "%s\n", individualLine("IND", i).c_str());
+    std::fprintf(f, "END\n");
+    if (std::fclose(f) != 0) return fail("erro ao fechar " + tmp);
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) return fail("não consegui renomear " + tmp);
+    return true;
+}
+
+bool Evolution::loadState(const std::string& path, std::string* err) {
+    auto fail = [&](const std::string& m) { if (err) *err = path + ": " + m; return false; };
+    std::ifstream in(path);
+    if (!in) return fail("não abriu");
+    std::string line;
+    if (!std::getline(in, line) || line != "GENESE_CKPT 1") return fail("não é um checkpoint (versão 1)");
+    int gen = -1;
+    unsigned long long seed = 0;
+    size_t popN = 0;
+    std::vector<Individual> pop;
+    Individual best;
+    bool gotEnd = false, gotBest = false;
+    Rng::State rs;
+    std::set<int> val, aud;
+    std::string trackerText;
+    double secs = 0.0, mscale = 1.0, bsf = -1.0;
+    int nextId = 0, nextSp = 0, lgi = 0;
+    long long ev = 0, rev = 0, inv = 0, spk = 0, inan = 0, iex = 0, icom = 0, ivox = 0, inob = 0, ioth = 0;
+    while (std::getline(in, line)) {
+        std::istringstream ls(line);
+        std::string key;
+        ls >> key;
+        if (key == "generation") ls >> gen;
+        else if (key == "seed") ls >> seed;
+        else if (key == "pop") ls >> popN;
+        else if (key == "seconds") { std::string h; ls >> h; secs = std::strtod(h.c_str(), nullptr); }
+        else if (key == "rng") { std::string h; int hs = 0; ls >> rs.state >> rs.inc >> h >> hs; rs.spare = std::strtod(h.c_str(), nullptr); rs.hasSpare = hs != 0; }
+        else if (key == "tracker") trackerText = line.substr(8);
+        else if (key == "scalars") {
+            std::string a, b;
+            ls >> nextId >> nextSp >> a >> b >> lgi >> ev >> rev >> inv >> spk >> inan >> iex >> icom >> ivox >> inob;
+            mscale = std::strtod(a.c_str(), nullptr); bsf = std::strtod(b.c_str(), nullptr);
+        }
+        else if (key == "scalars2") ls >> ioth;
+        else if (key == "validated") { int v; while (ls >> v) val.insert(v); }
+        else if (key == "audited") { int v; while (ls >> v) aud.insert(v); }
+        else if (key == "BEST") { if (!parseIndividual(line, best)) return fail("linha BEST ilegível"); gotBest = true; }
+        else if (key == "IND") { Individual i; if (!parseIndividual(line, i)) return fail("linha IND ilegível"); pop.push_back(std::move(i)); }
+        else if (key == "END") { gotEnd = true; break; }
+    }
+    if (!gotEnd || !gotBest || gen < 0) return fail("arquivo incompleto (sem END)");
+    if (pop.size() != popN || static_cast<int>(pop.size()) != cfg_.populationSize) return fail("a população do checkpoint tem " + std::to_string(pop.size()) + " indivíduos e --pop é " + std::to_string(cfg_.populationSize));
+    if (seed != cfg_.seed) return fail("a semente do checkpoint (" + std::to_string(seed) + ") difere da da rodada (" + std::to_string(cfg_.seed) + ")");
+    if (cfg_.selection != Selection::Afpo) return fail("só no AFPO");
+    if (!tracker_.loadText(trackerText)) return fail("registro de inovações ilegível");
+    rng_.restore(rs);
+    pop_ = std::move(pop);
+    bestEver_ = std::move(best);
+    nextId_ = nextId; nextSpeciesId_ = nextSp; mutationScale_ = mscale; bestSoFar_ = bsf; lastGlobalImprovement_ = lgi;
+    evaluations_ = ev; reevaluations_ = rev; invalidSims_ = inv; spikeSims_ = spk; invNan_ = inan; invExplosion_ = iex; invCom_ = icom;
+    invVoxel_ = ivox; invNoBody_ = inob; invOther_ = ioth;
+    validated_ = std::move(val); audited_ = std::move(aud);
+    seconds_ = secondsOffset_ = secs;
+    resumed_ = true;
+    resumeGen_ = gen + 1;
+    return true;
+}
+
+
 void Evolution::verifyStageIdentity() {
     const size_t n = pop_.size();
     std::vector<Individual> before(n), after(n);
@@ -706,7 +842,7 @@ void Evolution::verifyStageIdentity() {
 void Evolution::runAfpo(const std::function<void(const GenerationStats&, const Evolution&)>& onGeneration) {
     const auto t0 = std::chrono::steady_clock::now();
     const int mu = cfg_.populationSize;
-    pop_.clear();
+    if (!resumed_) pop_.clear();  // retomada (loadState): a população vem do checkpoint
     // CORPO FIXO: (1) o rastreador de inovações precisa conhecer os números do genoma do arquivo (senão uma mutação de ritmo
     // reusa um id de nó ou uma inovação do corpo e o corpo muda ou some: defeito achado em 27/11 nas rodadas CF);
     // (2) a grade de materiais de referência, contra a qual TODO indivíduo a ser avaliado é conferido (ver evaluateNew).
@@ -716,13 +852,13 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         int maxNode = 0;
         for (const ConnGene& c : cfg_.fixedBodyGenome.conns) cs.push_back({c.in, c.out, c.innov});
         for (const NodeGene& n : cfg_.fixedBodyGenome.nodes) maxNode = std::max(maxNode, n.id);
-        tracker_.reserveFor(cs, maxNode);
+        if (!resumed_) tracker_.reserveFor(cs, maxNode);
         fixedGrid = expressBody(cfg_.fixedBodyGenome, cfg_.body);
     }
     // ETAPA INCREMENTAL (--init-pop): a população vem pronta de buildStagePopulation. O rastreador reserva os números de TODOS os
     // genomas (senão uma mutação de ritmo reusa um id de nó ou uma inovação do corpo de outro indivíduo: o defeito do CF de 27/11) e
     // os ids novos começam acima do maior id do arquivo.
-    if (cfg_.stage) {
+    if (cfg_.stage && !resumed_) {  // (numa retomada a população é a do checkpoint, e o gerador e o rastreador também)
         if (static_cast<int>(cfg_.stage->pop.size()) != mu) {
             std::fprintf(stderr, "ERRO (--init-pop): a população de origem tem %zu indivíduos e --pop é %d\n", cfg_.stage->pop.size(), mu);
             std::abort();
@@ -737,7 +873,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         pop_ = cfg_.stage->pop;
         nextId_ = cfg_.stage->nextId;
     }
-    for (int i = 0; i < mu && !cfg_.stage; ++i) {
+    for (int i = 0; i < mu && !cfg_.stage && !resumed_; ++i) {
         if (!cfg_.fixedBody) { pop_.push_back(makeRandom()); continue; }
         // Corpo FIXO: cópias do mesmo genoma (cada uma com o seu id e, se brainOn, o seu cérebro mudo).
         Individual ind;
@@ -835,7 +971,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         return Obj{alive ? (reeval ? ind.fitness : ind.metrics.fitness) : -1.0, ind.age, ind.energy, ind.id};
     };
 
-    for (generation_ = 0; generation_ < cfg_.generations; ++generation_) {
+    for (generation_ = resumed_ ? resumeGen_ : 0; generation_ < cfg_.generations; ++generation_) {
         GenerationStats st{};
         st.generation = generation_;
         int frontSize = mu;
@@ -847,7 +983,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             cfg_.world.terrain = trackFor(cfg_, st.trackSeed);
         }
         if (generation_ == 0) {
-            if (cfg_.stage) verifyStageIdentity();  // a pista da geração 0 já está posta (cfg_.world.terrain)
+            if (cfg_.stage && !resumed_) verifyStageIdentity();  // a pista da geração 0 já está posta (cfg_.world.terrain)
             evaluateNew(pop_);
             trackRef_.clear();
             if (trackMode && cfg_.trackNormalize) {  // a população inicial inteira é a referência da pista 0
@@ -1119,7 +1255,8 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             st.invNan = invNan_; st.invExplosion = invExplosion_; st.invCom = invCom_;
             st.invVoxel = invVoxel_; st.invNoBody = invNoBody_; st.invOther = invOther_;
         }
-        st.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        st.seconds = secondsOffset_ + std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        seconds_ = st.seconds;
         onGeneration(st, *this);
     }
 }
