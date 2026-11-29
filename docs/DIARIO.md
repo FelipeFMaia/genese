@@ -951,6 +951,14 @@ Decisões de código que o plano não trazia (todas [INFERÊNCIA], escolha do Co
 - **Risco R3 confirmado no s13:** só 33/50 simulações do cérebro com a mesma validade em GPU float × CPU double (11 válidas só na GPU).
 - Bichos para fotos/site: CF_cerebro_s13 id 9827 (11,09 m), CF_cerebro_s12 id 10161 (7,86 m), CF_cerebro_s14 id 10144 (7,19 m).
 
+## 2026-11-29 — Evolução incremental: código, portões e filas (Coder; NADA lançado)
+
+Plano: `docs/PLANO_INCREMENTAL_2026-11-29.md`. Relatório com todos os números e decisões: `docs/RELATORIO_CODER_INCREMENTAL_2026-11-29.md`. Tag do código anterior: `antes-incremental`.
+- **Feito:** `--init-pop` (população inicial = a final da etapa anterior, genoma e id exatos, reavaliada), `--freeze-body` (corpo travado POR INDIVÍDUO, trava que aborta, síntese por grupo de corpos idênticos), transição de cérebro neutra ao liberar sentidos (`brainRelease`) com **verificação de identidade na partida** (`identidadeEtapa=OK n=25`), pistas pareadas por tempo absoluto (`--track-seed/--track-gen-offset`) e **checkpoint/retomada exata** (`--save-state-at`, `--resume`) para estender uma etapa de 300 para 400 gerações (decisão do Felipe: 300 por etapa e +100 se sobrar tempo).
+- **Números:** `genese-tests` 5128 verificações, 0 falhas. Retomada: 3 + 2 gerações = 5 diretas, **byte a byte** (log sem `seconds`, linhagem, auditoria, `best.jsonl`, 5 populações, config), na GPU. Caminho antigo intacto: TR_s12 41 gerações e CF_cerebro_s12 3 gerações idênticos aos de `runs/`. Transições: CPU double 12 de 12 idênticas (controle sem zerar: 8 de 8 mudam); GPU double e float idênticos em `nobrain:senses`, `senses:vision`, `vision:open` (controle: 0 de 4). Custo medido: I2 com os corpos grandes do TR_s14, uma rodada sozinha, ~30–38 s/geração.
+- **Sanidade:** S1–S10 em `analysis/sanidade.py` (desvio declarado: S6 usa a silhueta, porque o `bodyHash` inclui a fase dos músculos, que evolui no corpo travado) e `analysis/sanidade_teste.py` (14 casos quebrados de propósito, todos FALHAM). Saída igual à antiga em TR_s12, CF_cerebro_s12 e SENS_s12.
+- **Filas** (não lançadas): `experiments/incremental_s{12,13,14}_{A,B,C,extA,extB,extC}.txt`, lançáveis só por `experiments/lancar.sh` com `experiments/incremental.md5` (executável congelado em `runs/bin_incremental/`, `genese-evolve-gpu` md5 c2d0b083010cd18dc1705af198e1ba11). Ainda abertas e deixadas como parâmetros/anotações: energia como 3º objetivo (mantida), pré-teste da pista difícil (não feito; variante fora das filas).
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
