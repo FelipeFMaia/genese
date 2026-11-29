@@ -959,6 +959,12 @@ Plano: `docs/PLANO_INCREMENTAL_2026-11-29.md`. Relatório com todos os números 
 - **Sanidade:** S1–S10 em `analysis/sanidade.py` (desvio declarado: S6 usa a silhueta, porque o `bodyHash` inclui a fase dos músculos, que evolui no corpo travado) e `analysis/sanidade_teste.py` (14 casos quebrados de propósito, todos FALHAM). Saída igual à antiga em TR_s12, CF_cerebro_s12 e SENS_s12.
 - **Filas** (não lançadas): `experiments/incremental_s{12,13,14}_{A,B,C,extA,extB,extC}.txt`, lançáveis só por `experiments/lancar.sh` com `experiments/incremental.md5` (executável congelado em `runs/bin_incremental/`, `genese-evolve-gpu` md5 c2d0b083010cd18dc1705af198e1ba11). Ainda abertas e deixadas como parâmetros/anotações: energia como 3º objetivo (mantida), pré-teste da pista difícil (não feito; variante fora das filas).
 
+## 2026-11-29 — Evolução incremental lançada
+
+- Código: Coder (`docs/RELATORIO_CODER_INCREMENTAL_2026-11-29.md`); auditoria: aprovado com condições (`docs/AUDITORIA_INCREMENTAL_2026-11-29.md`). Pista difícil descartada no pré-teste (nenhum bicho passa cerca > 19,4 cm).
+- **Pré-registro:** a régua do plano §5 (critério comum: D > 0 em 3/3 sementes, mediana dos ganhos ≥ 20%, validade ≥ 90% por semente; banco 100–119, CPU double), C2 e T1 incluídos (por último, cortáveis) e a extensão +100 válida só para os pares I×C a 400 (P3 sempre a 300/900). Foram as recomendações do orquestrador; o Felipe respondeu "só deixa rodando" sem objeção explícita (aprovação tácita, registrada como tal). 300 gerações por etapa, 3 sementes, energia mantida.
+- Driver 565.90 (runs/incremental_driver.txt). Lançado pelo agendador de 2 vagas `experiments/incremental_campanha.sh` (cada rodada pelo `lancar.sh`, com fumaça e vigia).
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
