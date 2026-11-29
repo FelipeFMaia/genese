@@ -942,6 +942,15 @@ Decisões de código que o plano não trazia (todas [INFERÊNCIA], escolha do Co
 - **Teste** (`testFixedBody`, em `genese-tests`): 400 mutações de ritmo em cadeia a partir do corpo `CF_s12_id5715.json`: com o rastreador do zero, **394 genomas com colisão e 341 com o corpo mudado** (reproduz o defeito); com `reserveFor`, 0 e 0. Mais uma rodada curta e completa (AFPO, cérebro `media`, síntese, 10³): todos os indivíduos de todas as gerações têm a grade do arquivo.
 - **Executável novo:** `runs/bin_sentidos_cf/` (md5 em `experiments/sentidos_cf.md5`); `experiments/sentidos_CF_jobs.txt` e `sentidos_ABL_jobs.txt` (as ablações usam o mesmo `--fixed-body`) passam a usá-lo. O `runs/bin_sentidos/` continua intocado e é o da CO. **md5 de `genese-evolve-gpu`: 860673b1c04b42f4cc26acc8b2a374f0** (os outros 3 em `experiments/sentidos_cf.md5`). Verificações: `genese-tests` 5043 verificações, 0 falhas (5039 + 4 do teste novo); sem `--fixed-body`, GPU, 3 gerações, mesma linha do TR_s12 (cego e `--brain media`): as 3 populações salvas e o log.csv (menos os segundos) saem **byte a byte iguais** aos do `runs/bin_sentidos/` (md5 500b0919…); CF_cerebro_s12 de 3 gerações no executável novo: 25 indivíduos de 224/27/97 (voxels/músculos/osso) em todas as populações, `analysis/sanidade.py` OK.
 
+## 2026-11-29 — Sentidos: resultado da campanha recomendada (relatório do Auditor)
+
+- Relatório: `docs/RELATORIO_SENTIDOS_2026-11-29.md` (CPU double, banco novo 40–59). Corpo fixo rodado com o executável corrigido (`runs/bin_sentidos_cf/`), lançado por `experiments/lancar.sh` (fumaça OK, nenhuma FALHA do vigia).
+- **CF, cego × cérebro (linha de base B0):** s12 5,46 × 7,03 (+28,8%; B0 4,70); s13 5,92 × 9,58 (+61,9%; 4,70); s14 5,32 × 6,10 (+14,7%; 4,18). **Veredito: NÃO APROVADO pela régua.** Na leitura "≥ 20% nos 3 corpos" (a da mensagem aprovada pelo Felipe) o s14 falha; na do plano §5.7 (mediana) falha o critério de validade no s13 (80% das simulações do cérebro válidas). As duas leituras dão o mesmo veredito.
+- **"Usa a visão": NÃO** (lesão da visão: 7,6%, −14,7%, 6,5%). Desligar o cérebro (δ = 0) derruba 40%, 55% e 30%; o ganho é maior na pista plana (×2,3 a ×2,8): o cérebro faz o corpo andar melhor, não olha a pista. Sem a ablação "sem sentidos", sentir × onda mais rica não se separa. O cérebro gasta 18 a 35% menos trabalho por metro.
+- **CO (n = 2, descritivo):** SENS abaixo do TR no banco novo (2,66 × 2,88; 3,10 × 3,79); nas SENS o δ = 0 quase não muda a nota (o cérebro coevoluído não foi usado).
+- **Risco R3 confirmado no s13:** só 33/50 simulações do cérebro com a mesma validade em GPU float × CPU double (11 válidas só na GPU).
+- Bichos para fotos/site: CF_cerebro_s13 id 9827 (11,09 m), CF_cerebro_s12 id 10161 (7,86 m), CF_cerebro_s14 id 10144 (7,19 m).
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.
