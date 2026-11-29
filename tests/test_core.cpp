@@ -3081,6 +3081,68 @@ static void testBrainRelease() {
     }
 }
 
+// -----------------------------------------------------------------------------
+// Evolução INCREMENTAL, E4: pistas pareadas por tempo absoluto (`--track-seed S --track-gen-offset G0`; plano §2.2 item 5)
+// -----------------------------------------------------------------------------
+static void testTrackSeedPaired() {
+    std::printf("[incremental E4] pistas pareadas: a pista da geração g é trackSeedForGeneration(S, G0 + g)\n");
+    auto cfgOf = [&](uint64_t seed, int gens) {
+        EvoConfig q = tinyConfig(1);
+        q.selection = Selection::Afpo;
+        q.populationSize = 6;
+        q.generations = gens;
+        q.seed = seed;
+        q.costMuscle = 1.0; q.costSoft = 0.35; q.costRigid = 0.2;
+        q.trackPerGen = 1;
+        q.trackSpec = calibratedTrackSpec();
+        q.trackValidation = 2;
+        return q;
+    };
+    auto seedsOf = [&](EvoConfig q) {
+        FakeEval fk;
+        q.batchEvaluator = [&](std::vector<Individual*>& v, const EvoConfig& c) { return fk(v, c); };
+        std::vector<uint64_t> seeds;
+        Evolution e(q);
+        e.run([&](const GenerationStats& st, const Evolution&) { seeds.push_back(st.trackSeed); });
+        return seeds;
+    };
+    // (a) sem a opção: o de sempre (semente da rodada); com S = a semente da rodada e G0 = 0: exatamente as MESMAS pistas
+    EvoConfig base = cfgOf(12, 5);
+    const std::vector<uint64_t> sBase = seedsOf(base);
+    EvoConfig same = base;
+    same.trackSeedExplicit = true;
+    same.trackSeedBase = 12;
+    same.trackGenOffset = 0;
+    const std::vector<uint64_t> sSame = seedsOf(same);
+    bool eqDefault = sBase.size() == 5;
+    for (int g = 0; g < 5; ++g) eqDefault = eqDefault && sBase[g] == trackSeedForGeneration(12, g) && trackSeedOfRun(base, g) == sBase[g];
+    CHECK(eqDefault, "sem as opções, a pista da geração g é trackSeedForGeneration(semente da rodada, g)");
+    CHECK(sSame == sBase, "com S = a semente da rodada e G0 = 0 o track_seed de todas as gerações é idêntico ao de antes");
+    // (b) o pareamento: duas rodadas de sementes DIFERENTES, com a mesma família S e deslocamentos que se encaixam, veem a mesma pista no mesmo instante
+    EvoConfig a = cfgOf(2001, 6), b = cfgOf(3001, 3);  // a roda os instantes 540..545; b roda 543..545
+    a.trackSeedExplicit = b.trackSeedExplicit = true;
+    a.trackSeedBase = b.trackSeedBase = 12;
+    a.trackGenOffset = 540;
+    b.trackGenOffset = 543;
+    const std::vector<uint64_t> sa = seedsOf(a), sb = seedsOf(b);
+    bool paired = sa.size() == 6 && sb.size() == 3;
+    for (int g = 0; g < 3 && paired; ++g) paired = sb[g] == sa[3 + g];
+    for (int g = 0; g < 6 && paired; ++g) paired = sa[g] == trackSeedForGeneration(12, 540 + g) && (sa[g] >> 60) == 1u;
+    CHECK(paired, "o instante 543..545 tem a MESMA pista nas duas rodadas (sementes de rodada 2001 e 3001), todas na faixa de treino (0x1)");
+    CHECK(sa[0] != trackSeedForGeneration(2001, 0), "as pistas pareadas não dependem da semente da rodada");
+    // (c) o config.txt é lido de volta (trackSeed/trackGenOffset; ausentes = a semente da rodada)
+    {
+        std::map<std::string, std::string> m = {{"trackPerGen", "1"}, {"seed", "2001"}, {"trackSeed", "12"}, {"trackGenOffset", "540"}};
+        EvoConfig r;
+        applyRunConfig(m, r);
+        CHECK(r.trackSeedExplicit && trackSeedOfRun(r, 7) == trackSeedForGeneration(12, 547), "run_config.hpp lê trackSeed e trackGenOffset");
+        std::map<std::string, std::string> m0 = {{"trackPerGen", "1"}, {"seed", "2001"}};
+        EvoConfig r0;
+        applyRunConfig(m0, r0);
+        CHECK(!r0.trackSeedExplicit && trackSeedOfRun(r0, 7) == trackSeedForGeneration(2001, 7), "sem as chaves: a semente da rodada (rodadas antigas)");
+    }
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) g_only.push_back(argv[i]);
     if (want("testDetMath")) testDetMath();
@@ -3121,6 +3183,7 @@ int main(int argc, char** argv) {
     if (want("testInitPop")) testInitPop();
     if (want("testFreezeBody")) testFreezeBody();
     if (want("testBrainRelease")) testBrainRelease();
+    if (want("testTrackSeedPaired")) testTrackSeedPaired();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

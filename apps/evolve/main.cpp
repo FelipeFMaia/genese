@@ -85,6 +85,9 @@
 //                                       entradas liberadas ficam em ZERO e a visão liberada é reinicializada (brainRelease). Antes da geração 0 a
 //                                       IDENTIDADE é conferida (cada indivíduo simulado antes e depois da transição, mesma pista e mesmo avaliador:
 //                                       nota e validade iguais bit a bit, ou a rodada aborta): config.txt `identidadeEtapa=OK n=25`, `brainRelease=senses->vision`
+//                 [--track-seed S] [--track-gen-offset G0]   (com --track-per-gen) a pista da geração g é trackSeedForGeneration(S, G0 + g) em vez de
+//                                       trackSeedForGeneration(semente da rodada, g): as rodadas que estão no mesmo "instante" G0 + g veem a MESMA pista
+//                                       (a cadeia I3 e o controle C3; o braço F e a cadeia). Vai no config.txt (trackSeed, trackGenOffset). Padrão: desligado
 //                 [--freeze-body]      (exige --init-pop) CORPO TRAVADO POR INDIVÍDUO: sem mutação de corpo, sem imigrantes, sem genocídio; com cérebro,
 //                                       50% das mutações no cérebro e 50% no ritmo. TRAVA: o filho tem a grade de materiais do pai e a síntese uma grade da
 //                                       geração 0; senão a rodada aborta. É o --fixed-body para VÁRIOS corpos
@@ -167,6 +170,9 @@ int main(int argc, char** argv) {
     std::string brainName, brainMask, fixedBodyPath;  // --brain, --brain-mask, --fixed-body
     std::string initPopPath;                            // --init-pop (evolução incremental)
     bool freezeBodyOpt = false;                         // --freeze-body
+    bool trackSeedGiven = false;                        // --track-seed / --track-gen-offset (pistas pareadas)
+    uint64_t trackSeedOpt = 0;
+    int trackGenOffsetOpt = 0;
     int synthGroupOpt = -1;                             // --synth-group (< 0 = não dado)
     double brainShareOpt = -1.0;                       // --brain-share (< 0 = não dado)
     for (int i = 1; i < argc; ++i) {
@@ -275,6 +281,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--fixed-body")) fixedBodyPath = next();
         else if (!std::strcmp(a, "--init-pop")) initPopPath = next();
         else if (!std::strcmp(a, "--freeze-body")) freezeBodyOpt = true;
+        else if (!std::strcmp(a, "--track-seed")) { trackSeedOpt = std::strtoull(next(), nullptr, 10); trackSeedGiven = true; }
+        else if (!std::strcmp(a, "--track-gen-offset")) { trackGenOffsetOpt = std::max(0, std::atoi(next())); trackSeedGiven = true; }
         else if (!std::strcmp(a, "--synth-group")) synthGroupOpt = std::atoi(next());
         else if (!std::strcmp(a, "--bilateral")) cfg.bilateral = true;  // corpo espelhado (empurrão)
         else if (!std::strcmp(a, "--falloff")) cfg.body.centerFalloff = std::atof(next());  // presença − k·d² (contra as paredes)
@@ -329,6 +337,12 @@ int main(int argc, char** argv) {
         cfg.reevalSurvivors = true;        // a reavaliação dos pais na pista nova é parte do desenho
         if (cfg.robustRecordK > 0) std::fprintf(stderr, "AVISO: --robust-record fica desligado com --track-per-gen (o recorde vem das pistas de validação).\n");
         cfg.robustRecordK = 0;
+    }
+    if (trackSeedGiven) {
+        if (cfg.trackPerGen == 0) { std::fprintf(stderr, "--track-seed e --track-gen-offset só valem com --track-per-gen\n"); return 1; }
+        cfg.trackSeedExplicit = true;
+        cfg.trackSeedBase = trackSeedOpt;
+        cfg.trackGenOffset = trackGenOffsetOpt;
     }
     if (cfg.selection != Selection::Afpo &&
         (cfg.robustRecordK > 0 || cfg.reevalSurvivors || cfg.synthMode != SynthMode::Post || cfg.protectThreshold > 0.0 || cfg.afpoNewGen ||
@@ -438,7 +452,7 @@ int main(int argc, char** argv) {
                      cfg.sim.comMaxSpeed, cfg.sim.maxSpeed);
         if (cfg.trackPerGen > 0) {  // só com a opção: o config.txt das outras rodadas não muda
             const TrackSpec& t = cfg.trackSpec;
-            std::fprintf(c, "trackNormalize=%d\ntrackFlat=%d\nlogNote=com --track-per-gen, best/mean/median do log.csv sao PERCENTIS por geracao (best_raw_mean = metros)\ntrackPerGen=%d\ntrackValidation=%d\ntrackSeedRule=trackSeedForGeneration(seed,geracao) [log.csv: track_seed]\n"
+            std::fprintf(c, "trackNormalize=%d\ntrackFlat=%d\nlogNote=com --track-per-gen, best/mean/median do log.csv sao PERCENTIS por geracao (best_raw_mean = metros)\ntrackPerGen=%d\ntrackValidation=%d\ntrackSeedRule=%s [log.csv: track_seed]\n"
                             "trackValidationSeeds=%llu..%llu\n"
                             "trackSpec.length=%.17g\ntrackSpec.startFlat=%.17g\ntrackSpec.behind=%.17g\ntrackSpec.gapMin=%.17g\n"
                             "trackSpec.gapMax=%.17g\ntrackSpec.stepMin=%.17g\ntrackSpec.stepMax=%.17g\ntrackSpec.fenceMin=%.17g\n"
@@ -446,7 +460,9 @@ int main(int argc, char** argv) {
                             "trackSpec.holeMin=%.17g\ntrackSpec.holeMax=%.17g\ntrackSpec.holeDepth=%.17g\ntrackSpec.bumpMin=%.17g\n"
                             "trackSpec.bumpMax=%.17g\ntrackSpec.maxLevel=%.17g\ntrackSpec.easy=%.17g\ntrackMirror=%d\n"
                             "validationEvaluator=%s\n",
-                         cfg.trackNormalize ? 1 : 0, cfg.trackFlat ? 1 : 0, cfg.trackPerGen, cfg.trackValidation, static_cast<unsigned long long>(validationTrackSeed(0)),
+                         cfg.trackNormalize ? 1 : 0, cfg.trackFlat ? 1 : 0, cfg.trackPerGen, cfg.trackValidation,
+                         cfg.trackSeedExplicit ? "trackSeedForGeneration(trackSeed,trackGenOffset+geracao)" : "trackSeedForGeneration(seed,geracao)",
+                         static_cast<unsigned long long>(validationTrackSeed(0)),
                          static_cast<unsigned long long>(validationTrackSeed(cfg.trackValidation - 1)), t.length, t.startFlat,
                          t.behind, t.gapMin, t.gapMax, t.stepMin, t.stepMax, t.fenceMin, t.fenceMax, t.fenceThickMin,
                          t.fenceThickMax, t.holeMin, t.holeMax, t.holeDepth, t.bumpMin, t.bumpMax, t.maxLevel, t.easy, t.mirror ? 1 : 0,
@@ -465,6 +481,8 @@ int main(int argc, char** argv) {
                              b.convKernel[2], b.convPool[0], b.convPool[1], b.convPool[2], b.latent, b.columns, b.hidden, b.msgChannels, b.memory, b.period,
                              b.touchScale, b.heightScale, b.speedScale, b.cmHeightScale, b.maskVision, b.maskSenses);
         }
+        if (cfg.trackSeedExplicit)  // só com --track-seed: o config.txt das outras rodadas não muda
+            std::fprintf(c, "trackSeed=%llu\ntrackGenOffset=%d\n", static_cast<unsigned long long>(cfg.trackSeedBase), cfg.trackGenOffset);
         if (cfg.freezeBody)  // só com --freeze-body
             std::fprintf(c, "freezeBody=1\nsynthGroup=%d\n", cfg.synthGroup ? 1 : 0);
         if (cfg.stage)  // só com --init-pop: o config.txt das outras rodadas não muda

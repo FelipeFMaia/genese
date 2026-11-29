@@ -843,7 +843,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         if (trackMode) {
             // A pista desta geração, comum a TODOS os que forem simulados nela (inclusive os pais reavaliados e
             // os que entram depois do Pareto). cfg_.world.terrain é o que o avaliador em lote (GPU) e a CPU leem.
-            st.trackSeed = trackSeedForGeneration(cfg_.seed, generation_);
+            st.trackSeed = trackSeedOfRun(cfg_, generation_);
             cfg_.world.terrain = trackFor(cfg_, st.trackSeed);
         }
         if (generation_ == 0) {

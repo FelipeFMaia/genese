@@ -257,6 +257,13 @@ struct EvoConfig {
     /// true = as pistas de treino e de validação são PLANAS (`makeFlat`, sem obstáculos), o resto idêntico: o braço de controle TR0
     /// (E3-5): isola o efeito dos obstáculos mantendo a nota em +x, o recorde por validação, a reavaliação e o detector. `--track-spec flat`.
     bool trackFlat = false;
+    /// PISTAS PAREADAS POR TEMPO ABSOLUTO (`--track-seed S --track-gen-offset G0`; evolução incremental, plano §2.2 item 5). Padrão (desligado):
+    /// a pista da geração g é trackSeedForGeneration(seed da rodada, g), como sempre. Ligado: trackSeedForGeneration(S, G0 + g). Assim todos os
+    /// braços que estão no mesmo "instante" G0 + g veem a MESMA pista (a cadeia I3 e o controle C3 nas mesmas 300; o braço F, em 900 gerações,
+    /// as de I2, I3 e I4), qualquer que seja a semente de cada rodada. Só vale com trackPerGen. As pistas de validação não mudam.
+    bool trackSeedExplicit = false;
+    uint64_t trackSeedBase = 0;
+    int trackGenOffset = 0;
 
     // ----- Réplicas perturbadas na GPU (docs/DIARIO.md, 19/11/2026: campeões-fantasma) -----
     /// R = 1 (padrão): cada indivíduo é simulado UMA vez na GPU, como sempre. R >= 2: cada indivíduo
@@ -323,6 +330,11 @@ struct EvoConfig {
     /// só, em vez de 3 lotes de 1). Vazio = a validação usa `batchEvaluator` (ou a CPU), uma pista por vez.
     std::function<bool(std::vector<Individual*>&, const EvoConfig&, const std::vector<const Terrain*>&)> trackBatchEvaluator;
 };
+
+/// A semente da pista de TREINO da geração `gen` desta rodada: a de sempre (semente da rodada) ou, com --track-seed, a da família pareada.
+inline uint64_t trackSeedOfRun(const EvoConfig& cfg, int gen) {
+    return cfg.trackSeedExplicit ? trackSeedForGeneration(cfg.trackSeedBase, cfg.trackGenOffset + gen) : trackSeedForGeneration(cfg.seed, gen);
+}
 
 struct Individual {
     Genome genome;

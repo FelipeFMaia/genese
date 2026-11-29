@@ -104,6 +104,10 @@ inline bool applyRunConfig(const std::map<std::string, std::string>& c, EvoConfi
     t.maxLevel = num("trackSpec.maxLevel", t.maxLevel);
     t.easy = num("trackSpec.easy", t.easy);
     t.mirror = get("trackMirror", "0") == "1";  // ausente = 0: o piloto TR_piloto_s12 (sem espelho) continua reproduzível
+    // Pistas pareadas (--track-seed/--track-gen-offset; ausentes = a semente da rodada): a pista da geração g é trackSeedOfRun(cfg, g).
+    cfg.trackSeedExplicit = c.find("trackSeed") != c.end();
+    cfg.trackSeedBase = static_cast<uint64_t>(std::strtoull(get("trackSeed", "0").c_str(), nullptr, 10));
+    cfg.trackGenOffset = static_cast<int>(num("trackGenOffset", 0));
     cfg.trackFlat = get("trackFlat", "0") == "1";
     cfg.trackNormalize = get("trackNormalize", "1") == "1";
     cfg.trackValidation = static_cast<int>(num("trackValidation", 5));
