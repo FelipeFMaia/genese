@@ -12,7 +12,7 @@
 # Os AVISOS só vão para o log. O vigia termina sozinho quando a fila termina.
 #
 # Controle automático (para comparar a geração 0 e a taxa de inválidas):
-#   SENS_sN → TR_sN;  SENS_pN_* → TR_pN;  CF_cerebro_sN → CF_cego_sN.
+#   SENS_sN → TR_sN;  SENS_pN_* → TR_pN;  CF_cerebro_sN → CF_cego_sN;  I3_sN ↔ C3_sN;  I4_sN ↔ C4_sN (evolução incremental).
 #
 # Uso (da raiz):  setsid nohup experiments/vigia.sh <arquivo de jobs> [arquivo md5] [intervalo=300] > /dev/null 2>&1 < /dev/null &
 # Criado em 27/11, depois que as rodadas de corpo fixo correram 4 h quebradas sem ninguém ver.
@@ -35,6 +35,12 @@ controle_de() {  # nome da rodada → pasta do controle (vazio se não houver)
     SENS_p*) c="TR_p$(echo "$n" | sed -E 's/^SENS_p([0-9]+).*/\1/')" ;;
     SENS_s*) c="TR_s${n#SENS_s}" ;;
     CF_cerebro_s*) c="CF_cego_s${n#CF_cerebro_s}" ;;
+    # evolução incremental (29/11): a rodada irmã, que vê as MESMAS pistas por geração (--track-seed/--track-gen-offset) e começa da mesma população
+    # (a geração 0 sai idêntica: a transição de etapa é neutra). O sufixo `x` das rodadas estendidas (+100 gerações) acompanha o irmão: C3_s12x ↔ I3_s12x.
+    I3_s*) c="C3_s${n#I3_s}" ;;
+    C3_s*) c="I3_s${n#C3_s}" ;;
+    I4_s*) c="C4_s${n#I4_s}" ;;
+    C4_s*) c="I4_s${n#C4_s}" ;;
   esac
   [ -n "$c" ] && [ -d "runs/$c" ] && echo "runs/$c"
 }

@@ -35,6 +35,9 @@
 //     P = bank:A-B (pistas testTrackSeed(A..B) do banco inédito), seeds:s1,s2,... (sementes explícitas, ex. as pistas
 //         pequenas do site) ou plana (pista plana espelhada da rodada; a semente não importa e sai como 0).
 //     --k-de/--k-ate: índices das réplicas S2-f (padrão 0 a 0 = só a exata).
+//     --track-set campo=valor,...: sobrescreve campos do TrackSpec DEPOIS de --track-spec (os mesmos nomes e a mesma regra do genese-evolve: length, startFlat,
+//         behind, gapMin, gapMax, stepMin, stepMax, fenceMin, fenceMax, fenceThickMin, fenceThickMax, holeMin, holeMax, holeDepth, bumpMin, bumpMax, maxLevel,
+//         easy). Serve ao BANCO DIFÍCIL da evolução incremental (as metades de cima das faixas calibradas; docs/PLANO_INCREMENTAL_2026-11-29.md §4.1).
 //     --lesao a,b,...: LESÕES do cérebro (plano de sentidos §5.6; só valem para genomas com cérebro e só aqui, na CPU):
 //         visao = a visão recebe a faixa da pista PLANA (zeros) enquanto o corpo anda na pista real; tato = tato zerado;
 //         mensagens = mensagens dos vizinhos zeradas; delta = δ = 0 (cérebro desligado: o bicho vira o cego).
@@ -140,6 +143,29 @@ EvoConfig configOf(const std::string& path, const std::string& specName, int mir
     return cfg;
 }
 
+/// --track-set campo=valor,... (a mesma lista de campos e o mesmo erro de apps/evolve/main.cpp): aplicado ao TrackSpec já escolhido.
+void applyTrackSet(TrackSpec& ts, const std::string& list) {
+    struct Field { const char* name; double* ptr; };
+    const Field fields[] = {{"length", &ts.length}, {"startFlat", &ts.startFlat}, {"behind", &ts.behind},
+                            {"gapMin", &ts.gapMin}, {"gapMax", &ts.gapMax}, {"stepMin", &ts.stepMin}, {"stepMax", &ts.stepMax},
+                            {"fenceMin", &ts.fenceMin}, {"fenceMax", &ts.fenceMax}, {"fenceThickMin", &ts.fenceThickMin},
+                            {"fenceThickMax", &ts.fenceThickMax}, {"holeMin", &ts.holeMin}, {"holeMax", &ts.holeMax},
+                            {"holeDepth", &ts.holeDepth}, {"bumpMin", &ts.bumpMin}, {"bumpMax", &ts.bumpMax},
+                            {"maxLevel", &ts.maxLevel}, {"easy", &ts.easy}};
+    std::string tok;
+    for (char ch : list + ",") {
+        if (ch != ',') { tok += ch; continue; }
+        if (tok.empty()) continue;
+        const size_t eq = tok.find('=');
+        bool ok = false;
+        if (eq != std::string::npos)
+            for (const Field& f : fields)
+                if (tok.compare(0, eq, f.name) == 0 && std::strlen(f.name) == eq) { *f.ptr = std::atof(tok.c_str() + eq + 1); ok = true; }
+        if (!ok) { std::fprintf(stderr, "--track-set: campo desconhecido ou mal formado: '%s'\n", tok.c_str()); std::exit(1); }
+        tok.clear();
+    }
+}
+
 /// Obstáculos vencidos e os maiores de cada tipo. Mesma regra de Evaluation::finish (core/eval/evaluate.cpp): na pista
 /// espelhada, maxComX já é o |x| mais longe do lado do deslocamento líquido, e os obstáculos são simétricos, então basta
 /// olhar os de x ≥ 0 com fim antes de maxComX.
@@ -200,7 +226,9 @@ int main(int argc, char** argv) {
     const std::string specName = argOf(argc, argv, "--track-spec", "config");
     const int mirrorOpt = std::atoi(argOf(argc, argv, "--track-mirror", "-1"));
     const double wallOpt = std::atof(argOf(argc, argv, "--wall-friction-scale", "-1"));
-    const EvoConfig cfg = configOf(cfgPath, specName, mirrorOpt, wallOpt);
+    EvoConfig cfg = configOf(cfgPath, specName, mirrorOpt, wallOpt);
+    const std::string trackSet = argOf(argc, argv, "--track-set", "");
+    if (!trackSet.empty()) applyTrackSet(cfg.trackSpec, trackSet);
     if (mode == "spec") return modeSpec(cfg);
 
     const std::vector<Item> items = readItems(argOf(argc, argv, "--genomas", ""));

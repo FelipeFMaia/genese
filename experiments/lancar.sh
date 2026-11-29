@@ -40,6 +40,13 @@ if [ $FUMACA -eq 1 ]; then
     # troca nome, gerações e populações salvas; o resto fica idêntico (roda da raiz: caminhos relativos valem)
     a=$(echo "$args" | sed -E "s/--name [^ ]+/--name $smk/; s/--gens [0-9]+/--gens 3/; s/--save-pop-at [^ ]+//")
     a="$a --save-pop-at 0,1,2"
+    # Linha de EXTENSÃO (--resume <checkpoint>): a fumaça roda 3 gerações a MAIS que o checkpoint (a origem tem de existir: lance a extensão só depois da etapa).
+    ck=$(echo "$args" | sed -nE 's/.*--resume ([^ ]+).*/\1/p')
+    if [ -n "$ck" ]; then
+      if [ ! -f "$ck" ]; then echo "  FALHA: checkpoint $ck não existe (a etapa de origem não terminou?)"; falhou=1; continue; fi
+      g=$(sed -n 's/^generation //p' "$ck" | head -1)
+      a=$(echo "$a" | sed -E "s/--gens [0-9]+/--gens $((g + 4))/; s/--save-pop-at [^ ]+/--save-pop-at $((g + 1)),$((g + 2)),$((g + 3))/")
+    fi
     echo "fumaça: $name"
     # shellcheck disable=SC2086
     if ! $BIN $a > "runs/_fumaca/$smk.out" 2>&1; then

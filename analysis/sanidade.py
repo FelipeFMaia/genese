@@ -17,6 +17,13 @@
 #   - taxa de simulações inválidas em janelas de 10 gerações: máximo 0,08;
 #   - mediana <= 0: até 48 gerações no total (TR_s14), por causa do mesmo A1.
 #
+# ETAPAS DA EVOLUÇÃO INCREMENTAL (29/11; docs/PLANO_INCREMENTAL_2026-11-29.md §6): as chaves novas do config.txt (initPop, freezeBody, brainRelease,
+# trackSeed, trackGenOffset, identidadeEtapa) ativam as verificações S1 a S11 abaixo; sem elas nada muda. Resumo (detalhes em docs/SANIDADE.md):
+#   S1 md5 do arquivo de origem · S2 geração 0 = população de origem · S3 cérebro na geração 0 (mudo, ou colunas liberadas em zero) ·
+#   S4 máscara certa em todo genoma salvo · S5 identidade funcional na partida (identidadeEtapa=OK) · S6 corpo travado (voxels/músculo/osso e
+#   silhueta ∈ geração 0; sem imigrante/genocídio/mutação de corpo) · S7 pistas pareadas com --controle · S8 nenhum corpo inviável na geração 0 ·
+#   S9 ids únicos e novos acima do maior id da origem · S10 diversidade de corpos (aviso) · S11 mutações de cérebro (já existia).
+#
 # Uso:  python3 analysis/sanidade.py runs/<rodada> [--controle runs/<rodada_controle>] [--md5 experiments/x.md5] [--quieto]
 # Saída: uma linha por verificação; código de saída 0 = OK, 1 = há AVISO, 2 = há FALHA.
 # Só lê arquivos: nunca altera a rodada.
@@ -99,6 +106,276 @@ def md5_arquivo(p):
         for b in iter(lambda: fh.read(1 << 20), b""):
             h.update(b)
     return h.hexdigest()
+
+
+# -----------------------------------------------------------------------------
+# Evolução incremental: leitura da população de origem, mapa do cérebro e as verificações S1 a S10
+# -----------------------------------------------------------------------------
+NIVEL = {"open": 0, "vision": 1, "senses": 2}
+NOME_NIVEL = {0: "open", 1: "vision", 2: "senses"}
+
+
+def sem_cerebro(g):
+    """O genoma sem o bloco do cérebro (e sem 'version', que só existe com cérebro): é o que a transição de etapa NÃO pode mudar."""
+    return {k: v for k, v in g.items() if k not in ("brain", "version")}
+
+
+def ler_pop(p):
+    with open(p) as fh:
+        return [json.loads(l) for l in fh if l.strip()]
+
+
+def nivel_mascara(b):
+    """Nível de máscara do bloco 'brain' de um genoma: 2 = sentidos mascarados, 1 = só a visão, 0 = aberto (como BrainSpec, brain.hpp)."""
+    return 2 if b.get("maskSenses") else (1 if b.get("maskVision") else 0)
+
+
+def mapa_cerebro(b):
+    """Mapa dos pesos do bloco 'brain' (a mesma conta de BrainSpec::layout, brain_spec.hpp). Devolve (camadas, nIn, nLocal, offset da oculta, genes da visão).
+    Cada camada: (nome, offW, nW, offB, nB, é_saída)."""
+    msg, mem, latent, hidden = b["msgChannels"], b["memory"], b["latent"], b["hidden"]
+    n_in = 6 + 6 + 2 + 6 * msg + mem + 8 + latent
+    n_local = n_in - 8 - latent
+    n_out = 1 + 6 * msg + mem
+    camadas, total, cin, comp = [], 0, 1, b["visionSamples"]
+
+    def add(nome, n_saida, fan_in, saida=False):
+        nonlocal total
+        camadas.append((nome, total, n_saida * fan_in, total + n_saida * fan_in, n_saida, saida))
+        total += n_saida * fan_in + n_saida
+
+    for k in range(b["numConv"]):
+        add(f"conv{k + 1}", b["convFilters"][k], cin * b["convKernel"][k])
+        cin = b["convFilters"][k]
+        comp //= b["convPool"][k]
+    add("vision_dense", latent, cin * comp)
+    visao = total
+    off_oculta = total
+    add("hidden", hidden, n_in)
+    add("output", n_out, hidden, True)
+    return camadas, n_in, n_local, off_oculta, visao, total
+
+
+def colunas_liberadas(b, de, para):
+    """Índices dos pesos que a transição `de`→`para` (níveis de máscara) tem de zerar, e se a rede de visão é reinicializada."""
+    camadas, n_in, n_local, off_oculta, visao, total = mapa_cerebro(b)
+    cols = []
+    if de == 2 and para < 2:
+        cols += list(range(0, 6)) + list(range(n_local, n_local + 8))
+    reinit = para == 0 and de >= 1
+    if reinit:
+        cols += list(range(n_local + 8, n_in))
+    idx = {off_oculta + h * n_in + c for h in range(b["hidden"]) for c in cols}
+    return idx, reinit, visao
+
+
+def verificar_etapa(rel, d, cfg, rows, snaps, pop, controle):
+    """S1 a S10 (plano da evolução incremental §6). Só é chamada quando o config.txt tem as chaves de etapa."""
+    from_init = "initPop" in cfg
+    congelado = cfg.get("freezeBody") == "1"
+    # ---------------- S1: o arquivo de origem é o declarado
+    origem = None
+    if from_init:
+        caminho = cfg["initPop"]
+        cand = [caminho, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(d))), caminho)]
+        achado = next((c for c in cand if os.path.exists(c)), None)
+        if not achado:
+            rel.add(AVISO, "S1 origem", f"arquivo de origem ausente ({caminho}); S1, S2, S3 e S9 não puderam ser conferidos")
+        else:
+            m = md5_arquivo(achado)
+            if m != cfg.get("initPopMd5"):
+                rel.add(FALHA, "S1 origem", f"md5 de {caminho} = {m} ≠ initPopMd5 do config.txt ({cfg.get('initPopMd5')})")
+            else:
+                rel.add(OK, "S1 origem", f"md5 confere ({m[:8]})")
+                origem = ler_pop(achado)
+    por_id = {x["id"]: x for x in origem} if origem else {}
+    trocados = int(f(cfg.get("initPopReplaced"), 0))
+
+    # ---------------- S5: identidade funcional na partida (só existe depois da geração 0 terminar)
+    if from_init and rows:
+        ident = cfg.get("identidadeEtapa", "")
+        esperado = f"OK n={cfg.get('pop')}"
+        if ident != esperado:
+            rel.add(FALHA, "S5 identidade", f"identidadeEtapa = '{ident}' (esperado '{esperado}' no config.txt): a troca de etapa não foi verificada ou mudou a nota")
+        else:
+            rel.add(OK, "S5 identidade", f"identidadeEtapa={ident}")
+
+    # ---------------- geração 0 salva
+    g0 = None
+    p0 = os.path.join(d, "population_g000.jsonl")
+    if os.path.exists(p0):
+        try:
+            g0 = ler_pop(p0)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            g0 = None  # a leitura ilegível já foi relatada na seção das populações
+    liberacao = cfg.get("brainRelease", "")
+    de_nome, _, para_nome = liberacao.partition("->")
+    if g0 is not None and from_init:
+        # ---------------- S8: nenhum corpo inviável na geração 0
+        inviaveis = [x["id"] for x in g0 if x.get("voxels", 1) == 0 or x.get("muscles", 1) == 0]
+        if inviaveis:
+            rel.add(FALHA, "S8 corpo inviável", f"{len(inviaveis)} indivíduos da geração 0 sem corpo ou sem músculo (ids {inviaveis[:5]}): deviam ter sido trocados por cópias")
+        else:
+            rel.add(OK, "S8 corpo inviável", "nenhum na geração 0")
+        # ---------------- S2: geração 0 = população de origem (genoma sem o cérebro, e os ids)
+        if origem is not None:
+            ruins, copias = [], 0
+            for x in g0:
+                if x.get("origin") == "herdado":
+                    src = por_id.get(x["id"])
+                elif x.get("origin") == "cópia (etapa)":
+                    copias += 1
+                    src = por_id.get(x.get("parent"))
+                else:
+                    ruins.append(f"id {x['id']} com origem '{x.get('origin')}'")
+                    continue
+                if src is None:
+                    ruins.append(f"id {x['id']} ({x.get('origin')}) não existe na origem")
+                elif sem_cerebro(x["genome"]) != sem_cerebro(src["genome"]):
+                    ruins.append(f"id {x['id']}: CPPN, frequência, força ou genes globais diferem da origem")
+            if copias != trocados:
+                ruins.append(f"{copias} cópias na geração 0, mas initPopReplaced = {trocados}")
+            if len(g0) != len(origem):
+                ruins.append(f"{len(g0)} indivíduos na geração 0 e {len(origem)} na origem")
+            herdados = sorted(x["id"] for x in g0 if x.get("origin") == "herdado")
+            if len(herdados) != len(set(herdados)):
+                ruins.append("ids herdados repetidos")
+            if ruins:
+                rel.add(FALHA, "S2 geração 0", "; ".join(ruins[:4]) + (f" (+{len(ruins) - 4})" if len(ruins) > 4 else ""))
+            else:
+                rel.add(OK, "S2 geração 0", f"{len(g0)} indivíduos: genomas (sem o cérebro) e ids = os da origem ({copias} cópias)")
+            # ---------------- S3: o cérebro na geração 0
+            ruins = []
+            if de_nome == "nobrain" and para_nome == "nobrain":
+                pass  # etapa sem cérebro (C2): nada a conferir aqui (S11 e a seção do cérebro cobrem a ausência do bloco)
+            elif de_nome == "nobrain":
+                for x in g0:
+                    b = x["genome"].get("brain")
+                    if not b:
+                        ruins.append(f"id {x['id']}: sem cérebro"); continue
+                    camadas, *_ = mapa_cerebro(b)
+                    _, ow, nw, ob, nb, _s = camadas[-1]
+                    saida = b["w"][ow:ow + nw] + b["w"][ob:ob + nb]
+                    if any(v != 0.0 for v in saida):
+                        ruins.append(f"id {x['id']}: camada de saída com pesos ≠ 0 (o cérebro devia nascer mudo)")
+            elif de_nome in NIVEL and para_nome in NIVEL:
+                de, para = NIVEL[de_nome], NIVEL[para_nome]
+                for x in g0:
+                    src = por_id.get(x["id"] if x.get("origin") == "herdado" else x.get("parent"))
+                    bx, bs = x["genome"].get("brain"), (src or {}).get("genome", {}).get("brain")
+                    if not bx or not bs:
+                        ruins.append(f"id {x['id']}: cérebro ausente (na etapa ou na origem)"); continue
+                    liberadas, reinit, visao = colunas_liberadas(bx, de, para)
+                    if len(bx["w"]) != len(bs["w"]):
+                        ruins.append(f"id {x['id']}: número de genes diferente da origem"); continue
+                    for i, (a, o) in enumerate(zip(bx["w"], bs["w"])):
+                        if i in liberadas:
+                            if a != 0.0:
+                                ruins.append(f"id {x['id']}: peso liberado {i} = {a} (devia ser 0)"); break
+                        elif reinit and i < visao:
+                            continue  # a rede de visão liberada é reinicializada
+                        elif a != o:
+                            ruins.append(f"id {x['id']}: peso {i} mudou na transição ({o} → {a})"); break
+            if ruins:
+                rel.add(FALHA, "S3 cérebro g000", "; ".join(ruins[:3]) + (f" (+{len(ruins) - 3})" if len(ruins) > 3 else ""))
+            elif de_nome and para_nome != "nobrain":
+                rel.add(OK, "S3 cérebro g000", f"transição {liberacao}: " + ("cérebro mudo" if de_nome == "nobrain" else "só as colunas liberadas zeraram"))
+
+    # ---------------- S4: a máscara certa em todo genoma de toda população salva
+    if cfg.get("brainOn") == "1":
+        quer = (int(f(cfg.get("brain.maskVision"), 0)), int(f(cfg.get("brain.maskSenses"), 0)))
+        ruins = []
+        for p in snaps:
+            try:
+                L = ler_pop(p)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            for x in L:
+                b = x["genome"].get("brain")
+                if b and (int(b.get("maskVision", 0)), int(b.get("maskSenses", 0))) != quer:
+                    ruins.append(f"{os.path.basename(p)} id {x['id']}: máscara (visão {b.get('maskVision')}, sentidos {b.get('maskSenses')})")
+                    break
+        if ruins:
+            rel.add(FALHA, "S4 máscara", f"esperado (visão {quer[0]}, sentidos {quer[1]}) do config.txt; " + "; ".join(ruins[:3]))
+        elif snaps:
+            rel.add(OK, "S4 máscara", f"toda população salva tem a máscara do config.txt (visão {quer[0]}, sentidos {quer[1]})")
+
+    # ---------------- S6: corpo travado
+    if congelado and g0 is not None:
+        corpos0 = {(x.get("voxels"), x.get("muscles"), x.get("rigid")) for x in g0}
+        ruins = []
+        for p in snaps:
+            try:
+                L = ler_pop(p)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            for x in L:
+                if (x.get("voxels"), x.get("muscles"), x.get("rigid")) not in corpos0:
+                    ruins.append(f"{os.path.basename(p)} id {x['id']}: (voxels, músculos, osso) = {(x.get('voxels'), x.get('muscles'), x.get('rigid'))} não existia na geração 0")
+                    break
+        # linhagem: toda a história (silhueta ∈ geração 0; origens que trariam corpo novo são proibidas)
+        lp = os.path.join(d, "lineage.csv")
+        if os.path.exists(lp):
+            with open(lp, errors="replace") as fh:
+                cab = fh.readline().rstrip("\n").split(",")
+                lin = [dict(zip(cab, l.rstrip("\n").split(","))) for l in fh if l.count(",") == len(cab) - 1]
+            sil0 = {r["silhouette_hash"] for r in lin if r["generation"] == "0"}
+            for r in lin:
+                if r["silhouette_hash"] not in sil0:
+                    ruins.append(f"lineage.csv geração {r['generation']} id {r['id']}: silhueta {r['silhouette_hash']} não existia na geração 0"); break
+            proib = sorted({r["origin"] for r in lin if r["origin"] in ("imigrante", "genocídio", "aleatório", "predação", "mutação (corpo)")})
+            if proib:
+                ruins.append(f"origens proibidas no corpo travado: {proib}")
+        if ruins:
+            rel.add(FALHA, "S6 corpo travado", "; ".join(ruins[:3]))
+        else:
+            rel.add(OK, "S6 corpo travado", f"{len(corpos0)} corpos na geração 0; nenhum corpo novo, imigrante, genocídio ou mutação de corpo ({len(snaps)} populações e a linhagem inteira)")
+
+    # ---------------- S7: pistas pareadas com a rodada irmã (mesmo instante absoluto G0 + g = mesma pista)
+    if controle and "trackSeed" in cfg:
+        cc = ler_config(controle)
+        rc, _ = ler_log(controle)
+        if "trackSeed" in cc and rc:
+            def instantes(c, r):
+                g0_ = int(f(c.get("trackGenOffset"), 0))
+                return {g0_ + int(f(x["generation"])): x.get("track_seed") for x in r}
+            a, b_ = instantes(cfg, rows), instantes(cc, rc)
+            comuns = sorted(set(a) & set(b_))
+            dif = [t for t in comuns if a[t] != b_[t]]
+            if not comuns:
+                rel.add(AVISO, "S7 pistas", "nenhum instante em comum com " + os.path.basename(os.path.normpath(controle)))
+            elif dif:
+                rel.add(FALHA, "S7 pistas", f"{len(dif)} de {len(comuns)} instantes em comum com {os.path.basename(os.path.normpath(controle))} têm pistas diferentes (primeiro: instante {dif[0]})")
+            else:
+                rel.add(OK, "S7 pistas", f"{len(comuns)} instantes em comum com {os.path.basename(os.path.normpath(controle))}: mesmas pistas")
+
+    # ---------------- S9: ids únicos; os novos acima do maior id da origem
+    if from_init and origem:
+        maior = max(x["id"] for x in origem)
+        ruins = []
+        for p in snaps:
+            try:
+                L = ler_pop(p)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            ids = [x["id"] for x in L]
+            if len(ids) != len(set(ids)):
+                ruins.append(f"{os.path.basename(p)}: ids repetidos"); continue
+            for x in L:
+                if x.get("origin") != "herdado" and x["id"] <= maior:
+                    ruins.append(f"{os.path.basename(p)}: id {x['id']} ({x.get('origin')}) ≤ maior id da origem ({maior})"); break
+        if ruins:
+            rel.add(FALHA, "S9 ids", "; ".join(ruins[:3]))
+        elif snaps:
+            rel.add(OK, "S9 ids", f"únicos em {len(snaps)} populações; os novos > {maior}")
+
+    # ---------------- S10: diversidade de corpos (informativo)
+    if from_init and rows and "distinct_silhouettes" in rows[0]:
+        n0 = f(rows[0]["distinct_silhouettes"])
+        for x in rows:
+            if int(f(x["generation"])) < 50 and f(x["distinct_silhouettes"]) <= 1 and n0 > 1:
+                rel.add(AVISO, "S10 diversidade", f"1 corpo distinto na geração {x['generation']} (a geração 0 tinha {n0:.0f}): a população colapsou num corpo antes da geração 50")
+                break
 
 
 def verificar(d, controle=None, md5file=None, quieto=False):
@@ -253,6 +530,10 @@ def verificar(d, controle=None, md5file=None, quieto=False):
         rel.add(OK, "população", f"{len(snaps)} populações salvas conferidas (última {os.path.basename(snaps[-1])})")
     if brain_on and gen >= 30 and snaps and not any("cérebro" in o for o in origens_vistas):
         rel.add(AVISO, "cérebro", "nenhuma mutação de cérebro nas populações salvas depois de 30 gerações")
+
+    # ---------------------------------------------------------------- 3b. etapas da evolução incremental (S1 a S10; só com as chaves novas do config.txt)
+    if "initPop" in cfg or cfg.get("freezeBody") == "1":
+        verificar_etapa(rel, d, cfg, rows, snaps, pop, controle)
 
     # ---------------------------------------------------------------- 4. máquina
     livre = shutil.disk_usage(d).free / 1e9
