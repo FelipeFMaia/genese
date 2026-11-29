@@ -33,6 +33,9 @@
 #include <sstream>
 #include <thread>
 #include <utility>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 
 #include "body/presets.hpp"
@@ -2670,6 +2673,187 @@ static void testInitPop() {
     }
 }
 
+// -----------------------------------------------------------------------------
+// Evolução INCREMENTAL, E2: `--freeze-body` (vários corpos travados) e síntese por grupo (plano §2.2 itens 2 e 3)
+// -----------------------------------------------------------------------------
+static bool sameMaterialGrid(const VoxelGrid& a, const VoxelGrid& b) {
+    if (a.size() != b.size()) return false;
+    for (int i = 0; i < a.size(); ++i) if (a.materialAt(i) != b.materialAt(i)) return false;
+    return true;
+}
+
+static void testFreezeBody() {
+    std::printf("[incremental E2] --freeze-body: 3 corpos, 200 gerações; síntese por grupo\n");
+    // ESCALA REDUZIDA, SÓ NESTE TESTE (anunciado): grade 6³, avaliações de 0,6 s, população de 8, em CPU. O objetivo é a lógica do corpo
+    // travado e da síntese por grupo, e não o desempenho; as rodadas de verdade usam 10³ e 20 s.
+    BodySpec bs;
+    bs.resolution = 6;
+    bs.minFill = 0.15;
+    const std::vector<Genome> bodies = syntheticBodies(3, bs, 4201);
+    // 8 indivíduos: o corpo A × 4, o B × 3, o C × 1, cada um com o RITMO mexido por mutações (o corpo continua o mesmo).
+    InnovationTracker tr;
+    {
+        std::vector<std::array<int, 3>> cs;
+        int maxNode = 0;
+        for (const Genome& g : bodies) {
+            for (const ConnGene& c : g.conns) cs.push_back({c.in, c.out, c.innov});
+            for (const NodeGene& n : g.nodes) maxNode = std::max(maxNode, n.id);
+        }
+        tr.reserveFor(cs, maxNode);
+    }
+    MutationRates mr;
+    mr.bodyShare = 0.0;
+    mr.brainShare = 0.0;
+    Rng rng(4202, 1);
+    std::vector<int> of = {0, 0, 0, 0, 1, 1, 1, 2};
+    std::vector<Genome> gs;
+    for (int body : of) {
+        Genome g = bodies[body];
+        bool bc = false;
+        if (!gs.empty() && of[gs.size()] == of[gs.size() - 1]) g = varyGenomeSeparated(g, bs, rng, tr, mr, 1.0, &bc);  // 2º em diante do grupo: ritmo diferente
+        gs.push_back(g);
+    }
+    // bodyKey: igual dentro do grupo (apesar do ritmo diferente) e diferente entre grupos
+    bool within = true, across = true;
+    for (size_t i = 0; i < gs.size(); ++i)
+        for (size_t j = 0; j < gs.size(); ++j) {
+            const bool eq = bodyKey(gs[i]) == bodyKey(gs[j]);
+            if (of[i] == of[j]) within = within && eq; else across = across && !eq;
+        }
+    CHECK(within && across, "bodyKey: igual entre indivíduos do mesmo corpo (ritmo diferente) e diferente entre corpos");
+    {
+        std::vector<Individual> pop(8);
+        for (int i = 0; i < 8; ++i) { pop[i].genome = gs[i]; pop[i].id = 10 + i; }
+        const std::vector<int> grp = largestBodyGroup(pop);
+        CHECK(grp == std::vector<int>({0, 1, 2, 3}), "o maior grupo é o do corpo A (4 membros)");
+        // empate: 2 grupos de tamanho 2; vence o de menor id mínimo
+        std::vector<Individual> tie(4);
+        const int idsT[4] = {50, 7, 51, 8};  // corpo B nos índices 1 e 3 (ids 7 e 8), corpo A nos 0 e 2 (ids 50 e 51)
+        const int bodyT[4] = {0, 1, 0, 1};
+        for (int i = 0; i < 4; ++i) { tie[i].genome = bodies[bodyT[i]]; tie[i].id = idsT[i]; }
+        CHECK(largestBodyGroup(tie) == std::vector<int>({1, 3}), "empate: vence o grupo de menor id mínimo");
+        CHECK(largestBodyGroup(std::vector<Individual>()).empty(), "população vazia: grupo vazio");
+        // copyBodyPart: o corpo de A vai para um genoma com o corpo de B e o ritmo continua o do destino
+        Genome mix = gs[4];                // corpo B, ritmo próprio
+        copyBodyPart(gs[0], mix);          // corpo A
+        CHECK(bodyKey(mix) == bodyKey(gs[0]) && sameMaterialGrid(expressBody(mix, bs), expressBody(gs[0], bs)), "copyBodyPart: o corpo passa a ser o da origem");
+        bool rhythmKept = true;
+        for (const ConnGene& c : gs[4].conns) {
+            const NodeGene* o = gs[4].node(c.out);
+            if (o && o->part == kRhythmPart) {
+                bool found = false;
+                for (const ConnGene& d : mix.conns) found = found || (d.innov == c.innov && d.weight == c.weight && d.enabled == c.enabled);
+                rhythmKept = rhythmKept && found;
+            }
+        }
+        CHECK(rhythmKept, "copyBodyPart: as ligações do ritmo do destino ficam intactas");
+    }
+    // A rodada: 200 gerações, população 8, cérebro MUDO (senão a mutação seria só de ritmo), nos dois modos de síntese.
+    // Em TODA geração: todo indivíduo tem uma grade da geração 0; o indivíduo de síntese tem a parte de corpo de algum dos 3 corpos.
+    std::set<std::string> keys0;
+    for (const Genome& g : gs) keys0.insert(bodyKey(g));
+    for (int mode = 0; mode < 2; ++mode) {
+        EvoConfig e;
+        e.populationSize = 8;
+        e.generations = 200;
+        e.threads = 4;
+        e.evalDuration = 0.6;
+        e.body = bs;
+        e.world = worldByName("plains");
+        e.selection = Selection::Afpo;
+        e.predationRandom = false;
+        e.predationSynthesis = true;
+        e.synthMode = mode == 0 ? SynthMode::Pareto : SynthMode::Post;
+        e.genocide = false;
+        e.costMuscle = 1.0; e.costSoft = 0.35; e.costRigid = 0.2;
+        e.mutation.bodyShare = 0.0;
+        e.mutation.brainShare = 0.5;
+        e.freezeBody = true;
+        e.synthGroup = true;
+        e.brainOn = mode == 1;  // o segundo modo roda com cérebro (media): ritmo 50% e cérebro 50%
+        e.brainSpec = BrainSpec::medium();
+        std::string text;
+        for (size_t i = 0; i < gs.size(); ++i) {
+            Genome g = gs[i];
+            if (e.brainOn) { g.brainSpec = e.brainSpec; brainInit(g.brainSpec, g.brain, 77, 200 + i); }
+            text += stageLine(200 + static_cast<int>(i), 1.0 + 0.1 * static_cast<double>(i), g);
+        }
+        std::vector<StageRecord> rec;
+        std::string err;
+        std::istringstream in(text);
+        CHECK(readStageRecordsFrom(in, "sintético", rec, &err), "%s", err.c_str());
+        auto st = std::make_shared<StagePopulation>();
+        CHECK(buildStagePopulation(rec, e, *st, &err), "%s", err.c_str());
+        e.stage = st;
+        std::vector<VoxelGrid> refs;
+        for (const Individual& i : st->pop) {
+            const VoxelGrid g = expressBody(i.genome, bs);
+            bool known = false;
+            for (const VoxelGrid& r : refs) known = known || sameMaterialGrid(r, g);
+            if (!known) refs.push_back(g);
+        }
+        Evolution ev(e);  // a trava interna (std::abort) também confere cada filho contra o pai
+        int seen = 0, outside = 0, synth = 0, synthOut = 0, kids = 0;
+        std::set<std::string> groupsSeen;
+        ev.run([&](const GenerationStats&, const Evolution& evo) {
+            for (const Individual& i : evo.population()) {
+                ++seen;
+                const VoxelGrid g = expressBody(i.genome, bs);
+                bool known = false;
+                for (const VoxelGrid& r : refs) known = known || sameMaterialGrid(r, g);
+                if (!known) ++outside;
+                if (i.origin == "síntese") { ++synth; if (!keys0.count(bodyKey(i.genome))) ++synthOut; }
+                if (i.origin.rfind("mutação", 0) == 0) { ++kids; groupsSeen.insert(bodyKey(i.genome)); }
+            }
+        });
+        std::printf("    %s: %d indivíduos vistos em 200 gerações (%d de síntese, %d filhos), %d fora dos corpos da geração 0, %d sínteses com corpo estranho, %zu corpos distintos entre os filhos\n",
+                    mode == 0 ? "síntese como candidata (Pareto), sem cérebro" : "síntese depois do Pareto (Post), com cérebro", seen, synth, kids, outside, synthOut, groupsSeen.size());
+        CHECK(seen > 0 && outside == 0, "toda a população de todas as gerações tem a grade de um dos 3 corpos (modo %d)", mode);
+        CHECK(synth > 0 && synthOut == 0, "o indivíduo de síntese sempre tem a parte de corpo de um dos corpos do arquivo (modo %d)", mode);
+    }
+    // CASO QUEBRADO DE PROPÓSITO: a MESMA rodada com a síntese sobre a população inteira (sem o grupo) desenha um corpo novo, e a trava tem de
+    // abortar o programa (SIGABRT). Roda num processo filho, porque o abort derrubaria o próprio teste.
+    {
+        EvoConfig e;
+        e.populationSize = 8;
+        e.generations = 30;
+        e.threads = 2;
+        e.evalDuration = 0.6;
+        e.body = bs;
+        e.world = worldByName("plains");
+        e.selection = Selection::Afpo;
+        e.predationRandom = false;
+        e.predationSynthesis = true;
+        e.synthMode = SynthMode::Pareto;
+        e.genocide = false;
+        e.mutation.bodyShare = 0.0;
+        e.freezeBody = true;
+        e.synthGroup = false;  // <- o defeito provocado
+        std::string text;
+        for (size_t i = 0; i < gs.size(); ++i) text += stageLine(300 + static_cast<int>(i), 1.0, gs[i]);
+        std::vector<StageRecord> rec;
+        std::string err;
+        std::istringstream in(text);
+        readStageRecordsFrom(in, "sintético", rec, &err);
+        auto st = std::make_shared<StagePopulation>();
+        buildStagePopulation(rec, e, *st, &err);
+        e.stage = st;
+        std::fflush(stdout);
+        const pid_t pid = fork();
+        if (pid == 0) {
+            if (!freopen("/dev/null", "w", stderr)) _exit(3);  // a mensagem de erro esperada não polui a saída do teste
+            Evolution ev(e);
+            ev.run([](const GenerationStats&, const Evolution&) {});
+            _exit(0);  // chegou ao fim sem abortar: a trava falhou
+        }
+        int status = 0;
+        waitpid(pid, &status, 0);
+        const bool aborted = WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
+        std::printf("    síntese SEM grupo (defeito provocado): %s\n", aborted ? "a trava abortou a rodada (SIGABRT), como esperado" : "NÃO abortou");
+        CHECK(aborted, "a trava do corpo travado tem de abortar quando a síntese desenha um corpo novo");
+    }
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) g_only.push_back(argv[i]);
     if (want("testDetMath")) testDetMath();
@@ -2708,6 +2892,7 @@ int main(int argc, char** argv) {
     if (want("testBrainSafety")) testBrainSafety();
     if (want("testFixedBody")) testFixedBody();
     if (want("testInitPop")) testInitPop();
+    if (want("testFreezeBody")) testFreezeBody();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

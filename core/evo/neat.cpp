@@ -277,12 +277,32 @@ const Individual& Evolution::best() const {
 // criaria ciclo é pulado (a rede precisa continuar acíclica).
 // -----------------------------------------------------------------------------
 Genome Evolution::synthesize() const {
+    std::vector<const Individual*> from;
+    if (cfg_.synthGroup) {
+        // Síntese por grupo (--freeze-body): só o maior grupo de corpos idênticos entra no consenso.
+        for (int i : largestBodyGroup(pop_)) from.push_back(&pop_[i]);
+    } else {
+        for (const Individual& ind : pop_) from.push_back(&ind);  // a população inteira, na ordem de sempre
+    }
+    Genome g = synthesizeOf(from);
+    // O consenso tem de ter o corpo EXATO do grupo (o membro de menor id): a votação das ligações de corpo é por unanimidade, mas
+    // um nó de corpo sem ligação não entraria no consenso, e a parte de corpo copiada do membro garante o corpo idêntico.
+    if (cfg_.synthGroup && !from.empty()) {
+        const Individual* lowest = from[0];
+        for (const Individual* i : from) if (i->id < lowest->id) lowest = i;
+        copyBodyPart(lowest->genome, g);
+    }
+    return g;
+}
+
+Genome Evolution::synthesizeOf(const std::vector<const Individual*>& from) const {
     struct Tally { int in = 0, out = 0, count = 0, enabledVotes = 0; std::vector<double> weights; };
     std::map<int, Tally> genes;                              // inovação → contagem
     std::map<int, std::map<int, int>> actVotes;              // nó → (ativação → votos)
     std::map<int, uint8_t> partOfNode;                       // nó → parte (corpo/ritmo), igual em todos
     std::vector<double> freqs, amps;
-    for (const Individual& ind : pop_) {
+    for (const Individual* indp : from) {
+        const Individual& ind = *indp;
         for (const ConnGene& c : ind.genome.conns) {
             Tally& t = genes[c.innov];
             t.in = c.in; t.out = c.out; ++t.count;
@@ -304,7 +324,7 @@ Genome Evolution::synthesize() const {
     };
 
     Genome g;
-    g.separated = !pop_.empty() && pop_[0].genome.separated;
+    g.separated = !from.empty() && from[0]->genome.separated;
     for (int i = 0; i < kNumInputs; ++i) g.nodes.push_back({i, NodeType::Input, Activation::Identity});
     for (int o = 0; o < kNumOutputs; ++o)
         g.nodes.push_back({kNumInputs + o, NodeType::Output, Activation::Identity,
@@ -313,19 +333,19 @@ Genome Evolution::synthesize() const {
     // Força do músculo (se a população a evolui): mediana, como a frequência. Antes de
     // 2026-11-06 este gene era esquecido e o consenso ficava com a força fixa padrão.
     if (!amps.empty()) g.amplitude = median(amps);
-    g.amplitudeFixed = !pop_.empty() && pop_[0].genome.amplitudeFixed;  // força fixa: continua fixa
-    g.bilateral = !pop_.empty() && pop_[0].genome.bilateral;            // simetria: continua
-    g.falloff = !pop_.empty() ? pop_[0].genome.falloff : 0.0;           // queda radial: continua
-    if (!pop_.empty() && pop_[0].genome.hasBrain()) {                   // cérebro: mediana elemento a elemento (plano §3.9)
+    g.amplitudeFixed = !from.empty() && from[0]->genome.amplitudeFixed;  // força fixa: continua fixa
+    g.bilateral = !from.empty() && from[0]->genome.bilateral;            // simetria: continua
+    g.falloff = !from.empty() ? from[0]->genome.falloff : 0.0;           // queda radial: continua
+    if (!from.empty() && from[0]->genome.hasBrain()) {                   // cérebro: mediana elemento a elemento (plano §3.9)
         std::vector<const std::vector<double>*> brains;
-        for (const Individual& ind : pop_) brains.push_back(&ind.genome.brain);
-        g.brainSpec = pop_[0].genome.brainSpec;
+        for (const Individual* ind : from) brains.push_back(&ind->genome.brain);
+        g.brainSpec = from[0]->genome.brainSpec;
         g.brain = brainMedian(brains);
     }
 
     // Genes da maioria, do mais frequente ao menos frequente (empate: inovação menor primeiro).
     std::vector<std::pair<int, int>> order;  // (−contagem, inovação)
-    const int half = static_cast<int>(pop_.size()) / 2;
+    const int half = static_cast<int>(from.size()) / 2;
     for (auto& [innov, t] : genes)
         if (t.count > half) order.push_back({-t.count, innov});
     std::sort(order.begin(), order.end());
@@ -687,6 +707,23 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         }
         pop_.push_back(std::move(ind));
     }
+    // CORPO TRAVADO POR INDIVÍDUO (--freeze-body): as grades de MATERIAIS que existiam na geração 0 (as distintas). Servem de referência
+    // para quem não tem pai (síntese); o filho de mutação é conferido contra a grade do PRÓPRIO pai (ver evaluateNew). A fase dos
+    // músculos não entra: ela é do ritmo, que evolui.
+    auto sameMaterials = [](const VoxelGrid& a, const VoxelGrid& b) {
+        if (a.size() != b.size()) return false;
+        for (int c = 0; c < a.size(); ++c)
+            if (a.materialAt(c) != b.materialAt(c)) return false;
+        return true;
+    };
+    std::vector<VoxelGrid> frozenGrids;
+    if (cfg_.freezeBody)
+        for (const Individual& ind : pop_) {
+            const VoxelGrid g = expressBody(ind.genome, cfg_.body);
+            bool known = false;
+            for (const VoxelGrid& f : frozenGrids) known = known || sameMaterials(f, g);
+            if (!known) frozenGrids.push_back(g);
+        }
     // `extra` (opcional): cópias perturbadas dos pais para a REAVALIAÇÃO (--reeval-survivors). Vão no
     // MESMO lote que os novos (na GPU, uma criatura a mais por pai) e só recebem a nota: nada de
     // energia nem de hashes (não são indivíduos novos). Sem `extra`, o caminho é o de sempre.
@@ -704,6 +741,24 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
                 if (!same) {
                     std::fprintf(stderr, "ERRO (corpo fixo): o indivíduo %d (%s) tem outro corpo que o do arquivo; rodada interrompida\n",
                                  ind->id, ind->origin.c_str());
+                    std::abort();
+                }
+            }
+        // Corpo travado por indivíduo: o filho de mutação (ritmo ou cérebro) tem a grade de materiais do PAI (que ainda está em pop_);
+        // quem não tem pai (síntese) tem uma grade da geração 0. Qualquer outra coisa é um defeito do programa: aborta.
+        if (cfg_.freezeBody)
+            for (const Individual* ind : todo) {
+                const VoxelGrid g = expressBody(ind->genome, cfg_.body);
+                bool ok = false;
+                const Individual* parent = nullptr;
+                if (ind->origin.rfind("mutação", 0) == 0)
+                    for (const Individual& p : pop_) if (p.id == ind->parentId) parent = &p;
+                if (parent) ok = sameMaterials(g, expressBody(parent->genome, cfg_.body));
+                else if (ind->origin.rfind("mutação", 0) != 0)
+                    for (const VoxelGrid& f : frozenGrids) ok = ok || sameMaterials(f, g);
+                if (!ok) {
+                    std::fprintf(stderr, "ERRO (corpo travado): o indivíduo %d (%s, pai %d) tem uma grade que não é a do pai nem a de nenhum corpo da geração 0; rodada interrompida\n",
+                                 ind->id, ind->origin.c_str(), ind->parentId);
                     std::abort();
                 }
             }

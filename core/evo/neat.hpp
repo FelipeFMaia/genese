@@ -289,6 +289,15 @@ struct EvoConfig {
     /// arquivo, idade 0, todos reavaliados na pista da geração 0). Nulo (padrão) = o caminho de sempre, bit a bit. Montada por
     /// buildStagePopulation; o rastreador de inovações reserva os números de TODOS os genomas (lição do corpo fixo de 27/11).
     std::shared_ptr<const StagePopulation> stage;
+    /// `--freeze-body` (exige --init-pop): o CORPO de cada indivíduo fica travado (o corpo é a grade de materiais; o ritmo e o cérebro
+    /// evoluem). É o `--fixed-body` generalizado para VÁRIOS corpos: sem mutação de corpo (bodyShare = 0, posto pelo programa), sem
+    /// imigrantes e sem genocídio (trariam corpos novos). TRAVA: antes de avaliar, todo filho tem a grade de materiais IGUAL à do pai e
+    /// todo indivíduo sem pai (síntese) tem uma grade que já existia na geração 0; se não, a rodada aborta com mensagem.
+    bool freezeBody = false;
+    /// SÍNTESE POR GRUPO (ligada nos braços com `freezeBody`): o consenso da CPPN junta os genes de TODOS os indivíduos e, com vários
+    /// corpos, desenharia um corpo NOVO. Aqui ele usa só o MAIOR grupo de corpos idênticos (mesma parte de corpo do genoma; empate: o de
+    /// menor id mínimo): o ritmo (consenso) e o cérebro (mediana) vêm desse grupo e a parte de corpo é copiada do membro de menor id.
+    bool synthGroup = false;
 
     // ----- Custo de tamanho (Cheney et al. 2013) -----
     /// nota = distância × (1 − sizeCost × voxels / células da grade). 0 = sem custo (padrão).
@@ -425,7 +434,8 @@ private:
     void applyOperators(GenerationStats& st);
     void speciate();
     void reproduce();
-    Genome synthesize() const;                 ///< Predação por Síntese: genoma "consenso"
+    Genome synthesize() const;                 ///< Predação por Síntese: genoma "consenso" (da população inteira, ou do maior grupo de corpos com synthGroup)
+    Genome synthesizeOf(const std::vector<const Individual*>& from) const;  ///< o consenso de um conjunto de indivíduos
     Individual makeRandom();
 
     EvoConfig cfg_;

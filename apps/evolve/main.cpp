@@ -81,6 +81,11 @@
 //                                       pista da geração 0 (nota e acumulados zerados). Corpo inviável (0 voxels ou sem músculo) vira cópia do vivo de
 //                                       maior rawMean (id novo, origem "cópia (etapa)"; initPopReplaced no config.txt). O md5 do arquivo vai no config.txt.
 //                                       Arquivo vindo de rodada em pista exige --track-per-gen
+//                 [--freeze-body]      (exige --init-pop) CORPO TRAVADO POR INDIVÍDUO: sem mutação de corpo, sem imigrantes, sem genocídio; com cérebro,
+//                                       50% das mutações no cérebro e 50% no ritmo. TRAVA: o filho tem a grade de materiais do pai e a síntese uma grade da
+//                                       geração 0; senão a rodada aborta. É o --fixed-body para VÁRIOS corpos
+//                 [--synth-group 0|1]  síntese por GRUPO de corpos idênticos (padrão 1 com --freeze-body): o consenso só usa o maior grupo de corpos
+//                                       iguais, para não desenhar um corpo novo. 0 só com --no-synth
 //
 // Saídas:
 //   runs/<name>/log.csv      uma linha por geração (para os gráficos)
@@ -157,6 +162,8 @@ int main(int argc, char** argv) {
     std::vector<std::string> trackSets;  // --track-set campo=valor,... (aplicados ao TrackSpec depois do laço)
     std::string brainName, brainMask, fixedBodyPath;  // --brain, --brain-mask, --fixed-body
     std::string initPopPath;                            // --init-pop (evolução incremental)
+    bool freezeBodyOpt = false;                         // --freeze-body
+    int synthGroupOpt = -1;                             // --synth-group (< 0 = não dado)
     double brainShareOpt = -1.0;                       // --brain-share (< 0 = não dado)
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : "0"; };
@@ -263,6 +270,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--brain-share")) brainShareOpt = std::atof(next());
         else if (!std::strcmp(a, "--fixed-body")) fixedBodyPath = next();
         else if (!std::strcmp(a, "--init-pop")) initPopPath = next();
+        else if (!std::strcmp(a, "--freeze-body")) freezeBodyOpt = true;
+        else if (!std::strcmp(a, "--synth-group")) synthGroupOpt = std::atoi(next());
         else if (!std::strcmp(a, "--bilateral")) cfg.bilateral = true;  // corpo espelhado (empurrão)
         else if (!std::strcmp(a, "--falloff")) cfg.body.centerFalloff = std::atof(next());  // presença − k·d² (contra as paredes)
         else if (!std::strcmp(a, "--muscle-amp")) cfg.sim.muscleAmplitude = std::atof(next());  // força fixa (fração linear)
@@ -358,6 +367,24 @@ int main(int argc, char** argv) {
         cfg.genocide = false;              // sem genocídio (também traria corpos aleatórios)
         cfg.mutation.brainShare = 0.5;     // com cérebro: ritmo 50% e cérebro 50% (plano §5.3)
     }
+    // ----- Evolução incremental: corpo travado por indivíduo (só com a opção) -----
+    if (freezeBodyOpt) {
+        if (initPopPath.empty()) { std::fprintf(stderr, "--freeze-body exige --init-pop (o corpo de cada indivíduo vem do arquivo)\n"); return 1; }
+        if (cfg.selection != Selection::Afpo) { std::fprintf(stderr, "--freeze-body só vale com --selection afpo\n"); return 1; }
+        cfg.freezeBody = true;
+        cfg.mutation.bodyShare = 0.0;      // o corpo nunca muda
+        cfg.predationRandom = false;       // sem imigrantes (corpos aleatórios)
+        cfg.genocide = false;              // sem genocídio (também traria corpos aleatórios)
+        cfg.mutation.brainShare = 0.5;     // com cérebro: ritmo 50% e cérebro 50% (como o corpo fixo, plano §5.3)
+        if (synthGroupOpt == 0 && cfg.predationSynthesis) {
+            std::fprintf(stderr, "--synth-group 0 só com --no-synth: a síntese sobre vários corpos desenharia um corpo novo\n");
+            return 1;
+        }
+        cfg.synthGroup = cfg.predationSynthesis;  // a síntese, se ligada, é sempre por grupo de corpos idênticos
+    } else if (synthGroupOpt >= 0) {
+        std::fprintf(stderr, "--synth-group só vale com --freeze-body\n");
+        return 1;
+    }
     if (brainShareOpt >= 0.0) cfg.mutation.brainShare = std::min(1.0, brainShareOpt);
     // ----- Evolução incremental: a população inicial vem de um arquivo (só com a opção) -----
     std::string initPopMd5;
@@ -434,6 +461,8 @@ int main(int argc, char** argv) {
                              b.convKernel[2], b.convPool[0], b.convPool[1], b.convPool[2], b.latent, b.columns, b.hidden, b.msgChannels, b.memory, b.period,
                              b.touchScale, b.heightScale, b.speedScale, b.cmHeightScale, b.maskVision, b.maskSenses);
         }
+        if (cfg.freezeBody)  // só com --freeze-body
+            std::fprintf(c, "freezeBody=1\nsynthGroup=%d\n", cfg.synthGroup ? 1 : 0);
         if (cfg.stage)  // só com --init-pop: o config.txt das outras rodadas não muda
             std::fprintf(c, "initPop=%s\ninitPopMd5=%s\ninitPopReplaced=%d\n", initPopPath.c_str(), initPopMd5.c_str(), cfg.stage->replaced);
         if (cfg.world.wallFrictionScale != 1.0) std::fprintf(c, "wallFrictionScale=%.17g\n", cfg.world.wallFrictionScale);  // só se mudou: o config das outras rodadas não muda

@@ -14,6 +14,8 @@
 //        • corpo INVIÁVEL (0 voxels ou 0 músculos, pela expressão do genoma com o piso da rodada) é substituído por uma CÓPIA do
 //          vivo de maior `rawMean` do arquivo, com id novo e origem "cópia (etapa)" (declarado: initPopReplaced no config.txt);
 //
+//   3. bodyKey / largestBodyGroup / copyBodyPart: o "grupo de corpos idênticos" da síntese por grupo (--freeze-body; ver Evolution::synthesize).
+//
 // Nada daqui é chamado sem as opções novas (--init-pop, --freeze-body): o caminho antigo não muda nenhum bit.
 // =============================================================================
 #pragma once
@@ -57,5 +59,18 @@ struct StagePopulation {
 /// (mesmo par com inovações diferentes, ou a mesma inovação com pares diferentes: o rastreador novo não conseguiria reservá-los);
 /// não há nenhum corpo viável; a transição de cérebro é inválida (mascarar de novo, spec diferente, arquivo com e sem cérebro).
 bool buildStagePopulation(const std::vector<StageRecord>& records, const EvoConfig& cfg, StagePopulation& out, std::string* err);
+
+/// Chave canônica da PARTE DE CORPO de um genoma separado: os nós ocultos de corpo (id, ativação) e as ligações cujo destino é um nó
+/// de corpo (entrada, saída, peso com 17 dígitos, habilitada, inovação). Duas chaves iguais = a mesma CPPN de corpo. Genes globais
+/// (frequência, força) e o ritmo ficam de fora: mudam sem mudar o corpo.
+std::string bodyKey(const Genome& g);
+
+/// O MAIOR conjunto de indivíduos de `pop` com a mesma parte de corpo (empate: o grupo de menor id mínimo). Devolve os ÍNDICES em
+/// `pop`, em ordem crescente. Usa std::map (ordem fixa): determinístico. `pop` vazio → vetor vazio.
+std::vector<int> largestBodyGroup(const std::vector<Individual>& pop);
+
+/// Copia a parte de corpo de `src` para `dst`: tira de `dst` os nós ocultos de corpo e as ligações que chegam a nós de corpo, e põe
+/// os de `src`, nas posições ordenadas (nós por id, ligações por inovação). A síntese por grupo a usa para o consenso ter o corpo EXATO.
+void copyBodyPart(const Genome& src, Genome& dst);
 
 }  // namespace genese

@@ -130,4 +130,53 @@ bool buildStagePopulation(const std::vector<StageRecord>& records, const EvoConf
     return true;
 }
 
+std::string bodyKey(const Genome& g) {
+    std::string k;
+    char buf[96];
+    for (const NodeGene& n : g.nodes)
+        if (n.type == NodeType::Hidden && n.part == kBodyPart) {
+            std::snprintf(buf, sizeof buf, "n%d,%d;", n.id, static_cast<int>(n.act));
+            k += buf;
+        }
+    for (const ConnGene& c : g.conns) {
+        const NodeGene* o = g.node(c.out);
+        if (!o || o->part != kBodyPart) continue;  // só as ligações que chegam a um nó de corpo (saídas de corpo ou ocultos de corpo)
+        std::snprintf(buf, sizeof buf, "c%d,%d,%.17g,%d,%d;", c.in, c.out, c.weight, c.enabled ? 1 : 0, c.innov);
+        k += buf;
+    }
+    return k;
+}
+
+std::vector<int> largestBodyGroup(const std::vector<Individual>& pop) {
+    // chave do corpo → índices (std::map: ordem de iteração fixa)
+    std::map<std::string, std::vector<int>> groups;
+    for (size_t i = 0; i < pop.size(); ++i) groups[bodyKey(pop[i].genome)].push_back(static_cast<int>(i));
+    const std::vector<int>* best = nullptr;
+    int bestMinId = 0;
+    for (const auto& kv : groups) {
+        int minId = pop[kv.second[0]].id;
+        for (int i : kv.second) minId = std::min(minId, pop[i].id);
+        if (!best || kv.second.size() > best->size() || (kv.second.size() == best->size() && minId < bestMinId)) {
+            best = &kv.second;
+            bestMinId = minId;
+        }
+    }
+    return best ? *best : std::vector<int>();
+}
+
+void copyBodyPart(const Genome& src, Genome& dst) {
+    auto isBodyOut = [](const Genome& g, const ConnGene& c) { const NodeGene* o = g.node(c.out); return o && o->part == kBodyPart; };
+    auto isBodyHidden = [](const NodeGene& n) { return n.type == NodeType::Hidden && n.part == kBodyPart; };
+    std::vector<NodeGene> nodes;
+    for (const NodeGene& n : dst.nodes) if (!isBodyHidden(n)) nodes.push_back(n);
+    for (const NodeGene& n : src.nodes) if (isBodyHidden(n)) nodes.push_back(n);
+    std::sort(nodes.begin(), nodes.end(), [](const NodeGene& a, const NodeGene& b) { return a.id < b.id; });
+    std::vector<ConnGene> conns;
+    for (const ConnGene& c : dst.conns) if (!isBodyOut(dst, c)) conns.push_back(c);
+    for (const ConnGene& c : src.conns) if (isBodyOut(src, c)) conns.push_back(c);
+    std::sort(conns.begin(), conns.end(), [](const ConnGene& a, const ConnGene& b) { return a.innov < b.innov; });
+    dst.nodes = std::move(nodes);
+    dst.conns = std::move(conns);
+}
+
 }  // namespace genese
