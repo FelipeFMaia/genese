@@ -40,3 +40,6 @@ Alertas: `runs/<fila>.sanidade.log` e `runs/SANIDADE_ALERTAS.log`.
 - Cópia de segurança de `runs/` (sem backup hoje).
 - Integrar o vigia dentro do `fila.sh` (não dá para editar o `fila.sh` com uma fila rodando: o bash lê o script aos poucos).
 - Sanidade da análise na CPU (todo genoma avaliado, inválidas por motivo) e conferência visual automática (foto do campeão a cada 100 gerações).
+
+## 6. Laços de espera (lição de 29/11)
+- `until ! pgrep -f "X"` escrito dentro de um `bash -c "..."` **nunca termina**: o próprio `bash -c` tem "X" na linha de comando e o `pgrep -f` acha a si mesmo. Em 29/11 havia 17 laços assim, de 1 a 6 dias, deixados pelos agentes e pelo orquestrador (todos mortos). Use o truque do colchete (`pgrep -f "[f]ila.sh ..."`), um arquivo de "fim", ou `ps -C <executável>`; e todo laço de espera precisa de um tempo máximo.
