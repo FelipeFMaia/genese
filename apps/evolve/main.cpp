@@ -74,6 +74,14 @@
 //                                       genoma, ou uma linha .jsonl com "genome":), a mutação nunca toca no corpo, e não há imigrantes
 //                                       nem genocídio. A síntese continua ligada. Sem --brain, só o ritmo evolui (braço CF-cego)
 //
+// EVOLUÇÃO INCREMENTAL (docs/PLANO_INCREMENTAL_2026-11-29.md; etapas que começam da população final da anterior). Sem nenhuma destas
+// opções a rodada é a de sempre, bit a bit (mesmos arquivos; o config.txt não ganha linhas). Só AFPO. Detalhes em core/evo/stage.hpp.
+//                 [--init-pop arquivo.jsonl]   a população da geração 0 é a do arquivo (population_gNNN.jsonl ou population.jsonl de outra rodada,
+//                                       com exatamente --pop linhas): genoma exato e id do arquivo, idade 0, origem "herdado", todos REAVALIADOS na
+//                                       pista da geração 0 (nota e acumulados zerados). Corpo inviável (0 voxels ou sem músculo) vira cópia do vivo de
+//                                       maior rawMean (id novo, origem "cópia (etapa)"; initPopReplaced no config.txt). O md5 do arquivo vai no config.txt.
+//                                       Arquivo vindo de rodada em pista exige --track-per-gen
+//
 // Saídas:
 //   runs/<name>/log.csv      uma linha por geração (para os gráficos)
 //   runs/<name>/best.jsonl   melhor genoma de cada geração (JSON por linha)
@@ -95,10 +103,12 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <set>
 #include <string>
 
 #include "evo/neat.hpp"
+#include "evo/stage.hpp"
 #include "io/md5.hpp"
 #include "io/replay_writer.hpp"
 
@@ -146,6 +156,7 @@ int main(int argc, char** argv) {
     double wallFrictionScale = 1.0;    // --wall-friction-scale: fator sobre μ no contato de lado com o terreno (1,0 = como sempre)
     std::vector<std::string> trackSets;  // --track-set campo=valor,... (aplicados ao TrackSpec depois do laço)
     std::string brainName, brainMask, fixedBodyPath;  // --brain, --brain-mask, --fixed-body
+    std::string initPopPath;                            // --init-pop (evolução incremental)
     double brainShareOpt = -1.0;                       // --brain-share (< 0 = não dado)
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : "0"; };
@@ -251,6 +262,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--brain-mask")) brainMask = next();
         else if (!std::strcmp(a, "--brain-share")) brainShareOpt = std::atof(next());
         else if (!std::strcmp(a, "--fixed-body")) fixedBodyPath = next();
+        else if (!std::strcmp(a, "--init-pop")) initPopPath = next();
         else if (!std::strcmp(a, "--bilateral")) cfg.bilateral = true;  // corpo espelhado (empurrão)
         else if (!std::strcmp(a, "--falloff")) cfg.body.centerFalloff = std::atof(next());  // presença − k·d² (contra as paredes)
         else if (!std::strcmp(a, "--muscle-amp")) cfg.sim.muscleAmplitude = std::atof(next());  // força fixa (fração linear)
@@ -347,6 +359,23 @@ int main(int argc, char** argv) {
         cfg.mutation.brainShare = 0.5;     // com cérebro: ritmo 50% e cérebro 50% (plano §5.3)
     }
     if (brainShareOpt >= 0.0) cfg.mutation.brainShare = std::min(1.0, brainShareOpt);
+    // ----- Evolução incremental: a população inicial vem de um arquivo (só com a opção) -----
+    std::string initPopMd5;
+    if (!initPopPath.empty()) {
+        if (cfg.selection != Selection::Afpo) { std::fprintf(stderr, "--init-pop só vale com --selection afpo\n"); return 1; }
+        if (!fixedBodyPath.empty()) { std::fprintf(stderr, "--init-pop e --fixed-body não se combinam (o corpo fixo parte de UM genoma)\n"); return 1; }
+        std::vector<StageRecord> records;
+        std::string err;
+        if (!readStageRecords(initPopPath, records, &err)) { std::fprintf(stderr, "--init-pop: %s\n", err.c_str()); return 1; }
+        auto sp = std::make_shared<StagePopulation>();
+        if (!buildStagePopulation(records, cfg, *sp, &err)) { std::fprintf(stderr, "--init-pop: %s\n", err.c_str()); return 1; }
+        if (sp->fromTrackRun && cfg.trackPerGen == 0) {
+            std::fprintf(stderr, "--init-pop: o arquivo veio de uma rodada em pista (tem \"bornGen\"); a etapa precisa de --track-per-gen 1\n");
+            return 1;
+        }
+        initPopMd5 = Md5::ofFile(initPopPath);
+        cfg.stage = sp;
+    }
     const std::string outDir = runsDir + "/" + name;
     std::filesystem::create_directories(outDir);
     if (replays) std::filesystem::create_directories(viewerDir);
@@ -405,6 +434,8 @@ int main(int argc, char** argv) {
                              b.convKernel[2], b.convPool[0], b.convPool[1], b.convPool[2], b.latent, b.columns, b.hidden, b.msgChannels, b.memory, b.period,
                              b.touchScale, b.heightScale, b.speedScale, b.cmHeightScale, b.maskVision, b.maskSenses);
         }
+        if (cfg.stage)  // só com --init-pop: o config.txt das outras rodadas não muda
+            std::fprintf(c, "initPop=%s\ninitPopMd5=%s\ninitPopReplaced=%d\n", initPopPath.c_str(), initPopMd5.c_str(), cfg.stage->replaced);
         if (cfg.world.wallFrictionScale != 1.0) std::fprintf(c, "wallFrictionScale=%.17g\n", cfg.world.wallFrictionScale);  // só se mudou: o config das outras rodadas não muda
         std::fclose(c);
     }

@@ -93,6 +93,7 @@ inline uint64_t validationTrackSeed(int j) { return kTrackValTag | static_cast<u
 inline uint64_t testTrackSeed(int j) { return kTrackTestTag | static_cast<uint64_t>(j + 1); }
 
 struct EvoConfig;
+struct StagePopulation;  // evo/stage.hpp: a população inicial de uma etapa da evolução incremental
 /// Grava no genoma as escolhas da RODADA que mudam o corpo ou a física, para que ele
 /// seja autossuficiente em qualquer reavaliação posterior (replays, CPU, site):
 ///  - força fixa (não evoluída): o valor da rodada, marcado como não mutável;
@@ -282,6 +283,12 @@ struct EvoConfig {
     /// (MutationRates::bodyShare = 0, posto pelo programa). A síntese continua ligada (consenso do ritmo + mediana do cérebro).
     bool fixedBody = false;
     Genome fixedBodyGenome;
+
+    // ----- Evolução INCREMENTAL (docs/PLANO_INCREMENTAL_2026-11-29.md; evo/stage.hpp) -----
+    /// `--init-pop arquivo.jsonl` (só AFPO): a população da geração 0 NÃO é sorteada; é a de uma etapa anterior (genoma exato e id do
+    /// arquivo, idade 0, todos reavaliados na pista da geração 0). Nulo (padrão) = o caminho de sempre, bit a bit. Montada por
+    /// buildStagePopulation; o rastreador de inovações reserva os números de TODOS os genomas (lição do corpo fixo de 27/11).
+    std::shared_ptr<const StagePopulation> stage;
 
     // ----- Custo de tamanho (Cheney et al. 2013) -----
     /// nota = distância × (1 − sizeCost × voxels / células da grade). 0 = sem custo (padrão).

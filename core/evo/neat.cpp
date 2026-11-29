@@ -3,6 +3,8 @@
 // =============================================================================
 #include "neat.hpp"
 
+#include "stage.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -654,7 +656,25 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
         tracker_.reserveFor(cs, maxNode);
         fixedGrid = expressBody(cfg_.fixedBodyGenome, cfg_.body);
     }
-    for (int i = 0; i < mu; ++i) {
+    // ETAPA INCREMENTAL (--init-pop): a população vem pronta de buildStagePopulation. O rastreador reserva os números de TODOS os
+    // genomas (senão uma mutação de ritmo reusa um id de nó ou uma inovação do corpo de outro indivíduo: o defeito do CF de 27/11) e
+    // os ids novos começam acima do maior id do arquivo.
+    if (cfg_.stage) {
+        if (static_cast<int>(cfg_.stage->pop.size()) != mu) {
+            std::fprintf(stderr, "ERRO (--init-pop): a população de origem tem %zu indivíduos e --pop é %d\n", cfg_.stage->pop.size(), mu);
+            std::abort();
+        }
+        std::vector<std::array<int, 3>> cs;
+        int maxNode = 0;
+        for (const Individual& ind : cfg_.stage->pop) {
+            for (const ConnGene& c : ind.genome.conns) cs.push_back({c.in, c.out, c.innov});
+            for (const NodeGene& nd : ind.genome.nodes) maxNode = std::max(maxNode, nd.id);
+        }
+        tracker_.reserveFor(cs, maxNode);
+        pop_ = cfg_.stage->pop;
+        nextId_ = cfg_.stage->nextId;
+    }
+    for (int i = 0; i < mu && !cfg_.stage; ++i) {
         if (!cfg_.fixedBody) { pop_.push_back(makeRandom()); continue; }
         // Corpo FIXO: cópias do mesmo genoma (cada uma com o seu id e, se brainOn, o seu cérebro mudo).
         Individual ind;

@@ -37,6 +37,7 @@ add_library(genese_core STATIC
   core/io/replay_writer.cpp
   core/genome/cppn.cpp
   core/evo/neat.cpp
+  core/evo/stage.cpp
   core/evo/map_elites.cpp
 )
 target_include_directories(genese_core PUBLIC core)

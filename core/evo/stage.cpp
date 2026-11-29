@@ -1,0 +1,133 @@
+// =============================================================================
+// stage.cpp — Evolução incremental: leitura da população de origem e montagem da geração 0 da etapa (ver stage.hpp)
+// =============================================================================
+#include "stage.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <set>
+
+namespace genese {
+
+namespace {
+
+/// Número que vem depois da chave `"nome":` no TRECHO de chaves da linha (antes de "genome":). `found` diz se a chave existe.
+double numberAfter(const std::string& head, const char* key, bool* found) {
+    const std::string k = std::string("\"") + key + "\":";
+    const size_t p = head.find(k);
+    if (found) *found = p != std::string::npos;
+    return p == std::string::npos ? 0.0 : std::atof(head.c_str() + p + k.size());
+}
+
+}  // namespace
+
+bool readStageRecords(const std::string& path, std::vector<StageRecord>& out, std::string* err) {
+    std::ifstream f(path);
+    if (!f) { if (err) *err = "não abriu " + path; return false; }
+    return readStageRecordsFrom(f, path, out, err);
+}
+
+bool readStageRecordsFrom(std::istream& f, const std::string& path, std::vector<StageRecord>& out, std::string* err) {
+    auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
+    out.clear();
+    std::string line;
+    int lineNo = 0;
+    while (std::getline(f, line)) {
+        ++lineNo;
+        if (line.find_first_not_of(" \t\r\n") == std::string::npos) continue;
+        const size_t gp = line.find("\"genome\":");
+        if (gp == std::string::npos) return fail(path + ": linha " + std::to_string(lineNo) + " sem \"genome\":");
+        const std::string head = line.substr(0, gp);  // as chaves vêm ANTES de "genome" (população gravada por genese-evolve)
+        StageRecord r;
+        bool hasId = false, hasRaw = false;
+        r.id = static_cast<int>(numberAfter(head, "id", &hasId));
+        if (!hasId) return fail(path + ": linha " + std::to_string(lineNo) + " sem \"id\":");
+        r.rawMean = numberAfter(head, "rawMean", &hasRaw);
+        if (!hasRaw) r.rawMean = numberAfter(head, "fitness", nullptr);
+        numberAfter(head, "bornGen", &r.trackRun);
+        if (!Genome::fromJson(line.substr(gp + 9), r.genome))
+            return fail(path + ": genoma ilegível na linha " + std::to_string(lineNo) + " (id " + std::to_string(r.id) + ")");
+        out.push_back(std::move(r));
+    }
+    if (out.empty()) return fail(path + ": nenhum indivíduo");
+    return true;
+}
+
+bool buildStagePopulation(const std::vector<StageRecord>& records, const EvoConfig& cfg, StagePopulation& out, std::string* err) {
+    auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
+    const int n = static_cast<int>(records.size());
+    if (n != cfg.populationSize)
+        return fail("--init-pop tem " + std::to_string(n) + " indivíduos, mas --pop é " + std::to_string(cfg.populationSize));
+
+    // Ids únicos e o maior id (os ids novos das cópias começam acima dele).
+    std::set<int> ids;
+    int maxId = -1;
+    for (const StageRecord& r : records) {
+        if (!ids.insert(r.id).second) return fail("id repetido no arquivo: " + std::to_string(r.id));
+        maxId = std::max(maxId, r.id);
+    }
+
+    // Registro de inovações do arquivo: o rastreador novo (InnovationTracker::reserveFor) guarda UMA inovação por par (entrada, saída)
+    // e UM par por inovação. Se o arquivo violar isso, as mutações de ritmo poderiam colidir com o corpo (o defeito do CF de 27/11).
+    {
+        std::map<std::pair<int, int>, int> innovOfPair;
+        std::map<int, std::pair<int, int>> pairOfInnov;
+        for (const StageRecord& r : records)
+            for (const ConnGene& c : r.genome.conns) {
+                const std::pair<int, int> pr{c.in, c.out};
+                auto a = innovOfPair.emplace(pr, c.innov);
+                if (!a.second && a.first->second != c.innov)
+                    return fail("registro de inovações inconsistente: o par " + std::to_string(c.in) + "->" + std::to_string(c.out) +
+                                " tem as inovações " + std::to_string(a.first->second) + " e " + std::to_string(c.innov));
+                auto b = pairOfInnov.emplace(c.innov, pr);
+                if (!b.second && b.first->second != pr)
+                    return fail("registro de inovações inconsistente: a inovação " + std::to_string(c.innov) + " liga pares diferentes");
+            }
+    }
+
+    // O CÉREBRO: nesta etapa (E1) o arquivo e a rodada têm de concordar (com ou sem cérebro); a transição de máscaras é da etapa E3.
+    for (const StageRecord& r : records)
+        if (r.genome.hasBrain() != cfg.brainOn)
+            return fail(r.genome.hasBrain() ? "o arquivo tem genomas COM cérebro: passe --brain" : "o arquivo tem genomas SEM cérebro e a rodada pede --brain");
+
+    // Viabilidade pelo corpo que a EXPRESSÃO do genoma desenha com o piso da rodada (a mesma conta de Evolution::evaluateOne).
+    std::vector<bool> viable(n, false);
+    int best = -1;  // o vivo de maior rawMean (empate: o primeiro do arquivo)
+    for (int i = 0; i < n; ++i) {
+        const VoxelGrid g = expressBody(records[i].genome, cfg.body);
+        viable[i] = g.countFilled() > 0 && g.count(Material::Muscle) > 0;
+        if (viable[i] && (best < 0 || records[i].rawMean > records[best].rawMean)) best = i;
+    }
+    if (best < 0) return fail("nenhum corpo viável no arquivo de origem");
+
+    out = StagePopulation();
+    out.fromTrackRun = records[0].trackRun;
+    for (const StageRecord& r : records) if (r.trackRun != out.fromTrackRun) return fail("o arquivo mistura linhas de rodada em pista e de rodada comum");
+    int nextId = maxId + 1;
+    for (int i = 0; i < n; ++i) {
+        const StageRecord& src = records[viable[i] ? i : best];
+        Individual ind;
+        ind.genome = src.genome;
+        out.fileGenomes.push_back(src.genome);
+        ind.age = 0;
+        ind.evaluated = false;  // todos são reavaliados na pista da geração 0
+        if (viable[i]) {
+            ind.id = records[i].id;
+            ind.origin = "herdado";
+            ind.parentId = records[i].id;  // costura a linhagem entre as etapas
+        } else {
+            ind.id = nextId++;
+            ind.origin = "cópia (etapa)";
+            ind.parentId = src.id;
+            ++out.replaced;
+        }
+        out.pop.push_back(std::move(ind));
+    }
+    out.nextId = nextId;
+    return true;
+}
+
+}  // namespace genese

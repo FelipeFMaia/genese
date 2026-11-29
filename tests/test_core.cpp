@@ -30,6 +30,7 @@
 #include <cstring>
 #include <functional>
 #include <fstream>
+#include <sstream>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -42,6 +43,7 @@
 #include "eval/terrain_probe.hpp"
 #include "evo/neat.hpp"
 #include "evo/run_config.hpp"
+#include "evo/stage.hpp"
 #include "genome/cppn.hpp"
 #include "io/md5.hpp"
 #include "math/detmath.hpp"
@@ -2497,6 +2499,177 @@ static void testFixedBody() {
     CHECK(seen > 0 && bad == 0, "toda a população de uma rodada com corpo fixo tem a grade do arquivo");
 }
 
+// -----------------------------------------------------------------------------
+// Evolução INCREMENTAL, E1: `--init-pop` (docs/PLANO_INCREMENTAL_2026-11-29.md §2.2 item 1)
+// -----------------------------------------------------------------------------
+/// Uma linha de população no formato de `genese-evolve` (as chaves vêm antes de "genome").
+static std::string stageLine(int id, double raw, const Genome& g) {
+    char head[160];
+    std::snprintf(head, sizeof head, "{\"id\":%d,\"fitness\":0.5,\"valid\":1,\"age\":3,\"parent\":-1,\"bornGen\":7,\"rawMean\":%.6f,\"genome\":", id, raw);
+    return std::string(head) + g.toJson() + "}\n";
+}
+
+/// Uma população sintética de `n` genomas separados com corpos DIFERENTES (um rastreador comum, como numa rodada), sem cérebro.
+static std::vector<Genome> syntheticBodies(int n, const BodySpec& spec, uint64_t seed) {
+    InnovationTracker tr;
+    Rng rng(seed, 3);
+    std::vector<Genome> v;
+    for (int i = 0; i < n; ++i) v.push_back(randomViableGenome(rng, tr, 3, false, spec, true));
+    return v;
+}
+
+/// 400 mutações de ritmo em cadeia a partir de cada genoma, com um rastreador que reservou os números de TODOS eles: nenhuma
+/// colisão de id de nó ou de inovação e o corpo (grade de materiais) nunca muda. Devolve (colisões, corpos mudados).
+static std::pair<int, int> rhythmChainCheck(const std::vector<Genome>& gs, const BodySpec& bs, int steps, uint64_t seed) {
+    InnovationTracker tr;
+    std::vector<std::array<int, 3>> cs;
+    int maxNode = 0;
+    for (const Genome& g : gs) {
+        for (const ConnGene& c : g.conns) cs.push_back({c.in, c.out, c.innov});
+        for (const NodeGene& n : g.nodes) maxNode = std::max(maxNode, n.id);
+    }
+    tr.reserveFor(cs, maxNode);
+    MutationRates mr;
+    mr.bodyShare = 0.0;
+    mr.brainShare = 0.0;
+    int coll = 0, changed = 0;
+    for (size_t k = 0; k < gs.size(); ++k) {
+        const VoxelGrid ref = expressBody(gs[k], bs);
+        Rng rng(seed, 100 + k);
+        Genome g = gs[k];
+        for (int i = 0; i < steps; ++i) {
+            bool bc = false;
+            g = varyGenomeSeparated(g, bs, rng, tr, mr, 1.0, &bc);
+            std::map<int, std::pair<int, int>> byInnov;
+            bool bad = false;
+            for (size_t j = 1; j < g.nodes.size(); ++j) bad = bad || g.nodes[j].id <= g.nodes[j - 1].id;
+            for (const ConnGene& c : g.conns) {
+                auto it = byInnov.find(c.innov);
+                if (it != byInnov.end() && it->second != std::make_pair(c.in, c.out)) bad = true;
+                byInnov[c.innov] = {c.in, c.out};
+            }
+            const VoxelGrid v = expressBody(g, bs);
+            bool same = v.size() == ref.size();
+            for (int c = 0; same && c < v.size(); ++c) same = v.materialAt(c) == ref.materialAt(c);
+            coll += bad ? 1 : 0;
+            changed += same ? 0 : 1;
+        }
+    }
+    return {coll, changed};
+}
+
+static void testInitPop() {
+    std::printf("[incremental E1] --init-pop: genoma e id do arquivo, idade 0, corpo inviável vira cópia do melhor, rastreador sem colisão\n");
+    BodySpec bs;
+    bs.resolution = 10;
+    bs.minFill = 0.10;
+    std::vector<Genome> gs = syntheticBodies(6, bs, 4101);
+    // o genoma 2 fica INVIÁVEL: todas as ligações que chegam às saídas do corpo (presença, mole, rígido, músculo) desligadas = corpo vazio
+    for (ConnGene& c : gs[2].conns) if (c.out >= kNumInputs && c.out < kNumInputs + kNumOutputs - 1) c.enabled = false;
+    CHECK(expressBody(gs[2], bs).countFilled() == 0, "o genoma sabotado tem de dar corpo vazio (o teste é válido)");
+    const int ids[6] = {100, 101, 102, 103, 104, 105};
+    const double raw[6] = {1.0, 2.0, 9.9, 5.0, 3.0, 0.5};  // o melhor VIVO é o de id 103 (o 102 é inviável: a nota dele não vale)
+    std::string text;
+    for (int i = 0; i < 6; ++i) text += stageLine(ids[i], raw[i], gs[i]);
+
+    std::vector<StageRecord> rec;
+    std::string err;
+    std::istringstream in(text);
+    CHECK(readStageRecordsFrom(in, "sintético", rec, &err) && rec.size() == 6, "leitura do JSONL sintético: %s", err.c_str());
+    CHECK(rec.size() == 6 && rec[3].id == 103 && rec[3].rawMean == 5.0 && rec[3].trackRun, "id, rawMean e a marca de rodada em pista saem das chaves antes de \"genome\"");
+    EvoConfig cfg;
+    cfg.populationSize = 6;
+    cfg.body = bs;
+    StagePopulation sp;
+    CHECK(buildStagePopulation(rec, cfg, sp, &err), "montagem da população: %s", err.c_str());
+    CHECK(sp.replaced == 1 && sp.nextId == 107 && sp.pop.size() == 6, "1 corpo inviável trocado; próximo id = maior id + 1 + cópias (107): trocados %d, próximo %d", sp.replaced, sp.nextId);
+    bool exact = true;
+    for (int i = 0; i < 6; ++i) {
+        const Individual& p = sp.pop[i];
+        if (i == 2) {
+            exact = exact && p.id == 106 && p.origin == "cópia (etapa)" && p.parentId == 103 && p.genome.toJson() == gs[3].toJson();
+        } else {
+            exact = exact && p.id == ids[i] && p.origin == "herdado" && p.parentId == ids[i] && p.genome.toJson() == gs[i].toJson();
+        }
+        exact = exact && p.age == 0 && !p.evaluated;
+        exact = exact && sp.fileGenomes[i].toJson() == (i == 2 ? gs[3] : gs[i]).toJson();
+    }
+    CHECK(exact, "genoma exato (JSON de 17 dígitos), id, origem, pai, idade 0 e evaluated = false; a cópia é a do vivo de maior rawMean");
+    // erros declarados
+    {
+        EvoConfig c2 = cfg;
+        c2.populationSize = 5;
+        CHECK(!buildStagePopulation(rec, c2, sp, &err) && err.find("--pop") != std::string::npos, "nº de linhas ≠ --pop é erro");
+        std::vector<StageRecord> dup = rec;
+        dup[1].id = 100;
+        CHECK(!buildStagePopulation(dup, cfg, sp, &err) && err.find("repetido") != std::string::npos, "id repetido é erro");
+        EvoConfig c3 = cfg;
+        c3.brainOn = true;
+        c3.brainSpec = BrainSpec::medium();
+        CHECK(!buildStagePopulation(rec, c3, sp, &err), "arquivo sem cérebro e rodada com --brain: erro enquanto a transição não existe (E3)");
+        std::vector<StageRecord> bad = rec;
+        bad[0].genome.conns[0].innov = 9999;  // o mesmo par com outra inovação: o registro do arquivo ficaria inconsistente
+        CHECK(!buildStagePopulation(bad, cfg, sp, &err) && err.find("inconsistente") != std::string::npos, "registro de inovações inconsistente é erro");
+    }
+    // rastreador com os números de TODOS os genomas: 400 mutações de ritmo por genoma, sem colisão e sem mudar o corpo
+    {
+        CHECK(buildStagePopulation(rec, cfg, sp, &err), "remontagem: %s", err.c_str());
+        std::vector<Genome> forChain;
+        for (const Individual& i : sp.pop) forChain.push_back(i.genome);
+        const auto r = rhythmChainCheck(forChain, bs, 400, 4102);
+        std::printf("    6 genomas × 400 mutações de ritmo em cadeia: %d com colisão, %d com corpo mudado\n", r.first, r.second);
+        CHECK(r.first == 0 && r.second == 0, "com o rastreador reservado para todos, nenhuma colisão nem mudança de corpo");
+    }
+    // uma rodada curta (CPU, 1 s por avaliação, anunciado): a geração 0 tem exatamente os ids do arquivo e o contador de avaliações = 6
+    {
+        EvoConfig e = cfg;
+        e.generations = 3;
+        e.threads = 2;
+        e.evalDuration = 1.0;
+        e.world = worldByName("plains");
+        e.selection = Selection::Afpo;
+        e.predationRandom = true;
+        e.synthMode = SynthMode::Pareto;
+        e.genocide = false;
+        e.costMuscle = 1.0; e.costSoft = 0.35; e.costRigid = 0.2;
+        auto st = std::make_shared<StagePopulation>();
+        buildStagePopulation(rec, e, *st, &err);
+        e.stage = st;
+        Evolution ev(e);
+        std::vector<int> g0ids;
+        long long evals0 = -1;
+        int g0evaluated = 0;
+        ev.run([&](const GenerationStats& s, const Evolution& evo) {
+            if (s.generation != 0) return;
+            for (const Individual& i : evo.population()) { g0ids.push_back(i.id); g0evaluated += i.evaluated ? 1 : 0; }
+            evals0 = s.evaluations;
+        });
+        std::sort(g0ids.begin(), g0ids.end());
+        const std::vector<int> want = {100, 101, 103, 104, 105, 106};
+        CHECK(g0ids == want && evals0 == 6 && g0evaluated == 6, "geração 0 da etapa: os ids do arquivo (+ a cópia), 6 avaliações, todos avaliados (avaliações %lld)", evals0);
+    }
+    // dados reais (se a rodada TR_s12 estiver no disco): a população final dela vira etapa sem erro, e as mutações de ritmo não colidem
+    {
+        std::vector<StageRecord> real;
+        if (readStageRecords("runs/TR_s12/population_g539.jsonl", real, &err)) {
+            EvoConfig c = cfg;
+            c.populationSize = static_cast<int>(real.size());
+            StagePopulation rp;
+            const bool ok = buildStagePopulation(real, c, rp, &err);
+            CHECK(ok, "TR_s12 g539 como etapa: %s", err.c_str());
+            if (ok) {
+                std::vector<Genome> v;
+                for (const Individual& i : rp.pop) v.push_back(i.genome);
+                const auto r = rhythmChainCheck(v, bs, 100, 4103);
+                std::printf("    TR_s12 g539 (%zu indivíduos, %d corpos inviáveis trocados): 100 mutações de ritmo por genoma: %d colisões, %d corpos mudados\n", v.size(), rp.replaced, r.first, r.second);
+                CHECK(r.first == 0 && r.second == 0, "dados reais: sem colisão e sem mudança de corpo");
+            }
+        } else {
+            std::printf("    (runs/TR_s12/population_g539.jsonl ausente; a parte com dados reais foi pulada)\n");
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) g_only.push_back(argv[i]);
     if (want("testDetMath")) testDetMath();
@@ -2534,6 +2707,7 @@ int main(int argc, char** argv) {
     if (want("testBrainMute")) testBrainMute();
     if (want("testBrainSafety")) testBrainSafety();
     if (want("testFixedBody")) testFixedBody();
+    if (want("testInitPop")) testInitPop();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
