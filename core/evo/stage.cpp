@@ -3,6 +3,8 @@
 // =============================================================================
 #include "stage.hpp"
 
+#include "../control/brain.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -88,10 +90,25 @@ bool buildStagePopulation(const std::vector<StageRecord>& records, const EvoConf
             }
     }
 
-    // O CÉREBRO: nesta etapa (E1) o arquivo e a rodada têm de concordar (com ou sem cérebro); a transição de máscaras é da etapa E3.
-    for (const StageRecord& r : records)
-        if (r.genome.hasBrain() != cfg.brainOn)
-            return fail(r.genome.hasBrain() ? "o arquivo tem genomas COM cérebro: passe --brain" : "o arquivo tem genomas SEM cérebro e a rodada pede --brain");
+    // O CÉREBRO: o arquivo inteiro tem de estar no MESMO estado (todos sem cérebro, ou todos com o mesmo nível de máscara), e a transição
+    // para a máscara da etapa só pode LIBERAR (ver brainRelease). Sem --brain na etapa, o arquivo não pode ter cérebro.
+    const bool fileBrain = records[0].genome.hasBrain();
+    int fromLevel = 0;
+    for (const StageRecord& r : records) {
+        if (r.genome.hasBrain() != fileBrain) return fail("o arquivo mistura genomas com e sem cérebro");
+        if (r.genome.hasBrain()) {
+            const int lv = brainMaskLevel(r.genome.brainSpec);
+            if (&r == &records[0]) fromLevel = lv;
+            else if (lv != fromLevel) return fail("o arquivo mistura cérebros com máscaras diferentes");
+        }
+    }
+    if (fileBrain && !cfg.brainOn) return fail("o arquivo tem genomas COM cérebro: passe --brain (a etapa seguinte não pode jogar o cérebro fora)");
+    const std::string fromName = fileBrain ? brainMaskName(fromLevel) : "nobrain";
+    const std::string toName = cfg.brainOn ? brainMaskName(brainMaskLevel(cfg.brainSpec)) : "nobrain";
+    if (cfg.brainOn) {
+        const char* chk = cfg.brainSpec.check();
+        if (*chk) return fail(chk);
+    }
 
     // Viabilidade pelo corpo que a EXPRESSÃO do genoma desenha com o piso da rodada (a mesma conta de Evolution::evaluateOne).
     std::vector<bool> viable(n, false);
@@ -104,6 +121,7 @@ bool buildStagePopulation(const std::vector<StageRecord>& records, const EvoConf
     if (best < 0) return fail("nenhum corpo viável no arquivo de origem");
 
     out = StagePopulation();
+    out.release = fromName + "->" + toName;
     out.fromTrackRun = records[0].trackRun;
     for (const StageRecord& r : records) if (r.trackRun != out.fromTrackRun) return fail("o arquivo mistura linhas de rodada em pista e de rodada comum");
     int nextId = maxId + 1;
@@ -123,6 +141,18 @@ bool buildStagePopulation(const std::vector<StageRecord>& records, const EvoConf
             ind.origin = "cópia (etapa)";
             ind.parentId = src.id;
             ++out.replaced;
+        }
+        // Transição de cérebro: sem cérebro → cérebro MUDO (camada de saída em zero, o resto Xavier do fluxo = id, como um indivíduo novo;
+        // o bicho é bit a bit o cego); com cérebro → liberar as entradas (as colunas novas em zero). O fluxo é o id DO INDIVÍDUO NOVO.
+        if (cfg.brainOn) {
+            if (!ind.genome.hasBrain()) {
+                ind.genome.brainSpec = cfg.brainSpec;
+                brainInit(cfg.brainSpec, ind.genome.brain, cfg.seed, static_cast<uint64_t>(ind.id));
+            } else {
+                const std::string e = brainRelease(ind.genome.brainSpec, cfg.brainSpec, ind.genome.brain, cfg.seed, static_cast<uint64_t>(ind.id));
+                if (!e.empty()) return fail("indivíduo " + std::to_string(ind.id) + ": " + e);
+                ind.genome.brainSpec = cfg.brainSpec;
+            }
         }
         out.pop.push_back(std::move(ind));
     }

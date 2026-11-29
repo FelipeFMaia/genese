@@ -80,7 +80,11 @@
 //                                       com exatamente --pop linhas): genoma exato e id do arquivo, idade 0, origem "herdado", todos REAVALIADOS na
 //                                       pista da geração 0 (nota e acumulados zerados). Corpo inviável (0 voxels ou sem músculo) vira cópia do vivo de
 //                                       maior rawMean (id novo, origem "cópia (etapa)"; initPopReplaced no config.txt). O md5 do arquivo vai no config.txt.
-//                                       Arquivo vindo de rodada em pista exige --track-per-gen
+//                                       Arquivo vindo de rodada em pista exige --track-per-gen. CÉREBRO na troca de etapa (com --brain [--brain-mask]): sem cérebro
+//                                       na origem → cérebro MUDO; com cérebro → só se pode LIBERAR sentidos (mask senses → vision → nenhuma); as colunas das
+//                                       entradas liberadas ficam em ZERO e a visão liberada é reinicializada (brainRelease). Antes da geração 0 a
+//                                       IDENTIDADE é conferida (cada indivíduo simulado antes e depois da transição, mesma pista e mesmo avaliador:
+//                                       nota e validade iguais bit a bit, ou a rodada aborta): config.txt `identidadeEtapa=OK n=25`, `brainRelease=senses->vision`
 //                 [--freeze-body]      (exige --init-pop) CORPO TRAVADO POR INDIVÍDUO: sem mutação de corpo, sem imigrantes, sem genocídio; com cérebro,
 //                                       50% das mutações no cérebro e 50% no ritmo. TRAVA: o filho tem a grade de materiais do pai e a síntese uma grade da
 //                                       geração 0; senão a rodada aborta. É o --fixed-body para VÁRIOS corpos
@@ -464,7 +468,8 @@ int main(int argc, char** argv) {
         if (cfg.freezeBody)  // só com --freeze-body
             std::fprintf(c, "freezeBody=1\nsynthGroup=%d\n", cfg.synthGroup ? 1 : 0);
         if (cfg.stage)  // só com --init-pop: o config.txt das outras rodadas não muda
-            std::fprintf(c, "initPop=%s\ninitPopMd5=%s\ninitPopReplaced=%d\n", initPopPath.c_str(), initPopMd5.c_str(), cfg.stage->replaced);
+            std::fprintf(c, "initPop=%s\ninitPopMd5=%s\ninitPopReplaced=%d\nbrainRelease=%s\n", initPopPath.c_str(), initPopMd5.c_str(), cfg.stage->replaced,
+                         cfg.stage->release.c_str());
         if (cfg.world.wallFrictionScale != 1.0) std::fprintf(c, "wallFrictionScale=%.17g\n", cfg.world.wallFrictionScale);  // só se mudou: o config das outras rodadas não muda
         std::fclose(c);
     }
@@ -530,6 +535,10 @@ int main(int argc, char** argv) {
 
     Evolution evo(cfg);
     evo.run([&](const GenerationStats& s, const Evolution& e) {
+        if (s.generation == 0 && cfg.stage) {  // identidade na partida: só com --init-pop (o config.txt das outras rodadas não muda)
+            if (std::FILE* c = std::fopen((outDir + "/config.txt").c_str(), "a"))
+                { std::fprintf(c, "identidadeEtapa=%s\n", e.stageIdentity().c_str()); std::fclose(c); }
+        }
         std::fprintf(log, "%d,%.5f,%.5f,%.5f,%d,%d,%d,%d,%d,%.3f,%.3f,%lld,%.1f,%s,%.5f,%d,%.5f,%.5f,%d,%d,%d,%d,%d",
                      s.generation, s.best, s.mean, s.median, s.species, s.bestVoxels, s.bestMuscles, s.bestHidden,
                      s.bestConns, s.mutationScale, s.compatThreshold, s.evaluations, s.seconds, s.event.c_str(),

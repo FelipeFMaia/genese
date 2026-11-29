@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <numeric>
 #include <set>
@@ -660,6 +661,48 @@ std::vector<int> paretoSelect(const std::vector<Obj>& o, int mu, int* frontSize)
 }
 }  // namespace
 
+void Evolution::verifyStageIdentity() {
+    const size_t n = pop_.size();
+    std::vector<Individual> before(n), after(n);
+    std::vector<Individual*> pb, pa;
+    for (size_t i = 0; i < n; ++i) {
+        before[i].genome = cfg_.stage->fileGenomes[i];  // como veio do arquivo (sem cérebro, ou com a máscara antiga e sem zerar)
+        before[i].id = pop_[i].id;
+        after[i].genome = pop_[i].genome;               // o da etapa
+        after[i].id = pop_[i].id;
+        pb.push_back(&before[i]);
+        pa.push_back(&after[i]);
+    }
+    // As simulações de verificação não são orçamento da população: guarda e devolve todos os contadores.
+    const long long e0 = evaluations_, i0 = invalidSims_, s0 = spikeSims_, nan0 = invNan_, ex0 = invExplosion_, com0 = invCom_, vx0 = invVoxel_,
+                    nb0 = invNoBody_, ot0 = invOther_;
+    evaluateAll(pb);
+    evaluateAll(pa);
+    evaluations_ = e0; invalidSims_ = i0; spikeSims_ = s0; invNan_ = nan0; invExplosion_ = ex0; invCom_ = com0; invVoxel_ = vx0;
+    invNoBody_ = nb0; invOther_ = ot0;
+    std::string diff;
+    int nd = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const bool same = before[i].valid == after[i].valid && before[i].reason == after[i].reason &&
+                          std::memcmp(&before[i].fitness, &after[i].fitness, sizeof(double)) == 0 &&
+                          std::memcmp(&before[i].metrics.fitness, &after[i].metrics.fitness, sizeof(double)) == 0;
+        if (same) continue;
+        ++nd;
+        char b[200];
+        std::snprintf(b, sizeof b, "  id %d: antes %.17g (%s) depois %.17g (%s)\n", pop_[i].id, before[i].fitness, before[i].valid ? "válido" : before[i].reason.c_str(),
+                      after[i].fitness, after[i].valid ? "válido" : after[i].reason.c_str());
+        diff += b;
+    }
+    if (nd > 0) {
+        std::fprintf(stderr, "ERRO (identidade da etapa): %d de %zu indivíduos mudaram de nota na troca de etapa (a transição de cérebro NÃO é neutra); rodada interrompida:\n%s",
+                     nd, n, diff.c_str());
+        std::abort();
+    }
+    stageIdentity_ = "OK n=" + std::to_string(n);
+    std::printf("identidadeEtapa=%s (transição %s)\n", stageIdentity_.c_str(), cfg_.stage->release.c_str());
+    std::fflush(stdout);
+}
+
 void Evolution::runAfpo(const std::function<void(const GenerationStats&, const Evolution&)>& onGeneration) {
     const auto t0 = std::chrono::steady_clock::now();
     const int mu = cfg_.populationSize;
@@ -804,6 +847,7 @@ void Evolution::runAfpo(const std::function<void(const GenerationStats&, const E
             cfg_.world.terrain = trackFor(cfg_, st.trackSeed);
         }
         if (generation_ == 0) {
+            if (cfg_.stage) verifyStageIdentity();  // a pista da geração 0 já está posta (cfg_.world.terrain)
             evaluateNew(pop_);
             trackRef_.clear();
             if (trackMode && cfg_.trackNormalize) {  // a população inicial inteira é a referência da pista 0

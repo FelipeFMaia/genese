@@ -147,6 +147,8 @@ int main(int argc, char** argv) {
     bool cppnBodies = false;  // --cppn: corpos de CPPNs aleatórias viáveis (como a geração 0 da evolução)
     double wallScale = -1.0;  // --wall-friction-scale F (< 0 = não dado): WorldParams::wallFrictionScale na CPU e na GPU
     bool muteTest = false;    // --mute-test: T3 na GPU (cérebro MUDO = cego, bit a bit, em double e em float); os genomas do --genomes precisam ter cérebro mudo
+    bool releaseControl = false;  // --release-control: com --release-test, SÓ muda a máscara e NÃO zera as colunas (controle negativo: tem de DIFERIR)
+    std::string releaseTest;  // --release-test de:para (evolução incremental): transição de etapa neutra na GPU (ver abaixo)
     bool brainMath = false;   // --brain-math: confere bsin/bexp/btanh (brain_math.hpp) na GPU contra det:: no hospedeiro e sai
     std::string configPath;   // --config runs/X/config.txt: o TrackSpec (e se é plano) da rodada, para o --track-seed
     for (int i = 1; i < argc; ++i) {
@@ -158,6 +160,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--cppn")) cppnBodies = true;
         else if (!std::strcmp(argv[i], "--brain-math")) brainMath = true;
         else if (!std::strcmp(argv[i], "--mute-test")) muteTest = true;
+        else if (!std::strcmp(argv[i], "--release-test") && i + 1 < argc) releaseTest = argv[++i];
+        else if (!std::strcmp(argv[i], "--release-control")) releaseControl = true;
         else if (!std::strcmp(argv[i], "--track-seed") && i + 1 < argc) trackSeed = std::strtoull(argv[++i], nullptr, 10);
         else if (!std::strcmp(argv[i], "--config") && i + 1 < argc) configPath = argv[++i];
         else if (!std::strcmp(argv[i], "--wall-friction-scale") && i + 1 < argc) wallScale = std::atof(argv[++i]);  // atrito de parede (padrão: o do config ou 1,0)
@@ -308,6 +312,71 @@ int main(int argc, char** argv) {
                 runOne(float{}, true, 2, true); tc += lastGpuSeconds;
             }
             std::printf("T8 GPU float, lote de %zu criaturas, 20 s: cego %.2f s, com cérebro %.2f s por lote (média de 3): %+.1f%%\n", tops.size(), tb / 3, tc / 3, 100.0 * (tc - tb) / tb);
+        }
+        return bad == 0 ? 0 : 1;
+    }
+
+    if (!releaseTest.empty()) {
+        // EVOLUÇÃO INCREMENTAL (docs/PLANO_INCREMENTAL_2026-11-29.md §2.3): a TRANSIÇÃO DE ETAPA tem de ser neutra. Para cada genoma do --genomes:
+        //   A = o genoma na etapa de ORIGEM (sem cérebro, ou com a máscara de origem); B = brainRelease(A) com a máscara da etapa nova
+        //       (sem cérebro → cérebro mudo; senses → vision; vision → open). O MESMO lote com A e com B tem de terminar com as MESMAS posições,
+        //       bit a bit (hash das posições finais), em double (por mola, a formulação que bate com a CPU) e em float (cada-ponto, coordenadas
+        //       locais, a da evolução). Os pesos da saída do cérebro vêm do arquivo (--genomes com cérebro) ou, na saída `nobrain`, do brainInit mudo.
+        // Uso: --genomes arq.jsonl --release-test nobrain:senses | senses:vision | vision:open [--seconds 20] [--batch N] [--track-seed S --config c.txt]
+        auto levelOf = [](const std::string& n) { return n == "senses" ? 2 : (n == "vision" ? 1 : 0); };
+        const size_t colon = releaseTest.find(':');
+        if (colon == std::string::npos) { std::fprintf(stderr, "--release-test espera de:para (ex.: senses:vision)\n"); return 2; }
+        const std::string fromName = releaseTest.substr(0, colon), toName = releaseTest.substr(colon + 1);
+        auto setMask = [](BrainSpec& b, int level) { b.maskSenses = level == 2 ? 1 : 0; b.maskVision = level == 1 ? 1 : 0; };
+        std::vector<Genome> gA(gens.size()), gB(gens.size());
+        for (size_t c = 0; c < gens.size(); ++c) {
+            if (!gens[c]) { std::fprintf(stderr, "--release-test precisa de --genomes\n"); return 2; }
+            Genome a = *gens[c];
+            if (fromName == "nobrain") {
+                a.brain.clear();  // origem cega
+                gB[c] = a;
+                gB[c].brainSpec = BrainSpec::medium();
+                setMask(gB[c].brainSpec, levelOf(toName));
+                brainInit(gB[c].brainSpec, gB[c].brain, 12, 1000 + c);
+            } else {
+                if (!a.hasBrain()) { std::fprintf(stderr, "--release-test %s: o genoma %zu não tem cérebro\n", releaseTest.c_str(), c); return 2; }
+                setMask(a.brainSpec, levelOf(fromName));
+                gB[c] = a;
+                BrainSpec to = a.brainSpec;
+                setMask(to, levelOf(toName));
+                const std::string err = releaseControl ? std::string() : brainRelease(a.brainSpec, to, gB[c].brain, 12, 1000 + c);  // controle: pesos intactos
+                if (!err.empty()) { std::fprintf(stderr, "--release-test: %s\n", err.c_str()); return 2; }
+                gB[c].brainSpec = to;
+            }
+            gA[c] = a;
+        }
+        std::vector<const Genome*> pa, pb;
+        for (size_t c = 0; c < gens.size(); ++c) { pa.push_back(&gA[c]); pb.push_back(&gB[c]); }
+        uploadPairTable(sp.voxelSize);
+        auto runSet = [&](auto tag, const std::vector<const Genome*>& gs, int mode, bool recenter) {
+            using T = decltype(tag);
+            DeviceBatch<T> db;
+            db.build(tops, ctrls);
+            terr(db);
+            if (recenter) db.b.recenter = 1;
+            DeviceBrain br;
+            br.build(db, tops, gs);
+            std::vector<Vec3> pos;
+            runGpu(db, P, frames, settleFrames, threads, nullptr, &pos, mode, &br, sp.substeps);
+            std::vector<uint64_t> h;
+            for (int c = 0; c < db.b.n; ++c) h.push_back(hashPositions(pos.data() + db.pOff[c], db.pOff[c + 1] - db.pOff[c]));
+            return h;
+        };
+        int bad = 0;
+        for (int variant = 0; variant < 2; ++variant) {
+            const std::vector<uint64_t> ha = variant == 0 ? runSet(double{}, pa, 0, false) : runSet(float{}, pa, 2, true);
+            const std::vector<uint64_t> hb = variant == 0 ? runSet(double{}, pb, 0, false) : runSet(float{}, pb, 2, true);
+            int same = 0;
+            for (size_t c = 0; c < ha.size(); ++c) same += ha[c] == hb[c];
+            bad += static_cast<int>(ha.size()) - same;
+            std::printf("RELEASE %s GPU %s: %d/%zu criaturas com as MESMAS posições finais antes e depois da transição%s\n", releaseTest.c_str(),
+                        variant == 0 ? "double (por mola)" : "float (cada-ponto, coordenadas locais)", same, ha.size(),
+                        same == static_cast<int>(ha.size()) ? "  IDÊNTICO bit a bit" : "  DIFERE");
         }
         return bad == 0 ? 0 : 1;
     }

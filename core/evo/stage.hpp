@@ -13,6 +13,9 @@
 //          (a média acumulada do arquivo foi feita em outras pistas e a nota sai gravada com 6 casas: não dá para retomar exato);
 //        • corpo INVIÁVEL (0 voxels ou 0 músculos, pela expressão do genoma com o piso da rodada) é substituído por uma CÓPIA do
 //          vivo de maior `rawMean` do arquivo, com id novo e origem "cópia (etapa)" (declarado: initPopReplaced no config.txt);
+//        • a TRANSIÇÃO DE CÉREBRO (liberar sentidos; brainRelease em control/brain.hpp): sem cérebro → cérebro mudo; com cérebro → as
+//          entradas liberadas ganham pesos zero (e a visão, rede nova). O que muda a nota NÃO pode mudar: a verificação de identidade
+//          na partida (Evolution::verifyStageIdentity) simula cada indivíduo antes e depois e exige notas iguais bit a bit;
 //
 //   3. bodyKey / largestBodyGroup / copyBodyPart: o "grupo de corpos idênticos" da síntese por grupo (--freeze-body; ver Evolution::synthesize).
 //

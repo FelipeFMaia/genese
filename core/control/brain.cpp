@@ -110,6 +110,41 @@ void brainMutate(const BrainSpec& spec, std::vector<double>& w, Rng& rng) {
     }
 }
 
+std::string brainRelease(const BrainSpec& from, const BrainSpec& to, std::vector<double>& w, uint64_t runSeed, uint64_t streamId) {
+    BrainSpec a = from, b = to;  // o formato (tamanhos, escalas, período) tem de ser o mesmo; só as máscaras podem mudar
+    a.maskVision = b.maskVision = 0;
+    a.maskSenses = b.maskSenses = 0;
+    if (a != b) return "o formato do cérebro difere entre a origem e a etapa (só as máscaras podem mudar)";
+    const int lf = brainMaskLevel(from), lt = brainMaskLevel(to);
+    if (lt > lf) return std::string("mascarar de novo um sentido já liberado não é permitido (") + brainMaskName(lf) + "->" + brainMaskName(lt) + ")";
+    const BrainLayout L = to.layout();
+    if (w.size() != static_cast<size_t>(L.total)) return "o cérebro do genoma tem um número de genes diferente do formato";
+    if (lt == lf) return "";
+    const int nIn = to.numInputs(), nLocal = to.numLocalInputs();
+    const int hidW = L.layers[L.hidLayer].offW;
+    // Zera as colunas [c0, c0 + n) da camada oculta (W1[h][j], linha = neurônio): são as entradas recém-liberadas.
+    auto zeroColumns = [&](int c0, int n) {
+        for (int h = 0; h < to.hidden; ++h)
+            for (int j = 0; j < n; ++j) w[static_cast<size_t>(hidW + h * nIn + c0 + j)] = 0.0;
+    };
+    if (lf == 2) {                                 // os sentidos foram liberados
+        zeroColumns(0, kBrainLocalSenses);          // tato, estiramento, velocidade (3), altura: as entradas 0..5
+        zeroColumns(nLocal, kBrainGlobalSenses);    // equilíbrio (6) e rumo (2): os 8 primeiros globais
+    }
+    if (lt == 0) {                                 // a visão foi liberada
+        zeroColumns(nLocal + kBrainGlobalSenses, to.latent);
+        // Rede de visão (convoluções + densa): Xavier, como em brainInit, num fluxo PCG32 próprio ("BRAINVIS") por indivíduo.
+        Rng rng(runSeed * 0x9E3779B97F4A7C15ULL ^ 0x425241494E564953ULL /* "BRAINVIS" */, streamId);
+        for (int li = 0; li < L.numVisionLayers; ++li) {
+            const BrainLayer& l = L.layers[li];
+            const double g = std::sqrt(3.0 / static_cast<double>(l.fanIn));
+            for (int i = 0; i < l.nW; ++i) w[static_cast<size_t>(l.offW + i)] = rng.uniform(-g, g);
+            for (int i = 0; i < l.nB; ++i) w[static_cast<size_t>(l.offB + i)] = rng.uniform(-g, g);
+        }
+    }
+    return "";
+}
+
 std::vector<double> brainMedian(const std::vector<const std::vector<double>*>& brains) {
     std::vector<double> out;
     if (brains.empty()) return out;

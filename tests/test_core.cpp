@@ -2505,6 +2505,19 @@ static void testFixedBody() {
 // -----------------------------------------------------------------------------
 // Evolução INCREMENTAL, E1: `--init-pop` (docs/PLANO_INCREMENTAL_2026-11-29.md §2.2 item 1)
 // -----------------------------------------------------------------------------
+/// Um cérebro com a saída NÃO zerada (para a transição ter o que estragar) e o nível de máscara dado (0 aberto, 1 visão, 2 sentidos).
+static Genome brainyGenome(const Genome& base, int level, uint64_t id) {
+    Genome g = base;
+    g.brainSpec = BrainSpec::medium();
+    g.brainSpec.maskVision = level == 1 ? 1 : 0;
+    g.brainSpec.maskSenses = level == 2 ? 1 : 0;
+    brainInit(g.brainSpec, g.brain, 12, id);
+    const BrainLayout L = g.brainSpec.layout();
+    Rng rr(4301, id);
+    for (int i = L.layers[L.outLayer].offW; i < L.total; ++i) g.brain[i] = rr.uniform(-0.5, 0.5);
+    return g;
+}
+
 /// Uma linha de população no formato de `genese-evolve` (as chaves vêm antes de "genome").
 static std::string stageLine(int id, double raw, const Genome& g) {
     char head[160];
@@ -2609,7 +2622,14 @@ static void testInitPop() {
         EvoConfig c3 = cfg;
         c3.brainOn = true;
         c3.brainSpec = BrainSpec::medium();
-        CHECK(!buildStagePopulation(rec, c3, sp, &err), "arquivo sem cérebro e rodada com --brain: erro enquanto a transição não existe (E3)");
+        std::string rel3;
+        CHECK(buildStagePopulation(rec, c3, sp, &err) && sp.release == "nobrain->open", "arquivo sem cérebro e rodada com --brain: cérebro mudo novo (%s)", sp.release.c_str());
+        CHECK(sp.pop[0].genome.hasBrain(), "o indivíduo da etapa ganhou o cérebro");
+        c3.brainOn = false;
+        std::vector<StageRecord> withBrain = rec;
+        withBrain[0].genome = brainyGenome(withBrain[0].genome, 0, 1);
+        for (size_t k = 1; k < withBrain.size(); ++k) withBrain[k].genome = brainyGenome(withBrain[k].genome, 0, 1 + k);
+        CHECK(!buildStagePopulation(withBrain, c3, sp, &err) && err.find("--brain") != std::string::npos, "arquivo COM cérebro e rodada sem --brain é erro");
         std::vector<StageRecord> bad = rec;
         bad[0].genome.conns[0].innov = 9999;  // o mesmo par com outra inovação: o registro do arquivo ficaria inconsistente
         CHECK(!buildStagePopulation(bad, cfg, sp, &err) && err.find("inconsistente") != std::string::npos, "registro de inovações inconsistente é erro");
@@ -2854,6 +2874,213 @@ static void testFreezeBody() {
     }
 }
 
+// -----------------------------------------------------------------------------
+// Evolução INCREMENTAL, E3: a transição de cérebro (liberar sentidos) é NEUTRA (plano §2.3) e a identidade na partida
+// -----------------------------------------------------------------------------
+static void testBrainRelease() {
+    const double dur = envDouble("GENESE_RELEASE_DURATION", 6.0);
+    std::printf("[incremental E3] transição de cérebro neutra: nota, validade e hash das posições iguais bit a bit (CPU double, %.0f s; GENESE_RELEASE_DURATION muda)\n", dur);
+    // ---- (1) a conta das colunas: só as entradas liberadas mudam; o resto bit a bit igual
+    {
+        const BrainSpec sp = BrainSpec::medium();
+        const BrainLayout L = sp.layout();
+        const int nIn = sp.numInputs(), nLocal = sp.numLocalInputs(), hidW = L.layers[L.hidLayer].offW;
+        Genome g0 = brainyGenome(Genome(), 2, 5);
+        // senses -> vision: zera as 6 colunas locais e as 8 globais
+        std::vector<double> w = g0.brain;
+        BrainSpec to = g0.brainSpec;
+        to.maskSenses = 0; to.maskVision = 1;
+        std::string e = brainRelease(g0.brainSpec, to, w, 12, 5);
+        CHECK(e.empty(), "senses->vision: %s", e.c_str());
+        int zeroed = 0, otherChanged = 0, colsOk = 1;
+        for (size_t i = 0; i < w.size(); ++i) {
+            const int rel = static_cast<int>(i) - hidW;
+            const bool inHid = rel >= 0 && rel < sp.hidden * nIn;
+            const int col = inHid ? rel % nIn : -1;
+            const bool released = inHid && (col < kBrainLocalSenses || (col >= nLocal && col < nLocal + kBrainGlobalSenses));
+            if (released) { ++zeroed; colsOk &= w[i] == 0.0 && !std::signbit(w[i]); }
+            else if (!sameBits(w[i], g0.brain[i])) ++otherChanged;
+        }
+        std::printf("    senses->vision: %d pesos zerados (esperado %d = %d neurônios × 14 colunas), %d outros pesos mudaram\n", zeroed, sp.hidden * (kBrainLocalSenses + kBrainGlobalSenses), sp.hidden, otherChanged);
+        CHECK(zeroed == sp.hidden * (kBrainLocalSenses + kBrainGlobalSenses) && colsOk && otherChanged == 0, "senses->vision zera EXATAMENTE as colunas dos sentidos locais e globais e não toca em mais nada");
+        // vision -> open: zera as `latent` colunas da visão e reinicializa a rede de visão (convoluções + densa), nada mais
+        Genome g1 = brainyGenome(Genome(), 1, 6);
+        std::vector<double> w1 = g1.brain, w1b = g1.brain, w1c = g1.brain;
+        BrainSpec to1 = g1.brainSpec;
+        to1.maskVision = 0;
+        CHECK(brainRelease(g1.brainSpec, to1, w1, 12, 6).empty() && brainRelease(g1.brainSpec, to1, w1b, 12, 6).empty() && brainRelease(g1.brainSpec, to1, w1c, 12, 7).empty(), "vision->open");
+        int latZero = 0, visionChanged = 0, outsideChanged = 0;
+        for (size_t i = 0; i < w1.size(); ++i) {
+            const int rel = static_cast<int>(i) - hidW;
+            const bool inHid = rel >= 0 && rel < sp.hidden * nIn;
+            const int col = inHid ? rel % nIn : -1;
+            if (inHid && col >= nLocal + kBrainGlobalSenses) { latZero += w1[i] == 0.0; continue; }
+            if (static_cast<int>(i) < L.visionTotal) { visionChanged += !sameBits(w1[i], g1.brain[i]); continue; }
+            outsideChanged += !sameBits(w1[i], g1.brain[i]);
+        }
+        std::printf("    vision->open: %d pesos de visão zerados na oculta (esperado %d), %d de %d pesos da rede de visão reinicializados, %d outros mudaram\n", latZero,
+                    sp.hidden * sp.latent, visionChanged, L.visionTotal, outsideChanged);
+        CHECK(latZero == sp.hidden * sp.latent && outsideChanged == 0 && visionChanged > L.visionTotal * 9 / 10, "vision->open zera as colunas da visão, reinicializa só a rede de visão e não toca em mais nada");
+        CHECK(w1 == w1b && w1 != w1c, "a reinicialização da visão é determinística (mesma semente e id) e depende do id (fluxo próprio)");
+        // erros
+        std::vector<double> w2 = g0.brain;
+        BrainSpec up = g0.brainSpec;  // senses -> senses (nada a fazer) é válido; vision -> senses (mascarar de novo) não
+        CHECK(brainRelease(g1.brainSpec, up, w2, 12, 5) != "", "mascarar de novo (vision->senses) é erro");
+        BrainSpec other = g1.brainSpec;
+        other.hidden = 8;
+        CHECK(brainRelease(g1.brainSpec, other, w2, 12, 5) != "", "formato diferente é erro");
+        CHECK(brainRelease(g0.brainSpec, g0.brainSpec, w2, 12, 5).empty() && w2 == g0.brain, "mesma máscara: nada muda");
+    }
+    // ---- (2) a transição não muda a nota: 4 genomas × 3 transições × (mundo de pista calibrada espelhada, regra V2)
+    std::vector<MuteCase> cases = muteCases(true);
+    TrackSpec cal = calibratedTrackSpec();
+    cal.mirror = true;
+    WorldParams world = trackWorld(7, cal);
+    world.name = "track";
+    SimParams sp;
+    sp.speedRule = SpeedRule::V2;
+    struct Tr { const char* name; int from, to; };  // from = -1: sem cérebro
+    const Tr trs[3] = {{"nobrain->senses", -1, 2}, {"senses->vision", 2, 1}, {"vision->open", 1, 0}};
+    struct Job { size_t c; int t; int variant; };  // variant: 0 antes, 1 depois (transição), 2 controle (só a máscara, pesos intactos)
+    std::vector<Job> jobs;
+    for (size_t c = 0; c < cases.size(); ++c)
+        for (int t = 0; t < 3; ++t)
+            for (int v = 0; v < 3; ++v) jobs.push_back({c, t, v});
+    std::vector<EvalResult> res(jobs.size());
+    std::vector<uint64_t> hs(jobs.size());
+    std::atomic<size_t> next{0};
+    auto work = [&]() {
+        for (size_t j = next++; j < jobs.size(); j = next++) {
+            const Tr& tr = trs[jobs[j].t];
+            Genome g = cases[jobs[j].c].g;
+            const uint64_t id = 40 + jobs[j].c;
+            Genome before = g;
+            if (tr.from >= 0) before = brainyGenome(g, tr.from, id);
+            Genome use = before;
+            if (jobs[j].variant >= 1) {
+                BrainSpec to = tr.from >= 0 ? before.brainSpec : BrainSpec::medium();
+                to.maskSenses = tr.to == 2 ? 1 : 0;
+                to.maskVision = tr.to == 1 ? 1 : 0;
+                if (tr.from < 0) {
+                    use.brainSpec = to;
+                    brainInit(to, use.brain, 12, id);  // sem cérebro -> cérebro MUDO
+                } else if (jobs[j].variant == 1) {
+                    CHECK(brainRelease(before.brainSpec, to, use.brain, 12, id).empty(), "transição %s", tr.name);
+                    use.brainSpec = to;
+                } else {
+                    use.brainSpec = to;  // controle: a máscara muda e os pesos NÃO são zerados
+                }
+            }
+            Creature cr = makeCreature(use, cases[jobs[j].c].grid, sp);
+            res[j] = evaluateCreature(cr, sp, world, dur);
+            hs[j] = hashPositions(*cr.body);
+        }
+    };
+    std::vector<std::thread> pool;
+    for (int t = 0; t < 3; ++t) pool.emplace_back(work);
+    for (auto& t : pool) t.join();
+    int same = 0, total = 0, ctrlDiff = 0, ctrlTotal = 0;
+    for (size_t j = 0; j < jobs.size(); j += 3) {
+        ++total;
+        const bool eq = hs[j] == hs[j + 1] && sameBits(res[j].fitness, res[j + 1].fitness) && res[j].valid == res[j + 1].valid &&
+                        sameBits(res[j].maxSpeedSeen, res[j + 1].maxSpeedSeen);
+        same += eq;
+        CHECK(eq, "%s em %s: a transição mudou a simulação (nota %.17g × %.17g)", trs[jobs[j].t].name, cases[jobs[j].c].name.c_str(), res[j].fitness, res[j + 1].fitness);
+        if (jobs[j].t > 0) { ++ctrlTotal; ctrlDiff += hs[j] != hs[j + 2]; }
+        std::printf("    %-16s %-14s antes %.6f m, depois %.6f m, hash %016llx %s; controle (sem zerar): %s\n", trs[jobs[j].t].name, cases[jobs[j].c].name.c_str(), res[j].fitness,
+                    res[j + 1].fitness, static_cast<unsigned long long>(hs[j]), eq ? "IGUAL" : "DIFERE", jobs[j].t > 0 ? (hs[j] != hs[j + 2] ? "muda a simulação (como esperado)" : "igual") : "(n/a)");
+    }
+    std::printf("    %d de %d transições idênticas bit a bit; no controle (máscara trocada SEM zerar as colunas), %d de %d simulações mudaram\n", same, total, ctrlDiff, ctrlTotal);
+    CHECK(ctrlDiff > 0, "o teste tem dentes: sem zerar as colunas a simulação muda");
+    // ---- (3) a população da etapa e a identidade na partida, ponta a ponta (CPU, avaliações de 1 s: anunciado)
+    {
+        BodySpec bs;
+        bs.resolution = 10;
+        bs.minFill = 0.10;
+        const std::vector<Genome> gs = syntheticBodies(4, bs, 4302);
+        auto makeStage = [&](const std::vector<Genome>& file, int levelTo, std::string* rel) {
+            std::string text;
+            for (size_t i = 0; i < file.size(); ++i) text += stageLine(500 + static_cast<int>(i), 1.0 + static_cast<double>(i), file[i]);
+            std::vector<StageRecord> rec;
+            std::string err;
+            std::istringstream in(text);
+            readStageRecordsFrom(in, "sintético", rec, &err);
+            EvoConfig cfg;
+            cfg.populationSize = static_cast<int>(file.size());
+            cfg.body = bs;
+            cfg.seed = 2012;
+            cfg.brainOn = true;
+            cfg.brainSpec = BrainSpec::medium();
+            cfg.brainSpec.maskSenses = levelTo == 2 ? 1 : 0;
+            cfg.brainSpec.maskVision = levelTo == 1 ? 1 : 0;
+            cfg.generations = 2;
+            cfg.threads = 2;
+            cfg.evalDuration = 1.0;
+            cfg.world = worldByName("plains");
+            cfg.selection = Selection::Afpo;
+            cfg.predationRandom = false;
+            cfg.genocide = false;
+            cfg.synthMode = SynthMode::Pareto;
+            cfg.costMuscle = 1.0; cfg.costSoft = 0.35; cfg.costRigid = 0.2;
+            auto st = std::make_shared<StagePopulation>();
+            CHECK(buildStagePopulation(rec, cfg, *st, &err), "montagem: %s", err.c_str());
+            if (rel) *rel = st->release;
+            cfg.stage = st;
+            return cfg;
+        };
+        // nobrain -> senses: cérebro MUDO, o mesmo que brainInit dá a um indivíduo novo com este id
+        {
+            std::string rel;
+            EvoConfig cfg = makeStage(gs, 2, &rel);
+            bool mute = true;
+            for (size_t k = 0; k < cfg.stage->pop.size(); ++k) {
+                const Individual& ind = cfg.stage->pop[k];
+                std::vector<double> ref;
+                brainInit(cfg.brainSpec, ref, cfg.seed, static_cast<uint64_t>(ind.id));
+                mute = mute && ind.genome.brain == ref && ind.genome.brainSpec == cfg.brainSpec && !cfg.stage->fileGenomes[k].hasBrain();
+            }
+            CHECK(rel == "nobrain->senses" && mute, "nobrain->senses: cérebro mudo de brainInit(semente da rodada, id); arquivo continua sem cérebro (%s)", rel.c_str());
+            Evolution ev(cfg);
+            ev.run([](const GenerationStats&, const Evolution&) {});
+            CHECK(ev.stageIdentity() == "OK n=4", "identidade na partida: nobrain->senses (\"%s\")", ev.stageIdentity().c_str());
+            std::printf("    nobrain->senses: identidadeEtapa=%s\n", ev.stageIdentity().c_str());
+        }
+        // senses -> vision -> open, partindo de genomas com cérebro ATIVO
+        for (int step = 0; step < 2; ++step) {
+            const int from = step == 0 ? 2 : 1, to = step == 0 ? 1 : 0;
+            std::vector<Genome> file;
+            for (size_t i = 0; i < gs.size(); ++i) file.push_back(brainyGenome(gs[i], from, 600 + i));
+            std::string rel;
+            EvoConfig cfg = makeStage(file, to, &rel);
+            Evolution ev(cfg);
+            ev.run([](const GenerationStats&, const Evolution&) {});
+            CHECK(ev.stageIdentity() == "OK n=4", "identidade na partida: %s (\"%s\")", rel.c_str(), ev.stageIdentity().c_str());
+            std::printf("    %s: identidadeEtapa=%s\n", rel.c_str(), ev.stageIdentity().c_str());
+        }
+        // CASO QUEBRADO DE PROPÓSITO: o "antes" do arquivo difere do "depois" (frequência do ritmo mexida) → a verificação aborta a rodada
+        {
+            EvoConfig cfg = makeStage(gs, 2, nullptr);
+            auto bad = std::make_shared<StagePopulation>(*cfg.stage);
+            bad->fileGenomes[2].frequency += 0.37;
+            cfg.stage = bad;
+            std::fflush(stdout);
+            const pid_t pid = fork();
+            if (pid == 0) {
+                if (!freopen("/dev/null", "w", stderr)) _exit(3);
+                if (!freopen("/dev/null", "w", stdout)) _exit(3);
+                Evolution ev(cfg);
+                ev.run([](const GenerationStats&, const Evolution&) {});
+                _exit(0);
+            }
+            int status = 0;
+            waitpid(pid, &status, 0);
+            const bool aborted = WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
+            std::printf("    identidade com o \"antes\" adulterado (defeito provocado): %s\n", aborted ? "a verificação abortou a rodada (SIGABRT), como esperado" : "NÃO abortou");
+            CHECK(aborted, "a verificação de identidade tem de abortar quando a nota muda na troca de etapa");
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) g_only.push_back(argv[i]);
     if (want("testDetMath")) testDetMath();
@@ -2893,6 +3120,7 @@ int main(int argc, char** argv) {
     if (want("testFixedBody")) testFixedBody();
     if (want("testInitPop")) testInitPop();
     if (want("testFreezeBody")) testFreezeBody();
+    if (want("testBrainRelease")) testBrainRelease();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

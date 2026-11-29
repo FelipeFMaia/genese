@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "../math/rng.hpp"
@@ -99,6 +100,25 @@ void brainInit(const BrainSpec& spec, std::vector<double>& w, uint64_t runSeed, 
 /// Mutação gaussiana em TODOS os pesos: σ sorteado log-uniforme em [0,01; 0,3] (um por chamada), e cada peso da camada l
 /// recebe + N(0, (σ·g_l)²) com g_l = √(3/fan_in_l) (a perturbação relativa é a mesma em todas as camadas).
 void brainMutate(const BrainSpec& spec, std::vector<double>& w, Rng& rng);
+
+/// NÍVEL DE MÁSCARA de um BrainSpec (evolução incremental, docs/PLANO_INCREMENTAL_2026-11-29.md §2.3): 0 = aberto (nenhum sentido mascarado),
+/// 1 = só a visão mascarada (`maskVision`), 2 = os sentidos mascarados (`maskSenses`: tato, estiramento, velocidade, altura, equilíbrio, rumo
+/// e a visão; ficam o relógio, a identidade, as mensagens e a memória). Quanto maior o nível, mais entradas zeradas.
+inline int brainMaskLevel(const BrainSpec& s) { return s.maskSenses ? 2 : (s.maskVision ? 1 : 0); }
+/// Rótulo do nível, para o config.txt e as mensagens: "open", "vision" ou "senses".
+inline const char* brainMaskName(int level) { return level >= 2 ? "senses" : (level == 1 ? "vision" : "open"); }
+
+/// TRANSIÇÃO DE ETAPA: passa os pesos `w` de um cérebro com as máscaras de `from` para as de `to` (LIBERAR sentidos). Só as máscaras podem
+/// diferir (o formato da rede é o mesmo) e não se pode mascarar de novo (to > from é erro). As colunas das entradas RECÉM-LIBERADAS da camada
+/// oculta (W1[h][j]) vão a ZERO exato, para a liberação não mudar nenhuma nota (a "troca brusca" de Bongard 2011 derrubaria a nota):
+///   • sentidos liberados (nível 2 → menos): as 6 colunas dos sentidos locais (tato, estiramento, velocidade ×3, altura) e as 8 dos sentidos
+///     globais (equilíbrio ×6, rumo ×2);
+///   • visão liberada (nível ≥ 1 → 0): as `latent` colunas dos números da visão, e a rede de visão (convoluções + densa) é REINICIALIZADA
+///     (Xavier, mesma regra de brainInit) num fluxo próprio: Rng(runSeed·K ^ "BRAINVIS", streamId), para a visão começar como a do braço de
+///     controle que recebe tudo de uma vez (as colunas dela, a oculta, começam em zero, e a primeira mutação já tem efeito).
+/// Uma entrada x finita vezes um peso +0 dá ±0, e somar ±0 a um acumulador não nulo não muda nada (IEEE 754): a nota, a validade e o hash das
+/// posições ficam iguais bit a bit (testado). Devolve "" se deu certo, senão a causa do erro (os pesos não são tocados).
+std::string brainRelease(const BrainSpec& from, const BrainSpec& to, std::vector<double>& w, uint64_t runSeed, uint64_t streamId);
 
 /// Mediana elemento a elemento dos cérebros (predação por síntese). Todos devem ter o mesmo tamanho.
 std::vector<double> brainMedian(const std::vector<const std::vector<double>*>& brains);

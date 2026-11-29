@@ -407,6 +407,9 @@ public:
     const Individual& best() const;           ///< melhor da geração atual
     const Individual& bestEver() const { return bestEver_; }
     const EvoConfig& config() const { return cfg_; }
+    /// Resultado da verificação de identidade da partida de uma etapa (--init-pop): "OK n=25" ou vazio (sem etapa). Só existe depois
+    /// da geração 0 começar (o `onGeneration` da geração 0 já a vê). Se a verificação falhar, a rodada aborta antes.
+    const std::string& stageIdentity() const { return stageIdentity_; }
 
     /// Avalia um genoma isoladamente (também usada pelos programas de replay).
     /// Devolve a nota BRUTA (distância); os custos entram em applyCosts.
@@ -429,6 +432,11 @@ private:
     /// As `trackValidation` notas do indivíduo nas pistas FIXAS de validação (inválido = 0). Não conta em
     /// `evaluations_`. Usa o avaliador em lote (GPU) se houver; senão a CPU, com `threads` threads.
     std::vector<double> validateOnTracks(const Individual& ind);
+    /// IDENTIDADE NA PARTIDA (--init-pop; plano §6 S5): antes da geração 0, simula os N indivíduos da etapa na pista da geração 0 DUAS vezes no
+    /// MESMO avaliador (a GPU float da rodada, ou a CPU): com o genoma como veio do arquivo e com o da etapa (cérebro mudo, colunas liberadas em
+    /// zero). Nota e validade têm de ser iguais bit a bit; senão lista os diferentes e aborta. Essas simulações NÃO entram em `evaluations`
+    /// (nem nos contadores de inválidas). Chamada só com stage.
+    void verifyStageIdentity();
     void runAfpo(const std::function<void(const GenerationStats&, const Evolution&)>& onGeneration);
     double energyOf(const Individual& ind) const;
     void applyOperators(GenerationStats& st);
@@ -456,6 +464,7 @@ private:
     std::set<int> validated_;  ///< ids já validados como topo da geração (--track-per-gen)
     long long invalidSims_ = 0, spikeSims_ = 0;  ///< contadores do modo pista (ver GenerationStats)
     long long invNan_ = 0, invExplosion_ = 0, invCom_ = 0, invVoxel_ = 0, invNoBody_ = 0, invOther_ = 0;  ///< idem, por motivo
+    std::string stageIdentity_;     ///< ver stageIdentity()
     std::vector<double> trackRef_;  ///< notas brutas ordenadas dos simulados na pista da geração (referência do percentil)
 };
 
