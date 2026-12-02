@@ -6,6 +6,8 @@ Tudo aqui é pequeno e vem de `runs/` (que não vai para o git) por scripts repr
 |---|---|---|
 | `campeoes.json` | genomas dos campeões do E2, da campanha longa e do experimento da queda radial | `python3 analysis/exportar_site.py` (regras em `experiments/site_campeoes.json`) |
 | `campeoes_terreno.json` | (opcional) campeões do experimento de terreno TR × TR0 | `python3 analysis/exportar_site.py --manifesto experiments/site_campeoes_terreno.json --saida web/data/campeoes_terreno.json` |
+| `campeoes_cerebro.json` | os bichos COM CÉREBRO (corpo fixo; CF_cerebro_s12/s13/s14, ids 10161, 9827, 10144) e o par cego do s13 (CF_cego_s13, id 10293), escolhidos pelo relatório dos sentidos (§8) | `python3 analysis/exportar_site.py --manifesto experiments/site_campeoes_cerebro.json --saida web/data/campeoes_cerebro.json` (as notas `nota_banco`/`nota_plana` são CALCULADAS dos CSVs da análise) |
+| `cartas.json` | o TEXTO das cartas do "Escolha seu competidor" (nome, apelido, descrição, treino) e a lista de arquivos de campeões que as alimentam. É editorial (escrito à mão) e **não pode trazer desempenho**: `verificar_ciencia.py` confere | escrito à mão; conferido por `python3 analysis/verificar_ciencia.py` |
 | `trilha_LG_lim_s17.json` | os recordistas da rodada `LG_lim_s17` (do `best.jsonl`), da geração 0 à 1.408 | `python3 analysis/exportar_trilha.py` |
 | `ciencia.json` | números dos relatórios em `docs/`, cada um com a fonte | escrito a partir dos relatórios; conferido por `python3 analysis/verificar_ciencia.py` |
 
@@ -13,3 +15,10 @@ Cada campeão carrega a **origem** (rodada, id, geração da população salva),
 como simulá-lo para reproduzir a avaliação da rodada (`avaliacao`: grade, duração, regra de velocidade, pista).
 O navegador roda o mesmo núcleo C++ em WebAssembly: a nota que ele calcula (planície, 20 s) é a `nota_n0` gravada
 (conferido em 25/11 para os 41 campeões, diferença 0 em todos; ver `docs/DIARIO.md`).
+
+## Como entram os bichos das próximas rodadas no "Escolha seu competidor"
+
+1. Escolha os bichos num manifesto do mesmo formato de `experiments/site_campeoes_cerebro.json` (grupos `lista`: rodada, id, geração da população; as notas podem vir de um CSV da análise com `banco_csv`/`plana_csv` + `csv_dir`) e rode `analysis/exportar_site.py --manifesto ... --saida web/data/campeoes_<nome>.json`.
+2. Acrescente o arquivo à lista `arquivos` de `cartas.json` e escreva uma carta por bicho (`chave` = `rodada_idN`, `nome`, `apelido`, `descricao`, `treino`). Cartas cujo arquivo ou chave não existe são ignoradas pelo site (por isso dá para deixar a carta pronta antes da rodada terminar).
+3. `python3 analysis/verificar_ciencia.py` confere que as cartas não trazem número de desempenho e que as chaves existem.
+O bicho com cérebro precisa do bloco `"brain"` no genoma (o exportador copia o genoma inteiro) e `avaliacao.cerebro = true` (lido do `config.txt`: `brainOn=1`); o WASM em `web/viewer/wasm/` já monta o cérebro sozinho.

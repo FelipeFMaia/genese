@@ -13,6 +13,7 @@ export function mountNav(active, root = './') {
   const items = [
     ['inicio', 'Abertura', root],
     ['corrida', 'Corrida', root + 'corrida/'],
+    ['duelo', 'Duelo', root + 'duelo/'],
     ['ciencia', 'Ciência', root + 'ciencia/'],
     ['viewer', 'Replays', root + 'viewer/'],
     ['gallery', 'Galeria', root + 'gallery/'],

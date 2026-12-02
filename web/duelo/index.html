@@ -1,0 +1,77 @@
+<!doctype html>
+<!--
+  =============================================================================
+  Gênese — Escolha seu competidor
+  -----------------------------------------------------------------------------
+  Cartas de bichos evoluídos (nome, retrato e uma descrição curta; NENHUM número de desempenho). O público escolhe 2 a 4,
+  escolhe a pista (planície ou obstáculos) e a corrida acontece AO VIVO: cada bicho é simulado agora, no navegador, pelo
+  núcleo C++ em WebAssembly. Contagem regressiva, câmera no líder, placar final e revanche.
+  Dados: data/cartas.json (texto das cartas, editorial) + os arquivos de campeões que ele lista (campeoes.json,
+  campeoes_terreno.json, campeoes_cerebro.json, ...), gerados por analysis/exportar_site.py.
+  Como abrir:   python3 -m http.server -d web 8765   →   http://localhost:8765/duelo/
+  Parâmetros:   ?bichos=chave1,chave2   ?pista=0|N (0 = planície; N > 0 = pista com obstáculos de semente N)   ?auto=1 (larga já; precisa de 2 bichos, ou ?solo=1 para 1)
+                ?video=1 (modo gravação: nada anda sozinho; window.__duelo.seek(t) mostra o instante t)
+  =============================================================================
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gênese — Escolha seu competidor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../shared/estilo.css" />
+  <link rel="stylesheet" href="../corrida/corrida.css" />  <!-- placar, etiquetas, contagem e resultado: os mesmos da corrida -->
+  <link rel="stylesheet" href="./duelo.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="tags"></div>
+
+  <div class="hud">
+    <div class="kicker">ESCOLHA SEU COMPETIDOR</div>
+    <div class="title" id="title"></div>
+    <div class="subtitle" id="subtitle"></div>
+  </div>
+
+  <div id="board" class="glass"></div>
+  <div id="overlay"></div>
+
+  <!-- Tela de escolha: as cartas -->
+  <div id="escolha">
+    <div class="wrap">
+      <h1>Escolha seu competidor</h1>
+      <p class="lead">Toque em <b>2 a 4</b> bichos. Todos foram evoluídos pelo nosso algoritmo e <b>nenhum número de desempenho aparece aqui</b>: quem é rápido, quem é lento e quem desmonta no meio do caminho só se descobre na pista, ao vivo.</p>
+      <div id="cartas" class="cartas"></div>
+    </div>
+    <div id="dock" class="glass">
+      <div class="sel" id="sel-txt">nenhum bicho escolhido</div>
+      <label class="field">pista
+        <select class="select" id="course">
+          <option value="plains">Planície (20 s)</option>
+          <option value="track">Obstáculos (espelhada)</option>
+        </select>
+      </label>
+      <button class="btn" id="b-sort" title="Escolhe 2 bichos ao acaso">Sortear 2</button>
+      <button class="btn primary" id="b-go" disabled>Largar!</button>
+    </div>
+  </div>
+
+  <!-- Barra de controles durante a prova -->
+  <div id="bar" class="glass hidden">
+    <button class="btn" id="b-back">← Escolher outros</button>
+    <button class="btn" id="b-play">❚❚ Pausar</button>
+    <button class="btn primary" id="b-rematch">Revanche</button>
+  </div>
+
+  <script type="module" src="./duelo.js"></script>
+</body>
+</html>

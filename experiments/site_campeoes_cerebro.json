@@ -1,0 +1,29 @@
+{
+  "_comentario": "Manifesto dos bichos COM CÉREBRO (controle de nível 2) e do par cego de um deles, para as cartas do 'Escolha seu competidor' e a página 'Cérebro' do site. Lido por analysis/exportar_site.py (grupos 'lista'). As notas (banco de 20 pistas inéditas 40 a 59, CPU double, regra V2, pista espelhada, inválida conta 0; pista plana espelhada, K = 1) são CALCULADAS do CSV da análise (banco_csv, plana_csv, na pasta csv_dir), e não copiadas à mão. Escolha dos bichos: docs/RELATORIO_SENTIDOS_2026-11-29.md §8 (nota alta no banco 40 a 59 com >= 95% de simulações válidas, um por corpo). ATENÇÃO: os ids se repetem entre rodadas; a chave do site é rodada + id. Regenerar: python3 analysis/exportar_site.py --manifesto experiments/site_campeoes_cerebro.json --saida web/data/campeoes_cerebro.json. FILA FUTURA (CFB, natureza): acrescentar os bichos num manifesto do mesmo formato (por exemplo experiments/site_campeoes_cfb.json -> web/data/campeoes_cfb.json), listar o arquivo em 'arquivos' de web/data/cartas.json e acrescentar a carta; nenhum código novo.",
+  "grupos": [
+    {
+      "experimento": "sentidos",
+      "braco": "CF-cérebro (corpo fixo, com cérebro)",
+      "fonte": "lista",
+      "csv_dir": "sentidos_analise/CF",
+      "bichos": [
+        {"rodada": "CF_cerebro_s13", "id": 9827, "geracao_pop": null, "banco_csv": "CF_cerebro_s13_banco.csv", "plana_csv": "CF_cerebro_s13_plana.csv",
+         "destaque": "melhor cérebro do corpo s13 (RELATORIO_SENTIDOS §8)", "fonte_nota": "CPU double (analysis/terreno_cpu.cpp), banco 40 a 59: runs/sentidos_analise/CF/CF_cerebro_s13_banco.csv; RELATORIO_SENTIDOS_2026-11-29.md §8"},
+        {"rodada": "CF_cerebro_s12", "id": 10161, "geracao_pop": null, "banco_csv": "CF_cerebro_s12_banco.csv", "plana_csv": "CF_cerebro_s12_plana.csv",
+         "destaque": "melhor cérebro do corpo s12 (RELATORIO_SENTIDOS §8)", "fonte_nota": "CPU double (analysis/terreno_cpu.cpp), banco 40 a 59: runs/sentidos_analise/CF/CF_cerebro_s12_banco.csv; RELATORIO_SENTIDOS_2026-11-29.md §8"},
+        {"rodada": "CF_cerebro_s14", "id": 10144, "geracao_pop": null, "banco_csv": "CF_cerebro_s14_banco.csv", "plana_csv": "CF_cerebro_s14_plana.csv",
+         "destaque": "melhor cérebro do corpo s14 (RELATORIO_SENTIDOS §8)", "fonte_nota": "CPU double (analysis/terreno_cpu.cpp), banco 40 a 59: runs/sentidos_analise/CF/CF_cerebro_s14_banco.csv; RELATORIO_SENTIDOS_2026-11-29.md §8"}
+      ]
+    },
+    {
+      "experimento": "sentidos",
+      "braco": "CF-cego (o mesmo corpo do s13, sem cérebro)",
+      "fonte": "lista",
+      "csv_dir": "sentidos_analise/CF",
+      "bichos": [
+        {"rodada": "CF_cego_s13", "id": 10293, "geracao_pop": null, "banco_csv": "CF_cego_s13_banco.csv", "plana_csv": "CF_cego_s13_plana.csv",
+         "destaque": "o par cego do 9827 (mesmo corpo; RELATORIO_SENTIDOS §8)", "fonte_nota": "CPU double (analysis/terreno_cpu.cpp), banco 40 a 59: runs/sentidos_analise/CF/CF_cego_s13_banco.csv; RELATORIO_SENTIDOS_2026-11-29.md §8"}
+      ]
+    }
+  ]
+}

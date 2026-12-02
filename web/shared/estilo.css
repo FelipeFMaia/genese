@@ -32,7 +32,7 @@ button, select, input { font-family: inherit; }
 .nav a.item { color: var(--muted); font-size: 13px; font-weight: 500; padding: 6px 11px; border-radius: 9px; border: 1px solid transparent; }
 .nav a.item:hover { color: var(--text); text-decoration: none; background: rgba(255,255,255,0.05); }
 .nav a.item.on { color: var(--accent); border-color: rgba(124,243,225,0.35); background: rgba(124,243,225,0.07); }
-@media (max-width: 720px) { .nav { padding: 0 8px; } .nav .brand { display: none; } .nav a.item { padding: 6px 8px; font-size: 12px; } }
+@media (max-width: 720px) { .nav { padding: 0 6px; gap: 0; overflow-x: auto; scrollbar-width: none; } .nav::-webkit-scrollbar { display: none; } .nav .brand { display: none; } .nav a.item { padding: 6px 7px; font-size: 12px; white-space: nowrap; } }
 
 /* ---- componentes ---- */
 .glass { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }

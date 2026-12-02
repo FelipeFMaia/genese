@@ -1,0 +1,64 @@
+/* =============================================================================
+   duelo.css — Tela de escolha (cartas) e ajustes da prova "Escolha seu competidor"
+   -----------------------------------------------------------------------------
+   O placar, as etiquetas, a contagem e o resultado vêm de ../corrida/corrida.css (mesmo visual da corrida).
+   ============================================================================= */
+/* ---- tela de escolha ---- */
+#escolha { position: fixed; inset: 0; z-index: 25; overflow-y: auto; padding: 58px 0 110px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(124,243,225,0.08), rgba(5,7,13,0.94) 55%), rgba(5,7,13,0.92); }
+#escolha.hidden { display: none; }
+#escolha .wrap { width: min(1180px, calc(100% - 28px)); margin: 0 auto; }
+#escolha h1 { margin: 6px 0 4px; font-size: clamp(26px, 5vw, 44px); font-weight: 800; letter-spacing: -0.03em; }
+#escolha .lead { margin: 0 0 18px; color: var(--muted); max-width: 760px; font-size: 14px; line-height: 1.5; }
+#escolha .lead b { color: var(--text); }
+
+.cartas { display: grid; grid-template-columns: repeat(auto-fill, minmax(214px, 1fr)); gap: 14px; }
+.carta { position: relative; border-radius: 18px; border: 1px solid var(--line); background: linear-gradient(180deg, rgba(20,26,44,0.82), rgba(10,14,26,0.86));
+  padding: 10px 12px 14px; cursor: pointer; transition: transform .15s, border-color .15s, box-shadow .15s; user-select: none; -webkit-tap-highlight-color: transparent; }
+.carta:hover { transform: translateY(-3px); border-color: rgba(124,243,225,0.5); }
+.carta.on { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 28px -4px var(--c); transform: translateY(-3px); }
+.carta .im { aspect-ratio: 1 / 0.82; border-radius: 12px; background: radial-gradient(ellipse at 50% 85%, rgba(124,243,225,0.10), rgba(255,255,255,0.02) 70%);
+  display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.carta .im img { width: 100%; height: 100%; object-fit: contain; }
+.carta .im .sp { width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.12); border-top-color: var(--accent); animation: giro 0.9s linear infinite; }
+@keyframes giro { to { transform: rotate(360deg); } }
+.carta h3 { margin: 10px 0 2px; font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
+.carta .apelido { font-size: 11.5px; color: var(--gold); font-weight: 600; letter-spacing: .02em; margin-bottom: 6px; }
+.carta p { margin: 0 0 9px; font-size: 12.5px; line-height: 1.45; color: #c3cadf; }
+.carta .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.carta .num { position: absolute; right: 10px; top: 10px; width: 26px; height: 26px; border-radius: 50%; background: var(--c); color: #04121a;
+  font: 800 13px var(--mono); display: none; align-items: center; justify-content: center; box-shadow: 0 0 14px var(--c); }
+.carta.on .num { display: flex; }
+
+/* ---- barra fixa de baixo da tela de escolha ---- */
+#dock { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 26; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  justify-content: center; padding: 10px 14px; width: max-content; max-width: calc(100% - 20px); }
+#dock .sel { font-size: 13px; color: var(--muted); min-width: 190px; text-align: center; }
+#dock .sel b { color: var(--text); }
+#dock .field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+#dock .btn:disabled { opacity: .4; cursor: not-allowed; }
+#escolha.hidden ~ #dock, body.em-prova #dock { display: none; }
+
+/* ---- resultado ---- */
+.result .podio { font-size: 15px; line-height: 1.5; margin: 2px 0 10px; }
+.result .podio b { color: var(--gold); }
+.result td.piada { color: var(--muted); font-size: 11.5px; text-align: left; }
+.result .nome-ok { color: var(--text); }
+.result .legenda { font-size: 11.5px; color: var(--muted); margin-top: 8px; line-height: 1.4; }
+
+@media (max-width: 760px) {
+  .cartas { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .carta { padding: 8px 8px 11px; border-radius: 14px; }
+  .carta h3 { font-size: 14.5px; }
+  .carta p { font-size: 11.5px; }
+  .carta .chips .chip { font-size: 10px; padding: 1px 6px; }
+  #dock { gap: 7px; padding: 8px 10px; }
+  #dock .sel { width: 100%; min-width: 0; }
+  #board { top: 92px; }
+  .hud { top: 50px; max-width: 38vw; }
+  .hud .kicker { display: none; }
+  .hud .title { font-size: 16px; }
+  .count { font-size: 110px; }
+  .result { padding: 16px 14px 12px; }
+  .result td.piada { display: none; }
+}

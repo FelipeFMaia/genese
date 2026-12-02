@@ -1,0 +1,130 @@
+{
+ "versao": 1,
+ "_comentario": "Texto das cartas do \"Escolha seu competidor\" (web/duelo/). EDITORIAL: nomes e descrições escritos à mão, a partir do retrato e da composição do corpo, SEM nenhum número de desempenho (analysis/verificar_ciencia.py confere). `arquivos` = os arquivos de campeões (web/data/) que alimentam as cartas; uma carta cujo arquivo ou chave não existe é ignorada pelo site, então dá para deixar a carta pronta antes de a rodada existir. Os \"chips\" da carta (voxels, % de músculo e osso, \"tem cérebro\") vêm dos dados do bicho; `treino` é o mundo em que ele evoluiu. Para acrescentar bichos (CFB, natureza, ...): ver web/data/LEIAME.md.",
+ "arquivos": [
+  "campeoes.json",
+  "campeoes_terreno.json",
+  "campeoes_cerebro.json"
+ ],
+ "cartas": [
+  {
+   "chave": "LG_lim_s17",
+   "nome": "Seu Degrau",
+   "apelido": "o bolo de aniversário que se levantou",
+   "descricao": "Um monte de músculo empilhado em degraus, sem um grama de osso. Ninguém sabe se ele corre ou se está só tentando subir a própria escada.",
+   "treino": "treinado na planície"
+  },
+  {
+   "chave": "TR_s12_id6174",
+   "nome": "Dona Viga",
+   "apelido": "construção civil, versão gelatina",
+   "descricao": "Parece uma viga de aço em forma de C, mas é gelatina. Foi treinada numa pista cheia de degraus, cercas e buracos.",
+   "treino": "treinado em obstáculos"
+  },
+  {
+   "chave": "SH_f8_s13",
+   "nome": "Bolota",
+   "apelido": "sem quinas, sem ressentimentos",
+   "descricao": "Uma bola de gude de gelatina, meio vermelha, meio verde. Passou por uma técnica que arredonda todas as quinas do corpo. Redondo costuma rolar bem. Costuma.",
+   "treino": "treinado na planície"
+  },
+  {
+   "chave": "CF_cerebro_s13_id9827",
+   "nome": "Cabeçudo",
+   "apelido": "tem um cérebro em cada músculo",
+   "descricao": "Cada voxel de músculo ganhou uma redezinha com visão, tato e fofoca com os vizinhos. O corpo é o mesmo do Gêmeo Cego, mas com a cabeça cheia.",
+   "treino": "cérebro treinado em obstáculos"
+  },
+  {
+   "chave": "E2_puro_s6",
+   "nome": "Fatia de Menta",
+   "apelido": "sobremesa de laboratório",
+   "descricao": "Uma fatia de gelatina de menta com saia de serrote. Dois terços de calma e um terço de músculo.",
+   "treino": "treinado na planície"
+  },
+  {
+   "chave": "TR0_s12_id13024",
+   "nome": "Flecha de Menta",
+   "apelido": "nunca viu um degrau",
+   "descricao": "Evoluiu num chão liso e perfeito, e jamais encontrou um obstáculo. Isso vai ser educativo, para ele ou para a plateia.",
+   "treino": "treinado no chão plano"
+  },
+  {
+   "chave": "E2_lim_s8",
+   "nome": "Tijolinho",
+   "apelido": "pequeno, compacto e todo músculo",
+   "descricao": "O menor da turma: um tijolo de gelatina quase inteiro de músculo. Compacto não quer dizer lento, mas também não quer dizer rápido.",
+   "treino": "treinado na planície"
+  },
+  {
+   "chave": "CF_cerebro_s12_id10161",
+   "nome": "Pequeno Cérebro",
+   "apelido": "mesma Viga, outra cabeça",
+   "descricao": "A mesma silhueta da Dona Viga, mas com um cérebro em cada voxel de músculo. Enxerga o relevo à frente e atrás. Se usa isso, é outra conversa.",
+   "treino": "cérebro treinado em obstáculos"
+  },
+  {
+   "chave": "LG_lim_s13",
+   "nome": "Disco Voador",
+   "apelido": "mole como pudim",
+   "descricao": "Chato como um disco e mole como um pudim: quase não tem músculo. Resta saber para que lado ele anda, e se anda.",
+   "treino": "treinado na planície"
+  },
+  {
+   "chave": "TR_s12_id8962",
+   "nome": "Cunha de Marfim",
+   "apelido": "casca grossa",
+   "descricao": "Quase todo de osso. Treinou em obstáculos e acabou com a casca de um caramujo, sem o caramujo.",
+   "treino": "treinado em obstáculos"
+  },
+  {
+   "chave": "E2_atual_s7",
+   "nome": "Tenda Vermelha",
+   "apelido": "a barraca que ganhou músculos",
+   "descricao": "Uma barraca de camping que ganhou músculos e perdeu as estacas. Quase tudo nela se contrai.",
+   "treino": "treinado na planície"
+  },
+  {
+   "chave": "CF_cego_s13_id10293",
+   "nome": "O Gêmeo Cego",
+   "apelido": "sem cérebro, só ritmo",
+   "descricao": "Exatamente o corpo do Cabeçudo, mas sem cérebro nenhum: cada músculo só repete o seu ritmo, sem olhar para nada. É o nosso grupo de controle, ou seja: o que sobra quando se tira o cérebro.",
+   "treino": "mesmo corpo do Cabeçudo, sem cérebro"
+  },
+  {
+   "chave": "LG_corr_s16",
+   "nome": "Lasca de Mármore",
+   "apelido": "a parte dura de um corpo mole",
+   "descricao": "Uma lasca alta, parte mole, parte osso. A única coisa dura aqui, e carrega o resto.",
+   "treino": "treinado na planície"
+  },
+  {
+   "chave": "TR_s12_id7629",
+   "nome": "Caixa de Ferramentas",
+   "apelido": "furada, quadrada e meio osso",
+   "descricao": "Cheia de buracos e de cantos. Metade osso, boa parte músculo, e a parte mole só faz volume. Também treinou em obstáculos.",
+   "treino": "treinado em obstáculos"
+  },
+  {
+   "chave": "E2_corr_s7",
+   "nome": "Faraó",
+   "apelido": "o maior da turma",
+   "descricao": "O corpo mais pesado e imponente do grupo, um pouco pirâmide egípcia, um pouco complexo de grandeza. Tamanho é documento?",
+   "treino": "treinado na planície"
+  },
+  {
+   "chave": "CF_cerebro_s14_id10144",
+   "nome": "Tijolão Pensante",
+   "apelido": "pensa antes de pisar",
+   "descricao": "Um tijolão de gelatina com cérebro em todos os músculos. Outro irmão da família dos corpos fixos, com visão e tato de fábrica.",
+   "treino": "cérebro treinado em obstáculos"
+  },
+  {
+   "chave": "E2_lim_s11",
+   "nome": "Diamante Bruto",
+   "apelido": "falta lapidar",
+   "descricao": "Um poliedro vermelho e verde, ainda sem polimento. Pode ser uma joia ou só uma pedra.",
+   "treino": "treinado na planície"
+  }
+ ]
+}

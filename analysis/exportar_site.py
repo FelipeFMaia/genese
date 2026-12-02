@@ -63,6 +63,8 @@ def avaliacao_do_config(cfg):
             espelhada = cfg.get('trackMirror') == '1'
             spec = ('calibrada' if calibrada else 'padrao') if not espelhada else ('calibrada-espelhada' if calibrada else 'espelhada')
             av['pista'] = {'tipo': 'obstaculos', 'trackSpec': spec}
+    if cfg.get('brainOn') == '1':
+        av['cerebro'] = True  # a rodada tinha cérebro (controle de nível 2); o genoma carrega o bloco "brain" e o WASM o monta sozinho
     return av
 
 
@@ -94,6 +96,16 @@ def escolher_estavel(run_dir, csv_nome, crit):
     if not ok:
         return None
     return max(ok, key=lambda r: float(r['media']))
+
+
+def media_csv(caminho, ident, coluna='nota'):
+    """Média da nota de `ident` num CSV de análise do terreno_cpu (id,pista,k,nota,valido,...): uma simulação INVÁLIDA conta 0,
+    como nas tabelas dos relatórios. Devolve (média, nº de simulações, nº de válidas)."""
+    rs = [r for r in ler_csv(caminho) if int(r['id']) == ident]
+    if not rs:
+        raise SystemExit(f'id {ident} não está em {caminho}')
+    notas = [float(r[coluna]) if r['valido'] == '1' else 0.0 for r in rs]
+    return sum(notas) / len(notas), len(rs), sum(1 for r in rs if r['valido'] == '1')
 
 
 def semente_da_rodada(nome):
@@ -171,6 +183,14 @@ def main():
                 continue
             cfg = ler_config(rd)
             genoma, arq, reg = achar_genoma(rd, ident, ger)
+            # Notas medidas pela análise: ou escritas no manifesto, ou CALCULADAS aqui do CSV (`banco_csv`, `plana_csv`, relativos
+            # à pasta indicada em `csv_dir` do grupo; a média conta inválida como 0, como nos relatórios).
+            extra = {}
+            if 'banco_csv' in b:
+                m, n, v = media_csv(os.path.join(a.runs, g['csv_dir'], b['banco_csv']), ident)
+                b['nota_banco'], extra['banco_simulacoes'], extra['banco_validas'] = round(m, 4), n, v
+            if 'plana_csv' in b:
+                b['nota_plana'] = round(media_csv(os.path.join(a.runs, g['csv_dir'], b['plana_csv']), ident)[0], 4)
             c = {'chave': f'{rodada}_id{ident}', 'rodada': rodada, 'experimento': g['experimento'], 'braco': g['braco'],
                  'semente': semente_da_rodada(rodada), 'destaque': b.get('destaque'), 'avaliacao': avaliacao_do_config(cfg),
                  'id': ident, 'geracao_pop': ger, 'arquivo_genoma': arq,
@@ -179,6 +199,7 @@ def main():
                  'pista_sugerida_nota': b.get('pista_sugerida_nota'),
                  'fonte_nota': b.get('fonte_nota', 'analysis/terreno_campanha.py (CPU double)'),
                  'genoma': genoma}
+            c.update(extra)
             saida.append(c)
             print(f'{rodada:14s} id {ident:>6d}  banco {b["nota_banco"]:7.3f} m  {c["voxels"]} voxels', file=sys.stderr)
 
