@@ -8,6 +8,7 @@ Tudo aqui é pequeno e vem de `runs/` (que não vai para o git) por scripts repr
 | `campeoes_terreno.json` | (opcional) campeões do experimento de terreno TR × TR0 | `python3 analysis/exportar_site.py --manifesto experiments/site_campeoes_terreno.json --saida web/data/campeoes_terreno.json` |
 | `campeoes_cerebro.json` | os bichos COM CÉREBRO (corpo fixo; CF_cerebro_s12/s13/s14, ids 10161, 9827, 10144) e o par cego do s13 (CF_cego_s13, id 10293), escolhidos pelo relatório dos sentidos (§8) | `python3 analysis/exportar_site.py --manifesto experiments/site_campeoes_cerebro.json --saida web/data/campeoes_cerebro.json` (as notas `nota_banco`/`nota_plana` são CALCULADAS dos CSVs da análise) |
 | `cartas.json` | o TEXTO das cartas do "Escolha seu competidor" (nome, apelido, descrição, treino) e a lista de arquivos de campeões que as alimentam. É editorial (escrito à mão) e **não pode trazer desempenho**: `verificar_ciencia.py` confere | escrito à mão; conferido por `python3 analysis/verificar_ciencia.py` |
+| `custo.json` | "Quanto custou": rodadas, gerações, avaliações, dias de máquina e de vida simulada, somados dos `runs/*/log.csv` | `python3 analysis/custo_computacional.py` |
 | `trilha_LG_lim_s17.json` | os recordistas da rodada `LG_lim_s17` (do `best.jsonl`), da geração 0 à 1.408 | `python3 analysis/exportar_trilha.py` |
 | `ciencia.json` | números dos relatórios em `docs/`, cada um com a fonte | escrito a partir dos relatórios; conferido por `python3 analysis/verificar_ciencia.py` |
 

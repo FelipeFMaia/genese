@@ -1,0 +1,136 @@
+{
+ "versao": 1,
+ "gerado_por": "analysis/custo_computacional.py",
+ "calculado_em": "2026-12-02 12:14",
+ "periodo": {
+  "de": "04/11/2026",
+  "ate": "02/12/2026"
+ },
+ "hardware": "notebook com i5-7300HQ (4 núcleos) + GTX 1050 (4 GB)",
+ "em_andamento": [
+  "CFB_cego_E210"
+ ],
+ "total": {
+  "rodadas": 125,
+  "geracoes": 56836,
+  "avaliacoes": 2022950,
+  "segundos_de_maquina": 2504061.9000000004,
+  "vida_simulada_s": 40406136.0,
+  "dias_de_maquina": 28.98219791666667,
+  "dias_de_vida_simulada": 467.6636111111111,
+  "anos_de_vida_simulada": 1.2803931857935964
+ },
+ "familias": [
+  {
+   "familia": "Outras (pilotos, calibrações, passos 1 a 5, custos)",
+   "rodadas": 41,
+   "geracoes": 15083,
+   "avaliacoes": 554765,
+   "segundos": 770291,
+   "vida_s": 11042436,
+   "dias_de_maquina": 8.91540625,
+   "dias_de_vida_simulada": 127.80597222222222
+  },
+  {
+   "familia": "E2: operadores do professor × algoritmo",
+   "rodadas": 24,
+   "geracoes": 12000,
+   "avaliacoes": 324079,
+   "segundos": 652270,
+   "vida_s": 6481580,
+   "dias_de_maquina": 7.549415509259259,
+   "dias_de_vida_simulada": 75.01828703703704
+  },
+  {
+   "familia": "Campanha longa (até 1.500 gerações)",
+   "rodadas": 12,
+   "geracoes": 15000,
+   "avaliacoes": 409256,
+   "segundos": 428391,
+   "vida_s": 8185120,
+   "dias_de_maquina": 4.958225694444445,
+   "dias_de_vida_simulada": 94.73518518518519
+  },
+  {
+   "familia": "Corpo fixo: cego × com cérebro",
+   "rodadas": 6,
+   "geracoes": 2400,
+   "avaliacoes": 122244,
+   "segundos": 169273,
+   "vida_s": 2444880,
+   "dias_de_maquina": 1.959173611111111,
+   "dias_de_vida_simulada": 28.29722222222222
+  },
+  {
+   "familia": "Terreno com obstáculos (TR × TR0)",
+   "rodadas": 9,
+   "geracoes": 3470,
+   "avaliacoes": 177092,
+   "segundos": 141935,
+   "vida_s": 3541840,
+   "dias_de_maquina": 1.6427627314814817,
+   "dias_de_vida_simulada": 40.99351851851852
+  },
+  {
+   "familia": "Evolução incremental",
+   "rodadas": 9,
+   "geracoes": 2700,
+   "avaliacoes": 137466,
+   "segundos": 127485,
+   "vida_s": 2749320,
+   "dias_de_maquina": 1.4755243055555554,
+   "dias_de_vida_simulada": 31.820833333333333
+  },
+  {
+   "familia": "Queda radial (forma)",
+   "rodadas": 6,
+   "geracoes": 3000,
+   "avaliacoes": 81728,
+   "segundos": 62450,
+   "vida_s": 1634560,
+   "dias_de_maquina": 0.7228055555555555,
+   "dias_de_vida_simulada": 18.918518518518518
+  },
+  {
+   "familia": "Reavaliação dos sobreviventes",
+   "rodadas": 6,
+   "geracoes": 1560,
+   "avaliacoes": 80784,
+   "segundos": 60014,
+   "vida_s": 1615680,
+   "dias_de_maquina": 0.694605324074074,
+   "dias_de_vida_simulada": 18.7
+  },
+  {
+   "familia": "Sentidos: coevolução corpo + cérebro",
+   "rodadas": 4,
+   "geracoes": 1280,
+   "avaliacoes": 64121,
+   "segundos": 55258,
+   "vida_s": 1282420,
+   "dias_de_maquina": 0.6395543981481482,
+   "dias_de_vida_simulada": 14.842824074074073
+  },
+  {
+   "familia": "Zoológico (MAP-Elites)",
+   "rodadas": 5,
+   "geracoes": 0,
+   "avaliacoes": 54000,
+   "segundos": 19600,
+   "vida_s": 1080000,
+   "dias_de_maquina": 0.2268564814814815,
+   "dias_de_vida_simulada": 12.5
+  },
+  {
+   "familia": "Corpo fixo, corpos bons (cego × cérebro)",
+   "rodadas": 3,
+   "geracoes": 343,
+   "avaliacoes": 17415,
+   "segundos": 17096,
+   "vida_s": 348300,
+   "dias_de_maquina": 0.1978680555555556,
+   "dias_de_vida_simulada": 4.03125
+  }
+ ],
+ "metodo": "Soma dos runs/*/log.csv (ver o cabeçalho de analysis/custo_computacional.py). Avaliação = uma simulação completa de um bicho; dias de máquina = soma do tempo de relógio das rodadas (havia rodadas em paralelo, então o calendário foi menor)."
+}
