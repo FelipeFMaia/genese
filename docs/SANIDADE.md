@@ -63,3 +63,6 @@ Plano: `docs/PLANO_INCREMENTAL_2026-11-29.md` §6. Sem essas chaves nada disto r
 
 ## 6. Laços de espera (lição de 29/11)
 - `until ! pgrep -f "X"` escrito dentro de um `bash -c "..."` **nunca termina**: o próprio `bash -c` tem "X" na linha de comando e o `pgrep -f` acha a si mesmo. Em 29/11 havia 17 laços assim, de 1 a 6 dias, deixados pelos agentes e pelo orquestrador (todos mortos). Use o truque do colchete (`pgrep -f "[f]ila.sh ..."`), um arquivo de "fim", ou `ps -C <executável>`; e todo laço de espera precisa de um tempo máximo.
+
+## 7. Ferramenta de análise compilada contra biblioteca congelada (lição de 02/12)
+- Os scripts de análise compilam `analysis/terreno_cpu.cpp` com `-Icore` da árvore ATUAL contra a `libgenese_core.a` CONGELADA. Quando a árvore muda depois do congelamento (ex.: `Genome::fixedGrid`, da Natureza), a ABI quebra: `std::bad_alloc` em todo genoma (02/12, a análise de 4 braços da s14 "terminou" em segundos com código 0 enganoso). Correção no `incremental_analise.sh`: compilar com os fontes do commit do congelamento (`git archive <commit> core analysis/terreno_cpu.cpp`). O `sentidos_analise.sh` e o `terreno_analise.sh` têm o mesmo risco.

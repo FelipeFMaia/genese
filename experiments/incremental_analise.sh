@@ -19,5 +19,9 @@ shift 2 2>/dev/null || shift $# 2>/dev/null || true
 md5sum --status -c experiments/incremental.md5 || { echo "RECUSADO: o md5 dos executáveis congelados não confere (experiments/incremental.md5)"; exit 1; }
 OUT=runs/incremental_analise
 mkdir -p "$OUT"
-nice -n 10 g++ -O2 -std=c++17 -fno-fast-math -ffp-contract=off -Icore analysis/terreno_cpu.cpp runs/bin_incremental/libgenese_core.a -lpthread -o "$OUT/terreno_cpu_incremental"
+# (02/12) Compila com os FONTES do commit que gerou a biblioteca congelada (ca57c1e), e não com os da árvore atual: depois do
+# congelamento, o Genome ganhou campos (fixedGrid, da Natureza), e cabeçalhos novos contra a .a antiga quebram a ABI (std::bad_alloc).
+SRC=$(mktemp -d); git archive ca57c1e core analysis/terreno_cpu.cpp | tar -x -C "$SRC"
+nice -n 10 g++ -O2 -std=c++17 -fno-fast-math -ffp-contract=off -I"$SRC/core" "$SRC/analysis/terreno_cpu.cpp" runs/bin_incremental/libgenese_core.a -lpthread -o "$OUT/terreno_cpu_incremental"
+rm -rf "$SRC"
 exec python3 experiments/incremental_analise.py "$ARM" --tool "$OUT/terreno_cpu_incremental" --check runs/bin_incremental/genese-gpu-check --threads "$THREADS" "$@"
