@@ -127,8 +127,14 @@ export class CreatureView {
     return out.set(x / m, y / m, z / m);
   }
 
-  /** Atualiza pele e cores para as posições em `this.raw` no instante t (a tela preenche `raw` antes). */
-  refresh(t) {
+  /**
+   * Atualiza pele e cores para as posições em `this.raw` no instante t (a tela preenche `raw` antes).
+   * @param {Float32Array|null} brain  só para bichos COM CÉREBRO: o estado do cérebro naquele quadro (wasm/live.cpp, brainState():
+   *        [fx, fz, cmx, cmy, cmz, chão, passo, nº de amostras, faixa de visão..., δ de cada voxel]). Com ele, o músculo brilha pela
+   *        contração EFETIVA (a mesma conta de OpenLoopController::scaleWithDelta: seno + δ, limitado) e ganha um tom ciano
+   *        proporcional a |δ| (o quanto o cérebro desvia o músculo do ritmo). Sem ele, nada muda.
+   */
+  refresh(t, brain = null) {
     const posAttr = this.geometry.attributes.position;
     applyStencils(this.sub, this.raw, posAttr.array);
     posAttr.needsUpdate = true;
@@ -137,15 +143,32 @@ export class CreatureView {
     const col = this.rawCol, base = this.baseColor, vox = this.header.voxels;
     // A ativação depende só da fase do voxel: calcula uma vez por voxel de músculo, e não por ponto.
     if (!this._act || this._act.length !== vox.length) this._act = new Float32Array(vox.length);
-    for (let i = 0; i < vox.length; i++) if (vox[i][8] === 3) this._act[i] = Math.max(0, -this.activation(t, vox[i][9]));
+    if (!this._dev || this._dev.length !== vox.length) this._dev = new Float32Array(vox.length);
+    const dOff = brain ? 8 + brain[7] : 0;   // onde começam os δ no vetor do cérebro
+    for (let i = 0; i < vox.length; i++) {
+      if (vox[i][8] !== 3) continue;
+      if (brain) {
+        const h = this.header, d = brain[dOff + i];
+        const sn = Math.sin(2 * Math.PI * h.frequency * t + vox[i][9]);
+        const v = Math.min(Math.max(1, sn), Math.max(Math.min(-1, sn), sn + d));   // clip(sen + δ, min(−1, sen), max(1, sen))
+        let ramp = 0;
+        if (t > h.settleTime) { const u = (t - h.settleTime) / h.rampTime; ramp = u >= 1 ? 1 : u * u * (3 - 2 * u); }
+        this._act[i] = Math.max(0, -ramp * v);
+        this._dev[i] = Math.abs(d);
+      } else {
+        this._act[i] = Math.max(0, -this.activation(t, vox[i][9]));
+        this._dev[i] = 0;
+      }
+    }
     for (let p = 0; p < this.n; p++) {
-      let glow = 0;
+      let glow = 0, dev = 0;
       const ms = this.pointMuscles[p];
-      for (let k = 0; k < ms.length; k++) glow += this._act[ms[k]];
-      if (ms.length) glow /= ms.length;
+      for (let k = 0; k < ms.length; k++) { glow += this._act[ms[k]]; dev += this._dev[ms[k]]; }
+      if (ms.length) { glow /= ms.length; dev /= ms.length; }
+      const tint = Math.min(1, dev / 1.5);   // ciano = desvio do ritmo (o cérebro agindo)
       col[p * 3] = base[p * 3] + GLOW_COLOR.r * glow * 0.5;
-      col[p * 3 + 1] = base[p * 3 + 1] + GLOW_COLOR.g * glow * 0.5;
-      col[p * 3 + 2] = base[p * 3 + 2] + GLOW_COLOR.b * glow * 0.5;
+      col[p * 3 + 1] = base[p * 3 + 1] + GLOW_COLOR.g * glow * 0.5 + 0.35 * tint;
+      col[p * 3 + 2] = base[p * 3 + 2] + GLOW_COLOR.b * glow * 0.5 + 0.5 * tint;
     }
     const colAttr = this.geometry.attributes.color;
     applyStencils(this.sub, col, colAttr.array);

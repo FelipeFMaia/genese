@@ -1,0 +1,79 @@
+<!doctype html>
+<!--
+  =============================================================================
+  Gênese — Cérebro
+  -----------------------------------------------------------------------------
+  Um bicho COM CÉREBRO (controle de nível 2: cada voxel de músculo tem uma pequena rede que lê visão, tato e conversa com os
+  vizinhos) andando AO VIVO no navegador (WebAssembly). Mostra "o que ele vê" (a faixa de visão: 61 amostras de 5 cm do relevo
+  à frente e atrás) e o músculo acendendo; os botões "desligar o cérebro" e "tapar os olhos" são as LESÕES do experimento,
+  aplicadas ao vivo: dá para ver a diferença na hora.
+  Dados: data/campeoes_cerebro.json (analysis/exportar_site.py). Sentido do experimento: docs/RELATORIO_SENTIDOS_2026-11-29.md.
+  Como abrir:   python3 -m http.server -d web 8765   →   http://localhost:8765/cerebro/
+  Parâmetros:   ?bicho=chave   ?pista=N (0 = planície)   ?lesao=8|1|9 (máscara inicial)   ?video=1 (modo gravação: window.__cerebro)
+  =============================================================================
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gênese — Cérebro</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../shared/estilo.css" />
+  <link rel="stylesheet" href="./cerebro.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <div class="hud">
+    <div class="kicker">CÉREBRO</div>
+    <div class="title" id="title">Um bicho que enxerga</div>
+    <div class="subtitle" id="subtitle">Cada voxel de músculo tem uma redezinha com visão, tato e conversa com os vizinhos. Os pontos no chão são o que ele vê; o músculo <b style="color:#5fe3d0">ciano</b> é o cérebro desviando o ritmo.</div>
+  </div>
+
+  <div id="painel" class="glass">
+    <div class="ph"><span>O que ele vê</span><span id="vis-state" class="chip">olhos abertos</span></div>
+    <canvas id="vis" width="520" height="120"></canvas>
+    <div class="leg"><span>← atrás</span><span>relevo: <i class="lo"></i>mais baixo <i class="hi"></i>mais alto</span><span>frente →</span></div>
+    <div class="ph" style="margin-top:10px"><span>Atividade do cérebro (|δ| médio)</span><span class="mono" id="act-txt">–</span></div>
+    <div class="actbar"><i id="act"></i></div>
+    <div class="ph" style="margin-top:10px"><span>Velocidade (últimos 30 s)</span><span class="mono" id="spd-txt">–</span></div>
+    <canvas id="spd" width="520" height="86"></canvas>
+    <div class="leg"><span><i class="on"></i>cérebro ligado</span><span><i class="off"></i>cérebro desligado</span><span><i class="blind"></i>olhos tapados</span></div>
+  </div>
+
+  <div id="bar" class="glass">
+    <label class="field">bicho
+      <select class="select" id="who"></select>
+    </label>
+    <label class="field">pista
+      <select class="select" id="course">
+        <option value="5">Obstáculos nº 5</option>
+        <option value="7">Obstáculos nº 7</option>
+        <option value="3">Obstáculos nº 3</option>
+        <option value="0">Planície</option>
+      </select>
+    </label>
+    <button class="btn" id="b-brain">Desligar o cérebro</button>
+    <button class="btn" id="b-eyes">Tapar os olhos</button>
+    <button class="btn" id="b-restart">↻ Reiniciar</button>
+  </div>
+
+  <div id="nota" class="glass">
+    <b>O que medimos de verdade</b> (relatório dos sentidos, corpo fixo, 3 corpos, pistas inéditas): o cérebro fez o bicho ir <b>15% a 62% mais longe</b>, mas
+    <b>tapar os olhos quase não mudou a nota</b> (−8%, +15% e −7%) e <b>desligar o cérebro derrubou 40%, 55% e 30%</b>. Ele aprendeu a <b>andar melhor</b>,
+    não a <b>desviar</b>: ao vivo, tape os olhos e depois desligue o cérebro para ver.
+  </div>
+
+  <div id="msg" class="hidden"></div>
+  <script type="module" src="./cerebro.js"></script>
+</body>
+</html>

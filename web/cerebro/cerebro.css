@@ -1,0 +1,48 @@
+/* =============================================================================
+   cerebro.css — Layout da página "Cérebro": palco 3D em tela cheia e painéis de vidro por cima
+   ============================================================================= */
+html, body { height: 100%; overflow: hidden; }
+#stage { position: fixed; inset: 0; }
+canvas { display: block; }
+.hidden { display: none !important; }
+
+.hud { position: fixed; left: 24px; top: 54px; pointer-events: none; max-width: min(520px, 46vw); }
+.hud .kicker { font-weight: 700; letter-spacing: 0.28em; font-size: 11px; color: var(--gold); }
+.hud .title { font-size: 30px; font-weight: 800; margin-top: 4px; letter-spacing: -0.02em; line-height: 1.1; }
+.hud .subtitle { color: var(--muted); font-size: 13px; margin-top: 6px; line-height: 1.45; }
+
+#painel { position: fixed; right: 18px; top: 54px; width: min(380px, 44vw); padding: 12px 14px 12px; }
+#painel .ph { display: flex; justify-content: space-between; align-items: center; font-size: 11px; letter-spacing: .12em; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; }
+#painel canvas { width: 100%; height: auto; border-radius: 8px; background: rgba(255,255,255,0.03); }
+#painel .leg { display: flex; justify-content: space-between; gap: 8px; font-size: 10.5px; color: var(--muted); margin-top: 4px; }
+#painel .leg i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 6px; vertical-align: -1px; }
+#painel .leg i.lo { background: #6aa8ff; } #painel .leg i.hi { background: #ff9a4d; }
+#painel .leg i.on { background: #7cf3e1; margin-left: 0; } #painel .leg i.off { background: #ff5f6d; } #painel .leg i.blind { background: #ffd166; }
+.actbar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.actbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #5fe3d0, #4fb7ff); box-shadow: 0 0 12px #5fe3d0; transition: width .12s; }
+
+#bar { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; align-items: center; flex-wrap: wrap; justify-content: center;
+  gap: 10px; padding: 9px 14px; width: max-content; max-width: calc(100% - 24px); z-index: 6; }
+#bar .field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+#bar .btn.off { border-color: var(--muscle); color: var(--muscle); background: rgba(255,95,109,0.1); }
+#bar .btn.blind { border-color: var(--gold); color: var(--gold); background: rgba(255,209,102,0.1); }
+
+#nota { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(880px, calc(100% - 24px)); padding: 10px 16px; font-size: 12.5px; line-height: 1.5; color: #c3cadf; }
+#nota b { color: var(--text); }
+
+#msg { position: fixed; left: 50%; top: 52%; transform: translate(-50%, -50%); z-index: 20; font-size: 13px; padding: 8px 16px; border-radius: 999px;
+  background: rgba(5,7,13,0.82); border: 1px solid rgba(255,209,102,.4); color: var(--gold); }
+
+@media (max-width: 760px) {
+  .hud { max-width: calc(100vw - 24px); left: 12px; top: 50px; }
+  .hud .title { font-size: 20px; }
+  .hud .subtitle { display: none; }
+  .hud .kicker { display: none; }
+  #painel { right: 8px; left: 8px; top: 92px; width: auto; padding: 8px 10px; }
+  #painel canvas#vis { height: 62px; }
+  #painel canvas#spd { height: 44px; }
+  #painel .leg { display: none; }
+  #bar { bottom: 8px; gap: 6px; padding: 7px 8px; }
+  #bar .btn { padding: 7px 10px; font-size: 12px; }
+  #nota { display: none; }
+}

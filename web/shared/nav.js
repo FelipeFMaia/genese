@@ -14,6 +14,7 @@ export function mountNav(active, root = './') {
     ['inicio', 'Abertura', root],
     ['corrida', 'Corrida', root + 'corrida/'],
     ['duelo', 'Duelo', root + 'duelo/'],
+    ['cerebro', 'Cérebro', root + 'cerebro/'],
     ['ciencia', 'Ciência', root + 'ciencia/'],
     ['viewer', 'Replays', root + 'viewer/'],
     ['gallery', 'Galeria', root + 'gallery/'],
