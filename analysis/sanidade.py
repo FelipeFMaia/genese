@@ -520,6 +520,31 @@ def verificar(d, controle=None, md5file=None, quieto=False):
             proib = {o for o in (x.get("origin", "") for x in L) if "corpo" in o and o != "corpo fixo" or "imigr" in o}
             if proib:
                 rel.add(FALHA, "corpo fixo", f"{rot}: origens proibidas no corpo fixo: {sorted(proib)}")
+        # corpo fixo de GRADE (--fixed-grid; DIARIO 02/12 "Natureza"): todo genoma traz a MESMA cadeia de N³ materiais e ela é a do config.txt
+        if "fixedGrid" in cfg:
+            grades = {x.get("genome", {}).get("fixedGrid") for x in L}
+            if None in grades or "" in grades:
+                rel.add(FALHA, "corpo de grade", f"{rot}: há genoma SEM a grade gravada (fixedGrid) numa rodada com --fixed-grid")
+            elif len(grades) != 1:
+                rel.add(FALHA, "corpo de grade", f"{rot}: {len(grades)} grades diferentes na mesma população (todos devem ter a mesma)")
+            else:
+                g = next(iter(grades))
+                n3 = len(g)
+                lado = round(n3 ** (1 / 3))
+                md5 = hashlib.md5(g.encode()).hexdigest()
+                if lado ** 3 != n3 or any(ch not in "0123" for ch in g):
+                    rel.add(FALHA, "corpo de grade", f"{rot}: cadeia de grade malformada ({n3} caracteres)")
+                elif md5 != cfg.get("fixedGridMd5"):
+                    rel.add(FALHA, "corpo de grade", f"{rot}: a grade dos genomas (md5 {md5[:8]}) não é a do config.txt ({cfg.get('fixedGridMd5', '?')[:8]})")
+                else:
+                    cont = (n3 - g.count("0"), g.count("3"), g.count("2"))
+                    esperado = (int(cfg.get("fixedGridVoxels", -1)), int(cfg.get("fixedGridMuscles", -1)), int(cfg.get("fixedGridRigid", -1)))
+                    if cont != esperado:
+                        rel.add(FALHA, "corpo de grade", f"{rot}: (voxels, músculos, osso) da cadeia {cont} ≠ do config.txt {esperado}")
+                    else:
+                        simulados = {(x.get("voxels"), x.get("muscles"), x.get("rigid")) for x in L}
+                        if simulados != {cont}:
+                            rel.add(FALHA, "corpo de grade", f"{rot}: os indivíduos simularam {sorted(simulados)} mas a grade tem {cont}")
         # cérebro: o bloco tem de existir em todo genoma (e só nas rodadas com cérebro)
         com_cerebro = sum(1 for x in L if "brain" in x.get("genome", {}))
         if brain_on and com_cerebro != len(L):

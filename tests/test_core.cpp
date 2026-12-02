@@ -38,6 +38,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "body/natureza.hpp"
 #include "body/presets.hpp"
 #include "body/shape_metrics.hpp"
 #include "control/brain.hpp"
@@ -3248,6 +3249,217 @@ static void testResume() {
     }
 }
 
+// -----------------------------------------------------------------------------
+// Natureza (02/12): corpo fixo de GRADE (`--fixed-grid`; core/body/natureza.hpp, Genome::fixedGrid)
+// -----------------------------------------------------------------------------
+static void testFixedGrid() {
+    std::printf("[natureza] corpo fixo de grade: leitor, colocação no cubo, genoma (JSON), expressBody, pernas que levantam o corpo, rodada curta\n");
+    // (a) O leitor: os três corpos embutidos entram, com os números certos; entradas estragadas são recusadas com a razão.
+    const std::vector<std::string> nomes = natureza::names();
+    CHECK(nomes.size() == 3, "três corpos embutidos");
+    struct Esperado { const char* nome; int voxels, musculos, ossos, nx, ny, nz; };
+    const Esperado esp[3] = {{"quadrupede10", 168, 32, 72, 10, 5, 8}, {"lagarta10", 120, 80, 0, 10, 3, 4}, {"hexapode10", 98, 12, 54, 10, 5, 4}};
+    std::string cells[3];
+    for (int k = 0; k < 3; ++k) {
+        VoxelGrid g;
+        std::string err;
+        const bool ok = natureza::parseGrid(natureza::textByName(esp[k].nome), g, &err);
+        CHECK(ok, "corpo embutido não leu");
+        if (!ok) continue;
+        std::printf("    %-13s %3d voxels, %2d músculo, %2d osso, grade %dx%dx%d\n", esp[k].nome, g.countFilled(), g.count(Material::Muscle), g.count(Material::Rigid),
+                    g.nx(), g.ny(), g.nz());
+        CHECK(g.countFilled() == esp[k].voxels && g.count(Material::Muscle) == esp[k].musculos && g.count(Material::Rigid) == esp[k].ossos,
+              "contagem de voxels e materiais do corpo embutido");
+        CHECK(g.nx() == esp[k].nx && g.ny() == esp[k].ny && g.nz() == esp[k].nz, "dimensões do corpo embutido");
+        VoxelGrid probe = g;
+        CHECK(probe.keepLargestComponent() == 0, "o corpo embutido é uma peça só");
+        std::string e2;
+        cells[k] = natureza::placeInCube(g, 10, &e2);
+        CHECK(cells[k].size() == 1000, "placeInCube devolve N³ caracteres");
+    }
+    VoxelGrid junk;
+    std::string err;
+    CHECK(!natureza::parseGrid("grade 2 1 1\ncamada y=0\nmmm\n", junk, &err) && err.find("linha 3") != std::string::npos, "linha com letras demais recusada");
+    CHECK(!natureza::parseGrid("grade 2 1 1\ncamada y=0\nmx\n", junk, &err), "letra desconhecida recusada");
+    CHECK(!natureza::parseGrid("grade 2 1 2\ncamada y=0\nmm\n", junk, &err), "camada com linhas faltando recusada");
+    CHECK(!natureza::parseGrid("grade 2 1 1\ncamada y=0\nmm\ncamada y=0\nmm\n", junk, &err), "camada repetida recusada");
+    CHECK(!natureza::parseGrid("camada y=0\nmm\n", junk, &err), "arquivo sem 'grade' recusado");
+    {
+        VoxelGrid solto;
+        CHECK(natureza::parseGrid("grade 4 1 1\ncamada y=0\nm.sm\n", solto, &err), "grade com peça solta ainda LÊ");
+        CHECK(natureza::placeInCube(solto, 10, &err).empty() && err.find("soltas") != std::string::npos, "placeInCube recusa peças soltas");
+        VoxelGrid semMusculo;
+        natureza::parseGrid("grade 2 1 1\ncamada y=0\nss\n", semMusculo, &err);
+        CHECK(natureza::placeInCube(semMusculo, 10, &err).empty(), "placeInCube recusa corpo sem músculo");
+        VoxelGrid grande;
+        natureza::parseGrid("grade 12 1 1\ncamada y=0\nmmmmmmmmmmmm\n", grande, &err);
+        CHECK(natureza::placeInCube(grande, 10, &err).empty(), "placeInCube recusa grade que não cabe no cubo");
+    }
+    // (b) A colocação: centrada em x e z, no chão (y = 0), e cada material no lugar certo.
+    {
+        VoxelGrid g;
+        natureza::parseGrid(natureza::textByName("hexapode10"), g, &err);  // 10 x 5 x 4: ox = 0, oz = 3
+        const std::string c = natureza::placeInCube(g, 10, &err);
+        bool ok = true;
+        for (int z = 0; z < 10; ++z)
+            for (int y = 0; y < 10; ++y)
+                for (int x = 0; x < 10; ++x) {
+                    const bool in = x < g.nx() && y < g.ny() && z >= 3 && z < 3 + g.nz();
+                    const int want = in ? static_cast<int>(g.material(x, y, z - 3)) : 0;
+                    ok = ok && c[static_cast<size_t>(x + 10 * (y + 10 * z))] == '0' + want;
+                }
+        CHECK(ok, "colocação no cubo: centrada em z, apoiada em y = 0, materiais no lugar");
+    }
+    // (c) O genoma: sem a grade o JSON é o de sempre (nenhuma chave nova); com ela, ida e volta exata.
+    InnovationTracker tr;
+    Rng rng(4242, 1);
+    Genome base = Genome::random(rng, tr, 2, false, true);
+    base.amplitude = 0.2;
+    base.amplitudeFixed = true;
+    CHECK(base.toJson().find("fixedGrid") == std::string::npos, "genoma comum não traz a chave fixedGrid");
+    Genome withGrid = base;
+    withGrid.fixedGrid = cells[0];
+    const std::string js = withGrid.toJson();
+    Genome back;
+    CHECK(Genome::fromJson(js, back) && back.fixedGrid == cells[0] && back.toJson() == js, "ida e volta do JSON com a grade");
+    Genome plain;
+    CHECK(Genome::fromJson(base.toJson(), plain) && plain.fixedGrid.empty() && plain.toJson() == base.toJson(), "ida e volta sem a grade, byte a byte");
+    // (d) expressBody: os materiais são os da grade; a fase vem da CPPN (π·tanh da saída de ritmo), só nos músculos; a parte de CORPO da CPPN não
+    // vale nada; um genoma sem grade continua expressando como sempre.
+    BodySpec bs;
+    bs.resolution = 10;
+    bs.minFill = 0.10;
+    const VoxelGrid ex = expressBody(withGrid, bs);
+    bool matOk = ex.nx() == 10;
+    int muscles = 0;
+    double pmin = 1e9, pmax = -1e9;
+    for (int i = 0; matOk && i < 1000; ++i) {
+        matOk = static_cast<int>(ex.materialAt(i)) == cells[0][static_cast<size_t>(i)] - '0';
+        if (ex.materialAt(i) == Material::Muscle) { ++muscles; pmin = std::min(pmin, ex.phaseAt(i)); pmax = std::max(pmax, ex.phaseAt(i)); }
+    }
+    CHECK(matOk && muscles == 32, "expressBody devolve os materiais da grade");
+    CHECK(pmax - pmin > 0.05 && std::fabs(pmax) <= det::PI + 1e-12 && std::fabs(pmin) <= det::PI + 1e-12, "as fases dos músculos variam e ficam em [-π, π]");
+    {
+        // a fase de um músculo é a conta da CPPN comum no centro da célula
+        CppnNetwork net(withGrid);
+        bool phaseOk = true;
+        for (int z = 0; z < 10; ++z)
+            for (int y = 0; y < 10; ++y)
+                for (int x = 0; x < 10; ++x)
+                    if (ex.material(x, y, z) == Material::Muscle) {
+                        double in[kNumInputs], out[kNumOutputs];
+                        in[0] = 2.0 * (x + 0.5) / 10 - 1.0; in[1] = 2.0 * (y + 0.5) / 10 - 1.0; in[2] = 2.0 * (z + 0.5) / 10 - 1.0;
+                        in[3] = std::sqrt(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]) / std::sqrt(3.0); in[4] = 1.0;
+                        net.eval(in, out);
+                        phaseOk = phaseOk && ex.phase(x, y, z) == det::PI * det::tanh(out[4]);
+                    }
+        CHECK(phaseOk, "a fase de cada músculo = π·tanh(saída de ritmo da CPPN) no centro da célula");
+    }
+    {
+        // mutações só de CORPO da CPPN não mexem em nada (nem a grade nem a fase); mutações de RITMO mudam a fase e deixam a grade
+        MutationRates mr;
+        mr.bodyShare = 1.0; mr.brainShare = 0.0;
+        InnovationTracker tr2;
+        std::vector<std::array<int, 3>> cs;
+        int maxNode = 0;
+        for (const ConnGene& c : withGrid.conns) cs.push_back({c.in, c.out, c.innov});
+        for (const NodeGene& n : withGrid.nodes) maxNode = std::max(maxNode, n.id);
+        tr2.reserveFor(cs, maxNode);
+        Rng r2(99, 2);
+        Genome g = withGrid;
+        int gridChanged = 0;
+        for (int k = 0; k < 60; ++k) {
+            g = varyGenomeSeparated(g, bs, r2, tr2, mr, 1.0, nullptr);
+            gridChanged += expressBody(g, bs).sameAs(ex) ? 0 : 1;
+        }
+        std::printf("    60 mutações pedidas só no CORPO da CPPN: %d mudaram a grade ou a fase (a grade fixa ignora a parte de corpo)\n", gridChanged);
+        mr.bodyShare = 0.0;
+        g = withGrid;
+        int matChanged = 0, phaseChanged = 0;
+        for (int k = 0; k < 60; ++k) {
+            g = varyGenomeSeparated(g, bs, r2, tr2, mr, 1.0, nullptr);
+            const VoxelGrid v = expressBody(g, bs);
+            bool same = true;
+            for (int i = 0; i < 1000; ++i) same = same && v.materialAt(i) == ex.materialAt(i);
+            matChanged += same ? 0 : 1;
+            phaseChanged += v.sameAs(ex) ? 0 : 1;
+            CHECK(g.fixedGrid == cells[0], "a mutação conserva a grade gravada");
+        }
+        std::printf("    60 mutações de RITMO em cadeia: %d mudaram os materiais, %d mudaram o corpo+fase\n", matChanged, phaseChanged);
+        CHECK(matChanged == 0, "mutação de ritmo nunca muda a grade de materiais");
+        CHECK(phaseChanged > 30, "mutação de ritmo muda a fase dos músculos");
+    }
+    {
+        Genome bad = withGrid;
+        bad.fixedGrid = cells[0].substr(0, 999);
+        CHECK(expressBody(bad, bs).countFilled() == 0, "grade de tamanho errado vira corpo vazio (inviável), nunca outro bicho");
+        bad.fixedGrid = cells[0];
+        bad.fixedGrid[5] = '7';
+        CHECK(expressBody(bad, bs).countFilled() == 0, "caractere inválido na grade vira corpo vazio");
+        Genome other = withGrid;
+        bs.resolution = 6;  // o N sai do tamanho da cadeia, não do BodySpec: o mesmo bicho
+        CHECK(expressBody(other, bs).sameAs(ex), "o corpo não depende do BodySpec.resolution");
+        bs.resolution = 10;
+    }
+    // (e) Os corpos param em pé, SEM explodir, e as pernas levantam o tronco (quadrúpede e hexápode): 2 s em planície, 3 ritmos.
+    {
+        SimParams sim;
+        const WorldParams plains = worldByName("plains");
+        for (int k = 0; k < 3; ++k) {
+            double minCom[3] = {1e9, 1e9, 1e9};
+            for (int seed = 1; seed <= 3; ++seed) {
+                Rng rb(seed, 0x4E41545552455A41ULL);
+                InnovationTracker t3;
+                Genome g = Genome::random(rb, t3, 2, false, true);
+                g.amplitude = 0.2; g.amplitudeFixed = true;
+                g.fixedGrid = cells[k];
+                const VoxelGrid grid = expressBody(g, bs);
+                Creature cr = makeCreature(g, grid, sim);
+                const EvalResult r = evaluateCreature(cr, sim, plains, 2.0);
+                CHECK(r.valid, "corpo da natureza válido com ritmo aleatório (sem NaN nem explosão)");
+                minCom[seed - 1] = r.comEnd.y;
+            }
+            const double alt = std::min(minCom[0], std::min(minCom[1], minCom[2]));
+            std::printf("    %-13s altura do centro de massa em 2 s (mínimo de 3 ritmos): %.3f m\n", esp[k].nome, alt);
+            if (k != 1) CHECK(alt > 0.22, "as pernas levantam o tronco (centro de massa acima de 22 cm)");
+        }
+    }
+    // (f) Uma rodada curta e completa (AFPO, 10³, CPU): todo indivíduo de toda geração tem a grade e a cadeia gravada (o laço também confere
+    // e aborta se não tiver), sem imigrante nem genocídio.
+    {
+        EvoConfig cfg;
+        cfg.populationSize = 6;
+        cfg.generations = 5;
+        cfg.threads = 2;
+        cfg.evalDuration = 0.8;
+        cfg.body = bs;
+        cfg.world = worldByName("plains");
+        cfg.selection = Selection::Afpo;
+        cfg.predationRandom = false;
+        cfg.predationSynthesis = true;
+        cfg.synthMode = SynthMode::Pareto;
+        cfg.genocide = false;
+        cfg.costMuscle = 1.0; cfg.costSoft = 0.35; cfg.costRigid = 0.2;
+        cfg.fixedBody = true;
+        cfg.fixedBodyGenome = withGrid;
+        cfg.mutation.bodyShare = 0.0;
+        Evolution e(cfg);
+        int seen = 0, bad = 0, synth = 0, kids = 0, outVox = 0;
+        e.run([&](const GenerationStats&, const Evolution& ev) {
+            for (const Individual& i : ev.population()) {
+                ++seen;
+                if (i.genome.fixedGrid != cells[0]) ++bad;
+                if (i.voxels != 168 || i.muscles != 32 || i.rigid != 72) ++outVox;
+                if (i.origin == "síntese") ++synth;
+                if (i.origin.rfind("mutação", 0) == 0) ++kids;
+            }
+        });
+        std::printf("    rodada curta: %d indivíduos vistos (síntese %d, filhos %d), %d com grade diferente, %d com contagem de voxels diferente\n", seen, synth, kids, bad,
+                    outVox);
+        CHECK(seen > 0 && bad == 0 && outVox == 0, "toda a população de uma rodada com corpo de grade tem a grade e a contagem de voxels do desenho");
+    }
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) g_only.push_back(argv[i]);
     if (want("testDetMath")) testDetMath();
@@ -3290,6 +3502,7 @@ int main(int argc, char** argv) {
     if (want("testBrainRelease")) testBrainRelease();
     if (want("testTrackSeedPaired")) testTrackSeedPaired();
     if (want("testResume")) testResume();
+    if (want("testFixedGrid")) testFixedGrid();
     std::printf("\n%d verificacoes, %d falhas\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
