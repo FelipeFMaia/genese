@@ -36,6 +36,8 @@ def ger_pop_B(run):
     return max(g for g in gs if g <= gB), gB
 
 
+# Junta, por indivíduo da população g_B, a nota do algoritmo, a primeira nota, o nº de avaliações e a nota
+# confirmada na CPU (S2-f); confere que os ids dos dois arquivos coincidem.
 def por_rodada(run):
     gpop, gB = ger_pop_B(run)
     pop = {d['id']: d for d in populacao(run, gpop)}
@@ -69,6 +71,7 @@ def sd(run, chave):
     return mean(v)
 
 
+# Nº médio de famílias de forma (ligação simples, Hamming ≤ rr) entre os bons, nos snapshots da janela.
 def fam(run, rr):
     oc = ler_ocupacao(os.path.join(OCC, f'occ_{run}.csv'))
     vals = []
@@ -78,6 +81,8 @@ def fam(run, rr):
     return mean(vals)
 
 
+# Medidas descritivas até g_B: fração de simulações que foram reavaliações, genocídios, recordes aceitos e rejeitados e
+# em quantas gerações o 1º da população tinha nota do algoritmo ≥ 1,5 × a da CPU (ou inválido na CPU): os "campeões-fantasma".
 def descritivas(run, info):
     log = log_rodada(run); gB = info['gB']
     lB = next(r for r in log if int(r['generation']) == gB)
@@ -111,6 +116,7 @@ def descritivas(run, info):
     return d
 
 
+# Aplica a régua da validação RE (docs/AUDITORIA_VALIDACAO_RE_2026-11-22.md) e imprime as tabelas do relatório.
 def main():
     res = {b: {s: por_rodada(f'{r}_s{s}') for s in SEMENTES} for b, r in BRACOS.items()}
     print('=== Validação RE (régua de 22/11) ===\n')

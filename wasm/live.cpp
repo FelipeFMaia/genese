@@ -172,6 +172,8 @@ public:
     }
 
 private:
+    // Copia para o buffer de saída o que o visualizador desenha do cérebro: referencial (frente, centro de massa,
+    // chão), a faixa de visão e o desvio de fase δ de cada voxel. Sem cérebro, nada é copiado.
     void copyBrain() {
         if (!brain_) return;
         const bm::BrainFrame& fr = brain_->frame();
@@ -185,6 +187,8 @@ private:
         for (size_t i = 0; i < d.size(); ++i) brainBuf_[8 + st.size() + i] = static_cast<float>(d[i]);
     }
 
+    // Copia as posições dos pontos (float, x y z intercalados) e o cérebro para os buffers que o JavaScript lê
+    // direto da memória do WASM (sem alocar a cada quadro).
     void copyPositions() {
         copyBrain();
         const auto& x = body_->positions();

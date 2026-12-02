@@ -82,6 +82,8 @@ bool writeReplayJson(const std::string& path, const ReplayMeta& meta, const Worl
     return ok;
 }
 
+// Reescreve o index.json da pasta de replays com a lista (ordenada) dos .json presentes; é o que o
+// visualizador lê para montar o menu de criaturas.
 bool writeReplayIndex(const std::string& dir) {
     std::vector<std::string> files;
     for (const auto& e : std::filesystem::directory_iterator(dir)) {

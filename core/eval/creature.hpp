@@ -64,6 +64,7 @@ inline Creature makeCreature(const Genome& g, const VoxelGrid& grid, const SimPa
     return c;
 }
 
+// Atalho: expressa o corpo do genoma (expressBody) e monta a criatura. Quem já tem a grade usa a versão acima.
 inline Creature makeCreature(const Genome& g, const BodySpec& spec, const SimParams& sim, double frequencyFactor = 1.0) {
     return makeCreature(g, expressBody(g, spec), sim, frequencyFactor);
 }

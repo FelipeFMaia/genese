@@ -30,6 +30,8 @@ def edita_config(p, fn):
     open(p, "w").write("\n".join(fn(linhas)) + "\n")
 
 
+# Testa o testador: copia rodadas sãs, quebra cada cópia de um jeito conhecido (um ou mais casos por verificação S1 a S10) e exige que a sanidade
+# FALHE em todos; as rodadas sãs têm de passar. Um teste que nunca falha não prova nada.
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("pasta")
@@ -39,6 +41,7 @@ def main():
     os.makedirs(tmp, exist_ok=True)
     falhas = 0
 
+    # Copia a rodada `nome` para a pasta de trabalho `destino` (refazendo-a se já existir).
     def copia(nome, destino):
         d = os.path.join(tmp, destino)
         if os.path.exists(d):
@@ -57,6 +60,7 @@ def main():
         print(f"{'OK    ' if ok else 'ERRO  '} rodada sã {nome}: pior nível {S.NOMES[rel.pior]}")
         falhas += 0 if ok else 1
 
+    # Roda a sanidade numa rodada ADULTERADA e confere que houve [FALHA] com a `chave` esperada na mensagem.
     def espera(rotulo, d, chave, ctrl=None):
         nonlocal falhas
         rel = S.verificar(d, ctrl, None, False)

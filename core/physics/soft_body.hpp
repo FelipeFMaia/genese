@@ -1,5 +1,5 @@
 // =============================================================================
-// soft_body.hpp — Corpo mole de voxels simulado com XPBD
+// soft_body.hpp — Corpo mole de voxels (molas + volume + músculo), integrado por Euler implícito com Jacobi
 // -----------------------------------------------------------------------------
 // MODELO
 //   • PONTOS: cada canto de voxel vira um ponto com massa. Voxels vizinhos
@@ -15,9 +15,9 @@
 //     as distâncias de repouso multiplicam por s e o volume por s³.
 //
 // INTEGRADOR: muitos sub-passos por quadro ("pequenos passos", Macklin et al.
-// 2019). Em cada um: predição inercial, UMA iteração de Jacobi do passo implícito
-// de Euler (estável e independente de ordem, portanto simétrico) e projeção do
-// contato com o chão no estilo PBD. Detalhes em soft_body.cpp (solveJacobi).
+// 2019). Em cada um: predição inercial, iterações de Jacobi do passo implícito de
+// Euler (SimParams::jacobiIterations, hoje 2; estável e independente de ordem, portanto
+// simétrico) e projeção do contato com o chão no estilo PBD. Detalhes em soft_body.cpp (solveJacobi).
 //
 // DETERMINISMO: a ordem de tudo (pontos, restrições, laços) é fixa e só usamos
 // operações IEEE exatas e as funções de detmath.hpp.

@@ -27,6 +27,8 @@ N = 10
 BR = {'SH': 'SH_f8', 'LG': 'LG_lim'}
 
 
+# Verificação do tratamento da queda radial: nos "bons" de cada snapshot, a fração dos voxels na casca, antes e depois da
+# queda, e a fração dos corpos que encostam nas paredes da grade.
 def tratamento(run):
     oc = ler_ocupacao(os.path.join(OCC, f'occ_{run}.csv'))
     cp, cq, pa, cx = [], [], [], []
@@ -38,6 +40,7 @@ def tratamento(run):
     return mean(cp), mean(cq), mean(pa), mean(cx)
 
 
+# Os 5 melhores de silhuetas distintas (maior média S2-f por silhueta) de uma rodada.
 def top5(run):
     rs = ler_reeval(run, 's3_f_k10.csv')
     mel = {}
@@ -46,6 +49,7 @@ def top5(run):
     return sorted(mel.values(), key=lambda r: (-num(r, 'media'), int(r['id'])))[:5]
 
 
+# SD: nº médio de silhuetas distintas entre os bons, nas gerações da janela (a mesma conta de e2_sd.py).
 def sd(run):
     win = set(janela(run)); by = {}
     for r in csv.DictReader(open(os.path.join(RUNS, run, 'lineage.csv'))):
@@ -54,6 +58,7 @@ def sd(run):
     return mean(len({h for f, h in v if f >= 0.5 * max(x for x, _ in v)}) for v in by.values())
 
 
+# Nº médio de famílias de forma (Hamming ≤ rr) entre os bons, nos snapshots da janela.
 def fam(run, rr):
     oc = ler_ocupacao(os.path.join(OCC, f'occ_{run}.csv'))
     return mean(familias([d['occ'] for d in bons([v for k, v in oc.items() if k[0] == g])], rr)
@@ -65,6 +70,7 @@ def linha(nome, x, y, c=3):
     print('     ' + comparar(x, y, nome + ' (SH − LG)', c)['texto'])
 
 
+# Aplica a régua do experimento de forma SH_f8 (DIARIO, 22/11) e imprime as comparações SH × LG.
 def main():
     print('=== Experimento de forma SH_f8 (régua de 22/11) ===\n')
     print('Verificação do tratamento (bons dos snapshots da janela; média por rodada):')

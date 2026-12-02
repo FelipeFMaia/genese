@@ -1,5 +1,11 @@
 // =============================================================================
 // map_elites.cpp — Implementação do MAP-Elites (ver map_elites.hpp)
+// -----------------------------------------------------------------------------
+// MAP-Elites (Mouret & Clune 2015): em vez de uma população, um MAPA de casas definidas por
+// descritores de comportamento (aqui, 20 × 20); cada casa guarda o melhor indivíduo ("elite")
+// que caiu nela. Laço: escolhe um elite ao acaso → muta (ou cruza) → avalia → ocupa a casa
+// se estiver vazia ou se a nota for maior. Os lotes são avaliados em paralelo (ou na GPU) e
+// inseridos em ordem fixa, de modo que o mapa final não depende do número de threads.
 // =============================================================================
 #include "map_elites.hpp"
 
@@ -36,6 +42,11 @@ void MapElites::insert(Individual& ind) {
     filled_[c] = true;
 }
 
+// Laço do MAP-Elites (Mouret & Clune 2015, arXiv:1504.04909), em LOTES: (1) gera os filhos (aleatórios até
+// `initialRandom` avaliações; depois, escolhe um elite uniformemente, cruza com outro com probabilidade
+// `crossoverProb` ou só muta); (2) avalia o lote (GPU se houver, senão CPU em paralelo, uma criatura por thread);
+// (3) insere em ORDEM FIXA, o que mantém o resultado independente do nº de threads; (4) chama `onBatch`
+// com a cobertura, o QD-score (soma das notas) e a melhor nota.
 void MapElites::run(const std::function<void(const MapElitesStats&, const MapElites&)>& onBatch) {
     const auto t0 = std::chrono::steady_clock::now();
     while (evaluations_ < cfg_.budget) {
@@ -104,6 +115,8 @@ void MapElites::run(const std::function<void(const MapElitesStats&, const MapEli
     }
 }
 
+// Grava o arquivo do zoológico (formato em PROJETO_TECNICO §10): uma entrada por casa ocupada, com a nota,
+// as métricas de comportamento e o genoma completo (JSON com 17 dígitos por peso, para a ida e volta ser exata).
 bool MapElites::writeArchiveJson(const std::string& path) const {
     std::FILE* f = std::fopen(path.c_str(), "w");
     if (!f) return false;

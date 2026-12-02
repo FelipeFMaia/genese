@@ -1,5 +1,18 @@
 // =============================================================================
-// soft_body.cpp — Implementação do corpo mole XPBD (ver soft_body.hpp)
+// soft_body.cpp — Implementação do corpo mole de voxels (ver soft_body.hpp)
+// -----------------------------------------------------------------------------
+// É o coração da física. Em ordem de leitura:
+//   1. Volume do voxel deformado: integração reduzida de 1 ponto (padrão) e Gauss 2×2×2 (exata).
+//   2. Construtor: grade de voxels → pontos (cantos compartilhados), molas (28 pares por voxel,
+//      fundidas quando compartilhadas), tabelas CSR de molas por ponto e limites de Gershgorin.
+//   3. updateMuscleScales: o músculo s(t) = 1 + A·rampa·sin(2πft + φ) escala o repouso das molas e o volume.
+//   4. Solver PADRÃO: passo implícito de Euler resolvido por iterações de JACOBI (40 sub-passos por quadro
+//      × 2 iterações, ω = 1,0; PROJETO_TECNICO §4.1). Alternativa de comparação: XPBD com Gauss-Seidel
+//      (Macklin et al. 2016), mantida só para mostrar por que foi descartada (cria direção preferida).
+//   5. Contato com o chão plano e com o terreno de obstáculos (projeção + atrito de Coulomb no estilo PBD).
+//   6. stepFrame (um quadro = predição → músculos → Jacobi → contato → velocidade) e as consultas
+//      (centro de massa, energia, velocidade máxima, regiões de contato = "pés").
+// Determinismo (PROJETO_TECNICO §4.2): ordem fixa de pontos e molas, só + − × ÷ √ do IEEE e detmath.hpp.
 // =============================================================================
 #include "soft_body.hpp"
 
@@ -32,6 +45,7 @@ namespace {
 // -----------------------------------------------------------------------------
 struct GaussTable {
     double t[2];  ///< as duas coordenadas de Gauss em [0,1]
+    // Os dois pontos de Gauss–Legendre em [0, 1]: 1/2 ± 1/(2√3). std::sqrt é exato (IEEE), logo determinístico.
     GaussTable() {
         const double h = 0.5 / std::sqrt(3.0);  // sqrt é exata pelo IEEE: determinístico
         t[0] = 0.5 - h;
@@ -129,6 +143,9 @@ inline int bitsDiff(int i, int j) {
 // -----------------------------------------------------------------------------
 // Construção: grade de voxels → pontos + restrições
 // -----------------------------------------------------------------------------
+// Constrói o corpo a partir da grade: cria os pontos (um por canto, compartilhado), as molas (fundindo as
+// compartilhadas), os voxels, as tabelas CSR de molas por ponto, a massa de cada ponto e os fatores de
+// Jacobi (com o limite de Gershgorin D_p). Tudo em ordem fixa e pré-alocado: stepFrame não aloca memória.
 SoftBody::SoftBody(const VoxelGrid& grid, const SimParams& params, const OpenLoopController& ctrl)
     : p_(params), ctrl_(ctrl) {
     const double L = p_.voxelSize;
@@ -299,7 +316,8 @@ SoftBody::SoftBody(const VoxelGrid& grid, const SimParams& params, const OpenLoo
 }
 
 // -----------------------------------------------------------------------------
-// Volume atual de um voxel (exato, ver trilinearVolume)
+// Volume atual de um voxel: integração reduzida de 1 ponto (centerVolume, padrão) ou, com
+// SimParams::exactVolume, a quadratura de Gauss 2×2×2 exata (trilinearVolume)
 // -----------------------------------------------------------------------------
 double SoftBody::voxelVolume(const Voxel& v) const {
     Vec3 corners[8];
@@ -372,7 +390,7 @@ void SoftBody::updateMuscleScales(double t) {
 }
 
 // -----------------------------------------------------------------------------
-// SOLVER PADRÃO: passo implícito de Euler com UMA iteração de Jacobi
+// SOLVER PADRÃO: passo implícito de Euler com iterações de Jacobi (a 1ª, abaixo; as extras, mais adiante)
 // -----------------------------------------------------------------------------
 // Energia elástica: E = Σ_dist ½·k·(|xa - xb| - L)²  +  Σ_voxel ½·k_vol·(V - V0·s³)²
 // O passo implícito busca x que minimiza  ½|x - x̃|²_M / h² + E(x),  onde x̃ é a
@@ -394,8 +412,9 @@ void SoftBody::updateMuscleScales(double t) {
 // "brigavam" a cada sub-passo, gerando picos de 30 m/s. Num bloco único, as
 // forças opostas se equilibram simultaneamente (picos de 3 a 5 m/s, realistas).
 //
-// Sobre-relaxação ω = 1,5: acelera a convergência das partes rígidas e se
-// mostrou estável em todos os testes (ver tests/test_core.cpp, teste de estresse).
+// Sobre-relaxação ω (SimParams::jacobiOmega): o padrão atual é ω = 1,0 com 2 iterações por sub-passo
+// (desde 05/11; o ω = 1,5 do começo só compensava o teto de rigidez de 1 iteração, ver PROJETO_TECNICO
+// §4.1 e DIARIO). ω > 1 acelera a convergência das partes rígidas, mas amplifica o erro do osso.
 //
 // Por que não Gauss-Seidel (o XPBD tradicional)? No GS cada restrição já vê as
 // correções das anteriores, e a ordem fixa no espaço cria uma "direção
@@ -420,6 +439,10 @@ void SoftBody::solveJacobi(double /*h*/) {
     for (int it = 0; it < iters; ++it) jacobiIteration(it > 0);
 }
 
+// UMA iteração de Jacobi do passo implícito de Euler (fórmula acima): calcula a força elástica total de cada
+// ponto (molas em duas passagens, mais o volume de cada voxel) usando as MESMAS posições para todos os pontos,
+// e só depois aplica Δx_p. Como ninguém vê a correção do vizinho dentro da iteração, o resultado não depende
+// da ordem dos pontos. `withInertia` liga o termo −(x − x̃) das iterações extras.
 void SoftBody::jacobiIteration(bool withInertia) {
     // (a) Forças das molas: F = -k·C·n, com C = |d| - L e n = d/|d|.
     //     Reescrevendo: F = -k·(1 - L·(1/|d|))·d. Precisamos de 1/|d|, que exigiria
@@ -724,6 +747,8 @@ Vec3 SoftBody::centerOfMass() const {
 
 double SoftBody::elasticEnergy() const { return elasticEnergyAt(restState()); }
 
+// Fotografa o estado de repouso atual (comprimento de repouso de cada mola e escala de cada músculo), para
+// medir a energia elástica depois com o repouso de um instante anterior (elasticEnergyAt).
 SoftBody::RestState SoftBody::restState() const {
     RestState rs;
     rs.springRest.reserve(springs_.size());
@@ -732,6 +757,8 @@ SoftBody::RestState SoftBody::restState() const {
     return rs;
 }
 
+// Energia elástica E = Σ_molas ½·k·(L − L0)² + Σ_voxels ½·k_vol·(V − V0·s³)², com os repousos de `rs`.
+// É a mesma energia que o solver minimiza (PROJETO_TECNICO §4.1); serve a testes e à medida de trabalho.
 double SoftBody::elasticEnergyAt(const RestState& rs) const {
     double e = 0.0;
     for (size_t ci = 0; ci < springs_.size(); ++ci) {
@@ -747,34 +774,42 @@ double SoftBody::elasticEnergyAt(const RestState& rs) const {
     return e;
 }
 
+// Soma o mesmo dv à velocidade de todos os pontos (empurrão rígido; usado em testes).
 void SoftBody::addVelocity(const Vec3& dv) {
     for (Vec3& v : v_) v += dv;
 }
 
+// Maior velocidade escalar entre os pontos [m/s]: base do detector de trapaça (PROJETO_TECNICO §4.3).
 double SoftBody::maxSpeed() const {
     double m2 = 0.0;
     for (const Vec3& v : v_) m2 = std::max(m2, length2(v));
     return std::sqrt(m2);
 }
 
+// Energia cinética total, Σ ½·m·|v|² [J].
 double SoftBody::kineticEnergy() const {
     double e = 0.0;
     for (size_t i = 0; i < v_.size(); ++i) e += 0.5 * mass_[i] * length2(v_[i]);
     return e;
 }
 
+// false se algum ponto tem NaN ou infinito (a simulação explodiu).
 bool SoftBody::allFinite() const {
     for (const Vec3& q : x_)
         if (!isFinite(q)) return false;
     return true;
 }
 
+// Menor razão volume atual ÷ volume de repouso entre os voxels. Abaixo de `minVolumeRatio` (15%) o voxel
+// foi esmagado ou virou do avesso, e a criatura é invalidada.
 double SoftBody::minVolumeRatio() const {
     double r = 1e300;
     for (size_t vi = 0; vi < voxels_.size(); ++vi) r = std::min(r, voxelVolume(voxels_[vi]) / volRest0_[vi]);
     return voxels_.empty() ? 1.0 : r;
 }
 
+// Conta os "pés": regiões conexas de pontos encostados no chão (altura < contactHeight), unindo pontos que
+// compartilham uma mola. Busca em largura em ordem fixa de pontos. 0 = a criatura está toda no ar.
 int SoftBody::countContactRegions(double contactHeight, const Terrain* terrain) const {
     // Altura acima do chão: com terreno, mede-se em relação a H(x) do próprio ponto.
     auto above = [&](size_t k) { return terrain ? x_[k].y - terrain->heightAt(x_[k].x) : x_[k].y; };

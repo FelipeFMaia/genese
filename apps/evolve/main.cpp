@@ -255,6 +255,11 @@ static bool prepareResume(const std::string& ckpt, const std::string& outDir, co
     return static_cast<bool>(nc);
 }
 
+// Ponto de entrada: (1) lê as opções (lista no cabeçalho do arquivo) e confere as combinações incompatíveis;
+// (2) monta o EvoConfig (corpo, física, mundo, pista, cérebro, etapa incremental); (3) cria runs/<nome>/ e grava o
+// config.txt com a proveniência (hash do git, md5 do executável); (4) roda Evolution::run (AG) ou runAfpo (AFPO) com
+// uma função por geração que escreve log.csv, best.jsonl, lineage.csv, audit.csv e as populações; (5) grava os
+// replays dos marcos (CPU) e a população final. Com --gpu, a GPU avalia os lotes e a CPU é o plano B.
 int main(int argc, char** argv) {
     EvoConfig cfg;
     std::string name = "run", runsDir = "runs", viewerDir = "web/viewer/data", worldName = "plains";

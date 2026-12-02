@@ -114,6 +114,10 @@ def semente_da_rodada(nome):
     return int(m.group(1)) if m else None
 
 
+# Lê o manifesto de campeões (experiments/site_campeoes*.json) e, para cada rodada de runs/, escolhe o campeão ESTÁVEL
+# (CV e fração de inválidos dentro do critério, no CSV da reavaliação S2-f), o último recorde aceito (rodadas do
+# terreno) ou os bichos listados um a um; acha o genoma, confere os voxels e escreve web/data/campeoes.json
+# (genoma + origem + nota medida + como simular).
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--manifesto', default=os.path.join(RAIZ, 'experiments', 'site_campeoes.json'))

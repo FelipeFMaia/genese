@@ -82,6 +82,7 @@ struct Out {
     int obstCount = 0;                                  ///< obstáculos vencidos contados aqui (conferido contra r.obstaclesPassed)
 };
 
+// Valor da opção `name` na linha de comando (ou `def` se ela não existir); só procura a partir do 2º argumento.
 const char* argOf(int argc, char** argv, const char* name, const char* def) {
     for (int i = 2; i + 1 < argc; ++i)
         if (!std::strcmp(argv[i], name)) return argv[i + 1];
@@ -180,6 +181,8 @@ void obstacleStats(const Terrain& t, Out& o) {
     }
 }
 
+// Modo `spec`: confere se o TrackSpec da rodada é IGUAL ao calibratedTrackSpec() e imprime também o espelho,
+// a pista plana e o atrito de parede. Código de saída 0 se igual, 2 se diferente (usado por experiments/terreno_analise.sh).
 int modeSpec(const EvoConfig& cfg) {
     const TrackSpec a = cfg.trackSpec, b = calibratedTrackSpec();
     const double va[] = {a.length, a.startFlat, a.behind, a.gapMin, a.gapMax, a.stepMin, a.stepMax, a.fenceMin, a.fenceMax,
@@ -193,6 +196,8 @@ int modeSpec(const EvoConfig& cfg) {
     return diff == 0 ? 0 : 2;
 }
 
+// Modo `forma`: sem simular, imprime por indivíduo a composição (voxels, músculo, osso, mole), a energia de manutenção,
+// a ramificação, altura ÷ comprimento, a caixa envolvente, o hash da silhueta e a ocupação em hexadecimal.
 int modeShape(const EvoConfig& cfg, const std::map<std::string, std::string>& raw, const std::vector<Item>& items) {
     auto num = [&](const char* k, double d) { auto it = raw.find(k); return it == raw.end() ? d : std::atof(it->second.c_str()); };
     const double cm = num("costMuscle", 0.0), cs = num("costSoft", 0.0), cr = num("costRigid", 0.0);
@@ -218,6 +223,8 @@ int modeShape(const EvoConfig& cfg, const std::map<std::string, std::string>& ra
 
 }  // namespace
 
+// Ponto de entrada: escolhe o modo (forma, simular ou spec), lê o config.txt da rodada pelo leitor único
+// run_config.hpp e executa; as opções estão no cabeçalho do arquivo.
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "uso: terreno_cpu forma|simular|spec --config runs/X/config.txt [...] (ver o topo do arquivo)\n"); return 1; }
     const std::string mode = argv[1];

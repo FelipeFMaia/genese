@@ -57,6 +57,7 @@ template <typename T> __device__ __forceinline__ V3<T> operator-(V3<T> a, V3<T> 
 template <typename T> __device__ __forceinline__ V3<T> operator-(V3<T> a) { return {-a.x, -a.y, -a.z}; }
 template <typename T> __device__ __forceinline__ V3<T> operator*(V3<T> a, T s) { return {a.x * s, a.y * s, a.z * s}; }
 template <typename T> __device__ __forceinline__ T dot(V3<T> a, V3<T> b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+// Produto vetorial a × b (como cross() de core/math/vec3.hpp), na GPU.
 template <typename T> __device__ __forceinline__ V3<T> cross(V3<T> a, V3<T> b) {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
@@ -613,6 +614,11 @@ __device__ __forceinline__ V3<T> cornerForce(const V3<T>* x, const unsigned shor
 }
 
 template <typename T>
+// O KERNEL USADO NA EVOLUÇÃO: um quadro (SimParams::substeps sub-passos) de cada criatura do lote, um bloco de
+// 256 threads por criatura. Formulação "cada ponto calcula a sua força": cada ponto soma, em ordem fixa, as
+// forças das molas e do volume dos voxels que o tocam, em vez de as molas escreverem nos pontos. Posições em memória compartilhada
+// (dinâmica, ≤ 48 KB), em float e em COORDENADAS LOCAIS (recentralizadas em x a cada quadro: um float longe da
+// origem estragaria o atrito). Também mede a nota (caminho, pés, tempo no ar) e aplica os detectores de trapaça.
 __global__ void __launch_bounds__(256) stepFrameGatherKernel(Batch<T> B, Common P) {
     const int b = blockIdx.x;
     if (b >= B.n) return;
@@ -850,6 +856,7 @@ struct DeviceBatch {
     std::vector<double> totalMass;
 
     template <typename U>
+    // Copia um vetor do host para a GPU (cudaMalloc + cudaMemcpy) e registra o ponteiro para o destrutor liberar.
     U* upload(const std::vector<U>& h) {
         U* d = nullptr;
         CUDA_OK(cudaMalloc(&d, std::max<size_t>(1, h.size()) * sizeof(U)));
@@ -857,10 +864,14 @@ struct DeviceBatch {
         allocs.push_back(d);
         return d;
     }
+    // Libera tudo o que upload() alocou.
     ~DeviceBatch() {
         for (void* p : allocs) cudaFree(p);
     }
 
+    // Concatena as topologias exportadas (SoftBody::exportTopology) de todas as criaturas do lote em arrays contíguos
+    // com vetores de deslocamento (pOff, sOff, vOff, ...: o início de cada criatura) e os envia à GPU. As molas
+    // e os fatores de Jacobi já vêm prontos da CPU, então a GPU não decide nada de estrutura.
     void build(const std::vector<SoftBody::Topology>& tops, const std::vector<OpenLoopController>& ctrls) {
         const int n = static_cast<int>(tops.size());
         std::vector<int> sOff{0}, vOff{0}, mOff{0}, msOff{0}, smrOff{0}, psOff{0}, pvOff{0};
@@ -1013,6 +1024,8 @@ inline Vec3 com(const Vec3* p, const std::vector<double>& mass, double total) {
     return c / total;
 }
 
+// Parâmetros iguais para todas as criaturas do lote, a partir de SimParams e WorldParams: sub-passos, iterações,
+// h = frameDt/substeps, amortecimento global (dampOverH = max(0, 1 − γ·h)/h), gravidade, atritos e a rampa do músculo.
 inline Common commonFrom(const SimParams& sp, const WorldParams& w, const OpenLoopController& ctrl) {
     Common P{};
     P.substeps = sp.substeps;

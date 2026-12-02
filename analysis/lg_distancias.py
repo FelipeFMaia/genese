@@ -24,6 +24,8 @@ from estat_comum import *
 ARQS = ['s2f_B_k10', 's2f_2B_k10', 's2f_fim_k10', 'ate_k1', 'ate_f_k10', 's3_k1', 's3_f_k10']
 
 
+# Confere a integridade dos CSVs da reavaliação (nº de linhas, ids distintos, esperados × feitos e bytes nulos)
+# antes de qualquer conta: arquivo cortado ou corrompido invalidaria a estatística.
 def integridade():
     print('Integridade dos CSVs (linhas, ids distintos, esperados no _resumo, bytes nulos):')
     ok = True
@@ -48,12 +50,15 @@ def integridade():
     print('  todos os arquivos: ' + ('OK' if ok else 'HÁ PROBLEMAS (ver acima)') + '\n')
 
 
+# O indivíduo de maior média (empate: menor id) de um CSV de reavaliação, e todas as linhas.
 def maior(run, nome):
     rs = ler_reeval(run, nome + '.csv')
     r = max(rs, key=lambda r: (num(r, 'media'), -int(r['id'])))
     return r, rs
 
 
+# Calcula as distâncias D_B, D_2B e D_final por rodada (S2-f), a inflação e o "até onde chega" da campanha longa
+# (docs/RELATORIO_CAMPANHA_LONGA_2026-11-22.md §10), com Mann-Whitney exato e Hodges-Lehmann.
 def main():
     integridade()
     D = {}

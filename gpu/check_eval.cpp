@@ -47,6 +47,8 @@
 
 using namespace genese;
 
+// Ponto de entrada: lê os genomas do .jsonl, avalia cada um na CPU (double) e na GPU (float) e imprime a comparação
+// lado a lado (ou CSV). É a "passada de confirmação" no fim de uma rodada feita na GPU.
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "uso: genese-gpu-check arquivo.jsonl [--max 16] [--duration 20]\n"); return 1; }
     int maxN = 16;

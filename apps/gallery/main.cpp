@@ -86,6 +86,8 @@ static Genome handGenome(int which, InnovationTracker& tr) {
     return g;
 }
 
+// Desenha UM genoma na resolução `res` (sem piso de tamanho) e o escreve como JSON: número de nós ocultos, de
+// conexões, de voxels, simetria e a lista (x, y, z, material) das células ocupadas. É o que web/gallery/ lê.
 static void writeBody(std::FILE* f, const Genome& g, int res, bool first, double falloff = 0.0) {
     BodySpec spec;
     spec.resolution = res;
@@ -106,6 +108,7 @@ static void writeBody(std::FILE* f, const Genome& g, int res, bool first, double
     std::fprintf(f, "]}");
 }
 
+// Sorteia genomas de redes pequenas e grandes, desenha cada um em várias resoluções e grava a galeria.
 int main(int argc, char** argv) {
     int count = 12;
     uint64_t seed = 7;

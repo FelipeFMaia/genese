@@ -21,6 +21,8 @@
 
 using namespace genese;
 
+// Ponto de entrada: simula as criaturas feitas à mão (lagarta, quadrúpede, bloco) nos mundos pedidos, grava um replay
+// JSON por par criatura × mundo e atualiza o index.json lido pelo visualizador.
 int main(int argc, char** argv) {
     std::string preset = "all", worldName = "plains", outdir = "web/viewer/data";
     double seconds = 10.0;

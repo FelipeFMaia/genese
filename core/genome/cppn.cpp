@@ -1,5 +1,12 @@
 // =============================================================================
 // cppn.cpp — Implementação do genoma CPPN-NEAT (ver cppn.hpp)
+// -----------------------------------------------------------------------------
+// Uma CPPN (Stanley 2007) é uma rede que, dadas as coordenadas de uma célula, diz se há voxel
+// ali, de que material e com que fase de músculo; evoluída por NEAT (Stanley & Miikkulainen
+// 2002). Em ordem: ativações (determinísticas, sem libm); registro de inovações; consultas e
+// edição da estrutura do genoma; operadores de mutação (estilos `classic` e `small`) e
+// cruzamento; distância de compatibilidade; JSON (17 dígitos, ida e volta exata); a rede
+// avaliável (CppnNetwork, ordem topológica fixa); e a EXPRESSÃO do corpo (expressBody).
 // =============================================================================
 #include "cppn.hpp"
 
@@ -52,6 +59,9 @@ const char* activationName(Activation a) {
     }
 }
 
+// Função de ativação de um nó da CPPN (Stanley 2007). Todas usam as versões determinísticas de detmath.hpp
+// (nunca a libm) e, exceto identity e sin, saem CENTRADAS em [−1, 1]: gauss e sigmoid são reescalonadas
+// por 2f − 1; abs e square operam sobre tanh(x).
 double activate(Activation a, double x) {
     switch (a) {
         case Activation::Sin: return det::sin(x);
@@ -78,6 +88,8 @@ InnovationTracker::InnovationTracker() {
     nextNode_ = kFirstHidden;
 }
 
+// Número de inovação de uma conexão (in → out): o mesmo par recebe sempre o mesmo número (NEAT, Stanley &
+// Miikkulainen 2002, seção 3.2), o que permite alinhar genes homólogos no cruzamento e na distância.
 int InnovationTracker::connInnov(int in, int out) {
     auto it = conn_.find({in, out});
     if (it != conn_.end()) return it->second;
@@ -86,6 +98,8 @@ int InnovationTracker::connInnov(int in, int out) {
     return id;
 }
 
+// Reserva números já usados por genomas que vieram de arquivo (corpo fixo, etapa incremental): o rastreador
+// novo passa a conhecer essas inovações e esses ids de nó, e nunca os reutiliza para outra coisa.
 void InnovationTracker::reserveFor(const std::vector<std::array<int, 3>>& conns, int maxNodeId) {
     for (const auto& c : conns) {
         conn_[{c[0], c[1]}] = c[2];
@@ -94,6 +108,7 @@ void InnovationTracker::reserveFor(const std::vector<std::array<int, 3>>& conns,
     if (maxNodeId + 1 > nextNode_) nextNode_ = maxNodeId + 1;
 }
 
+// Serializa o rastreador para o checkpoint. Os mapas são std::map, então a saída tem ordem fixa.
 std::string InnovationTracker::saveText() const {
     // formato: nextInnov nextNode nConn {in out innov}* nSplit {innov node}*  (os mapas são std::map: ordem fixa)
     std::string t = std::to_string(nextInnov_) + " " + std::to_string(nextNode_) + " " + std::to_string(conn_.size());
@@ -103,6 +118,7 @@ std::string InnovationTracker::saveText() const {
     return t;
 }
 
+// Inverso de saveText. Devolve false se o texto estiver truncado; só altera o rastreador se a leitura toda deu certo.
 bool InnovationTracker::loadText(const std::string& text) {
     std::istringstream in(text);
     size_t nc = 0, ns = 0;
@@ -125,6 +141,7 @@ bool InnovationTracker::loadText(const std::string& text) {
     return true;
 }
 
+// Id do nó criado ao dividir a conexão de inovação `innov`: a mesma divisão, na mesma geração, recebe o mesmo id.
 int InnovationTracker::splitNode(int innov) {
     auto it = split_.find(innov);
     if (it != split_.end()) return it->second;
@@ -147,12 +164,14 @@ const NodeGene* Genome::node(int id) const {
     return (it != nodes.end() && it->id == id) ? &*it : nullptr;
 }
 
+// Já existe uma conexão in → out (habilitada ou não)?
 bool Genome::hasConn(int in, int out) const {
     for (const ConnGene& c : conns)
         if (c.in == in && c.out == out) return true;
     return false;
 }
 
+// Há caminho de `from` até `to`? Usada para recusar uma conexão que criaria ciclo (a CPPN tem de ser acíclica).
 bool Genome::reaches(int from, int to) const {
     // Busca em profundidade por TODAS as conexões (inclusive desabilitadas, que
     // podem ser religadas depois): garante que a rede nunca terá ciclo.
@@ -173,6 +192,9 @@ bool Genome::reaches(int from, int to) const {
     return false;
 }
 
+// Acrescenta a conexão in → out com o peso dado (truncado em ±6), mantendo as conexões ordenadas por inovação.
+// Recusa: nó inexistente, laço, fluxo ao contrário (saída → ?, ? → entrada), duplicata, ciclo e, no genoma
+// separado, ligação entre as partes de corpo e de ritmo (só as entradas são comuns).
 bool Genome::addConnection(int in, int out, double weight, InnovationTracker& tracker) {
     const NodeGene* a = node(in);
     const NodeGene* b = node(out);
@@ -189,16 +211,19 @@ bool Genome::addConnection(int in, int out, double weight, InnovationTracker& tr
     return true;
 }
 
+// Parte (corpo = 0 ou ritmo = 1) de um nó; −1 para entradas (comuns às duas) e ids desconhecidos.
 int Genome::partOf(int nodeId) const {
     const NodeGene* n = node(nodeId);
     if (!n || n->type == NodeType::Input) return -1;
     return n->part;
 }
 
+// Número de nós ocultos.
 int Genome::hiddenCount() const {
     return static_cast<int>(std::count_if(nodes.begin(), nodes.end(), [](const NodeGene& n) { return n.type == NodeType::Hidden; }));
 }
 
+// Número de conexões habilitadas.
 int Genome::enabledConnCount() const {
     return static_cast<int>(std::count_if(conns.begin(), conns.end(), [](const ConnGene& c) { return c.enabled; }));
 }
@@ -245,6 +270,8 @@ bool Genome::opPerturbOneWeight(Rng& rng, double sigma, int part) {
     return true;
 }
 
+// Mutação "ligação nova": sorteia pares de nós (até 20 vezes) até addConnection aceitar. `part` ≥ 0 restringe
+// o destino à parte de corpo ou de ritmo, e o peso inicial é N(0; 1,5).
 bool Genome::opAddConnection(Rng& rng, InnovationTracker& tracker, int part) {
     // Nova conexão entre dois nós ainda não ligados (até 20 tentativas de sorteio).
     for (int attempt = 0; attempt < 20; ++attempt) {
@@ -256,6 +283,8 @@ bool Genome::opAddConnection(Rng& rng, InnovationTracker& tracker, int part) {
     return false;
 }
 
+// Mutação "nó novo" (NEAT): divide uma conexão habilitada A→B em A→N→B. Nada de ciclo possível, e a função de
+// ativação do nó é sorteada entre as curvas (randomHiddenAct).
 bool Genome::opAddNode(Rng& rng, InnovationTracker& tracker, int part) {
     // Divide uma conexão habilitada A→B em A→N→B (peso 1 na entrada, peso antigo na
     // saída). O nó novo já nasce com uma função curva (seno, gaussiana...), então o
@@ -277,6 +306,7 @@ bool Genome::opAddNode(Rng& rng, InnovationTracker& tracker, int part) {
     return true;
 }
 
+// Mutação "trocar a função de um nó oculto": sorteia o nó e uma nova função (false se não há nó oculto ou se a sorteada coincide com a atual).
 bool Genome::opChangeActivation(Rng& rng, int part) {
     std::vector<NodeGene*> hidden;
     for (NodeGene& n : nodes)
@@ -288,6 +318,7 @@ bool Genome::opChangeActivation(Rng& rng, int part) {
     return n->act != old;
 }
 
+// Mutação "liga/desliga": inverte o bit `enabled` de uma conexão sorteada (habilitada ou não).
 bool Genome::opToggleConnection(Rng& rng, int part) {
     std::vector<int> cand;
     for (size_t i = 0; i < conns.size(); ++i)
@@ -298,11 +329,14 @@ bool Genome::opToggleConnection(Rng& rng, int part) {
     return true;
 }
 
+// Mutação do gene global de frequência: soma N(0, σ) e trunca em [kMinFreq, kMaxFreq] (0,5 a 4 Hz, constantes no topo deste arquivo).
 bool Genome::opPerturbFrequency(Rng& rng, double sigma) {
     frequency = std::max(kMinFreq, std::min(kMaxFreq, frequency + rng.normal(0.0, sigma)));
     return true;
 }
 
+// Mutação do gene global de força do músculo: soma N(0, σ) e trunca em [kMinAmplitude, kMaxAmplitude] (5% a 20%). Sem efeito (false) se
+// a força é fixa da rodada (`--muscle-amp`).
 bool Genome::opPerturbAmplitude(Rng& rng, double sigma) {
     if (amplitude < 0.0 || amplitudeFixed) return false;  // este genoma não evolui a força
     amplitude = std::max(kMinAmp, std::min(kMaxAmp, amplitude + rng.normal(0.0, sigma)));
@@ -380,6 +414,9 @@ Genome Genome::crossover(const Genome& a, const Genome& b, Rng& rng) {
     return child;
 }
 
+// Distância de compatibilidade do NEAT (Stanley & Miikkulainen 2002, eq. 1): δ = c1·E/N + c2·D/N + c3·W̄, com
+// E = genes excedentes, D = disjuntos, W̄ = diferença média de peso dos genes que casam, N = nº de genes do
+// maior genoma (1 se < 20). Aqui entram também termos para a frequência e a força, genes globais do bicho.
 double Genome::distance(const Genome& a, const Genome& b) {
     constexpr double c1 = 1.0, c2 = 1.0, c3 = 0.4, cFreq = 0.5, cAmp = 5.0;  // Δamp de 0,2 ≈ Δfreq de 2 Hz
     size_t i = 0, j = 0;
@@ -458,6 +495,9 @@ std::string Genome::toJson() const {
     return s;
 }
 
+// Leitor do JSON de toJson(): procura as chaves por texto (sem biblioteca de JSON). Chaves ausentes em
+// genomas antigos assumem o padrão (força −1 = a da rodada, sem simetria, sem queda, sem cérebro).
+// Devolve false se o texto não tiver "frequency", "nodes" e "conns".
 bool Genome::fromJson(const std::string& js, Genome& out) {
     // Leitor mínimo do formato de toJson():
     // {"frequency":F,"nodes":[[id,tipo,"ativ"],...],"conns":[[in,out,w,hab,inov],...]}
@@ -607,6 +647,9 @@ CppnNetwork::CppnNetwork(const Genome& g) {
     value_.assign(numSlots_, 0.0);
 }
 
+// Propaga as 5 entradas pela rede, na ordem topológica fixa calculada no construtor (Kahn com fila em
+// ordem de slot), e devolve as 5 saídas. A soma de cada nó segue a ordem fixa das ligações de entrada.
+// Esta ordem de soma é parte do determinismo bit a bit nativo × WASM.
 void CppnNetwork::eval(const double* in, double* out) const {
     for (int i = 0; i < kNumInputs; ++i) value_[i] = in[i];  // entradas ocupam os slots 0..4 (ids 0..4)
     for (const Step& st : order_) {
@@ -657,6 +700,11 @@ VoxelGrid expressFixedGrid(const Genome& g) {
 }
 }  // namespace
 
+// Do genoma ao corpo (PROJETO_TECNICO §6.1): avalia a CPPN no centro de cada célula (x, y, z em [−1, 1],
+// d = distância ao centro e bias). Presença: saída 0 − queda·d² > 0. Material: o maior entre as saídas 1 (mole),
+// 2 (osso) e 3 (músculo). Fase do músculo: π·tanh(saída 4). Com `bilateral`, o corpo vem da CPPN em |x| (a fase não).
+// Pós-processamento: maior componente conexa, apoio no chão e piso de tamanho (corpo menor que o piso = vazio).
+// A ordem de varredura (z, y, x) é fixa.
 VoxelGrid expressBody(const Genome& g, const BodySpec& spec) {
     if (!g.fixedGrid.empty()) return expressFixedGrid(g);  // corpo pronto (--fixed-grid); sem ele, o caminho de sempre
     // Queda radial efetiva: a do GENOMA, se ele a traz (gravada pela rodada; ver Genome::falloff), senão a do
