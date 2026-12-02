@@ -455,11 +455,16 @@ def verificar(d, controle=None, md5file=None, quieto=False):
                 rel.add(AVISO, "inválidas", txt)
             else:
                 rel.add(OK, "inválidas", txt)
+    # NaN/explosão numérica: TAXA sobre as avaliações, e não contagem absoluta (02/12: a contagem absoluta > 20 matou as
+    # rodadas CFB_RE13 com 21 casos em ~7 mil simulações, 0,3%, que a regra V2 já zera; o que importa é a física
+    # estar estourando em larga escala). Calibração: CF_s13 (corpo de 499 voxels) ~0,2%; nenhuma rodada sã passa de 1%.
     nan_exp = f(ult.get("inv_nan")) + f(ult.get("inv_explosao"))
-    if nan_exp > 20:
-        rel.add(FALHA, "física", f"{nan_exp:.0f} simulações com NaN/explosão numérica")
-    elif nan_exp > 5:
-        rel.add(AVISO, "física", f"{nan_exp:.0f} simulações com NaN/explosão numérica")
+    n_av = f(ult.get("evaluations"))
+    taxa = nan_exp / n_av if n_av > 0 else 0.0
+    if n_av >= 500 and taxa > 0.02:
+        rel.add(FALHA, "física", f"{nan_exp:.0f} simulações com NaN/explosão numérica ({100*taxa:.2f}% das avaliações)")
+    elif nan_exp > 5 and taxa > 0.005:
+        rel.add(AVISO, "física", f"{nan_exp:.0f} simulações com NaN/explosão numérica ({100*taxa:.2f}% das avaliações)")
 
     # geração 0 igual à do controle (o cérebro nasce mudo: tem de dar o mesmo que o cego)
     if controle and not fixed:
