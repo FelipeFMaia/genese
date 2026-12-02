@@ -214,9 +214,18 @@ $('tl-play').onclick = startStory;
 // ----------------------------------------------------------------------------
 const clock = new THREE.Clock();
 let photoState = PHOTO ? 'wait' : 'off', photoFrames = 8;
+const VIDEO = P.has('video');   // modo gravação (docs/videos/gravar.mjs): nada anda sozinho; window.__inicio.advance(dt) avança um passo fixo
 function tick() {
   requestAnimationFrame(tick);
+  if (VIDEO) return;
   const dt = Math.min(clock.getDelta(), 0.05);
+  step(dt);
+  if (PHOTO) {
+    if (photoState === 'shot') { if (photoFrames-- <= 0 && thumbsDone) window.__photoReady = true; stage.render(); }
+  } else stage.render();
+}
+/** Avança a cena `dt` segundos (tempo da simulação, rastro, câmera). Separado de tick() para o modo gravação usar o mesmo código. */
+function step(dt) {
   if (client && view) {
     const tEnd = client.done ? client.times.at(-1) : 20;
     if (PHOTO) {
@@ -247,10 +256,17 @@ function tick() {
     stage.camera.position.add(delta);
     stage.focus(com.x, com.z);
   }
-  if (PHOTO) {
-    if (photoState === 'shot') { if (photoFrames-- <= 0 && thumbsDone) window.__photoReady = true; stage.render(); }
-  } else stage.render();
 }
+const autoRotateBase = stage.controls.autoRotateSpeed;
+window.__inicio = {
+  ready: () => !!client && client.done && thumbsDone,
+  /** Modo gravação: um passo de `dt` s e um desenho. A órbita automática do OrbitControls supõe 60 quadros/s; escalamos a velocidade. */
+  advance(dt) {
+    stage.controls.autoRotateSpeed = autoRotateBase * (1 / 60) / dt;
+    step(dt);
+    stage.render();
+  },
+};
 
 // ----------------------------------------------------------------------------
 // Início
