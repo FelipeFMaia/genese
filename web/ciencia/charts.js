@@ -98,8 +98,11 @@ export function halteres(p) {
     el('line', { x1: a, x2: b, y1: y, y2: y, stroke: '#7cf3e1', 'stroke-width': 3, class: 'bar-grow', 'stroke-linecap': 'round' }, g);
     el('circle', { cx: a, cy: y, r: 6, fill: '#8aa4ff', class: 'dot' }, g);
     el('circle', { cx: b, cy: y, r: 6.5, fill: '#7cf3e1', class: 'dot' }, g);
-    el('text', { x: a - 11, y: y + 4, class: 'vlabel', 'text-anchor': 'end' }, g, ln.de);
-    el('text', { x: b + 12, y: y + 4, class: 'vlabel' }, g, ln.para);
+    // Rótulos nos lados de FORA dos dois pontos: se o valor DIMINUI (para < de), o "de" vai à direita e o "para" à esquerda
+    // (senão os dois números se sobrepõem quando os pontos estão perto).
+    const sobe = b >= a;
+    el('text', { x: sobe ? a - 11 : a + 12, y: y + 4, class: 'vlabel', 'text-anchor': sobe ? 'end' : 'start' }, g, ln.de);
+    el('text', { x: sobe ? b + 12 : b - 11, y: y + 4, class: 'vlabel', 'text-anchor': sobe ? 'start' : 'end' }, g, ln.para);
   });
   return svg;
 }

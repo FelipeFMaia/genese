@@ -11,11 +11,17 @@
 #     linha do documento citado (as tabelas dos relatórios têm uma linha por série);
 #   - halteres: idem, na linha da semente (`ancora`, ex.: "| s14 |");
 #   - barras "soltos", destaques e `citados`: cada texto tem de aparecer no documento;
-#   - `estatistica`: todo número decimal citado ali tem de aparecer no documento.
+#   - `estatistica`: todo número decimal citado ali tem de aparecer no documento;
+#   - (2/12) `leitura`: se a seção tem `fonte_leitura`, todo número decimal escrito na leitura (a prosa) tem de aparecer nesse documento;
+#   - (2/12) aritmética: o traço de "mediana" de uma série de pontos tem de SER a mediana (ou, se o rótulo é "média", a média) dos
+#     valores, até o arredondamento do relatório; e o documento citado e a seção `fonte.secao` (quando começa com §) têm de existir;
+#   - (2/12) `web/data/cartas.json` (as cartas do "Escolha seu competidor"): nenhuma carta pode trazer número de desempenho
+#     (metros, %, notas) no nome, apelido ou descrição, e toda chave tem de existir nos arquivos de campeões listados;
+#   - (2/12) `web/data/custo.json` ("Quanto custou"): o total tem de ser a soma das famílias e as contas derivadas (dias, anos) têm de bater.
 # O documento é normalizado (sem **, sem crases) e os números são casados por "palavra": 0,5 não casa com 10,55.
 # Sai com código ≠ 0 se algo não bater. Não verifica a prosa (leitura/lead), que só interpreta; verifica os números.
 # =============================================================================
-import json, os, re, sys
+import json, os, re, statistics, sys
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(RAIZ, 'docs')
@@ -86,14 +92,55 @@ def conferir_estatistica(painel):
     conferir_solto(painel['fonte']['doc'], nums, f'estatística de "{painel["titulo"]}"')
 
 
+def num(t):
+    return float(t.replace('−', '-').replace(',', '.'))
+
+
+def casas(t):
+    return len(t.split(',')[1]) if ',' in t else 0
+
+
+def conferir_aritmetica(ln, rotulo):
+    """O traço (`mediana`) é mesmo a mediana (ou a média, se `rotulo_mediana` for "média") dos valores? Tolerância: 1,01 unidade da última
+    casa do relatório (o relatório arredondou a conta dele; para n par a mediana é a média dos dois do meio)."""
+    global ok
+    if 'mediana' not in ln:
+        return
+    v = [num(t) for t in ln['valores']]
+    media = ln.get('rotulo_mediana') == 'média'
+    ref = statistics.mean(v) if media else statistics.median(v)
+    tol = 1.01 * 10 ** -casas(ln['mediana'])
+    if abs(ref - num(ln['mediana'])) <= tol:
+        ok += 1
+    else:
+        erro(f'{rotulo}: o traço {ln["mediana"]} não é a {"média" if media else "mediana"} dos valores ({ref:.4f})')
+
+
+def conferir_fonte(f, rotulo):
+    """O documento citado existe e, se a seção é "§N", o documento tem um título ou texto com essa seção."""
+    global ok
+    caminho = os.path.join(DOCS, f['doc'])
+    if not os.path.exists(caminho):
+        erro(f'{rotulo}: documento {f["doc"]} não existe'); return
+    sec = f.get('secao', '')
+    if sec.startswith('§'):
+        primeiro = re.split(r'[ ,;]', sec[1:])[0]   # "§3.1" → "3.1"; "§5 e §8" → "5"
+        corpo = '\n'.join(linhas_do_doc(f['doc']))
+        if not re.search(r'^#+\s*(§\s*)?' + re.escape(primeiro) + r'[.\s]', corpo, re.M) and ('§' + primeiro) not in corpo:
+            erro(f'{rotulo}: seção §{primeiro} não encontrada em {f["doc"]}'); return
+    ok += 1
+
+
 def verificar_painel(p):
     print(f' - {p["titulo"]}')
     doc = p['fonte']['doc']
     tipo = p['tipo']
+    conferir_fonte(p['fonte'], f'fonte de "{p["titulo"]}"')
     if tipo == 'pontos':
         for ln in p['linhas']:
             extra = [ln['mediana']] if 'mediana' in ln else []
             conferir_linha(doc, ln['valores'], extra, rotulo=f'série "{ln["rotulo"]}"')
+            conferir_aritmetica(ln, f'série "{ln["rotulo"]}"')
     elif tipo == 'halteres':
         for ln in p['linhas']:
             conferir_linha(doc, [ln['de'], ln['para']], prefixo=f'| {ln["ancora"]} |', rotulo=f'linha "{ln["rotulo"]}"')
@@ -130,11 +177,66 @@ def verificar(arq):
             verificar_painel(p)
         if 'citados_leitura' in s:
             conferir_solto(s['fonte_leitura']['doc'], s['citados_leitura'], f'leitura de "{s["titulo"]}"')
+        if 'fonte_leitura' in s:   # os decimais da PROSA da leitura têm de estar no documento citado
+            nums = [n.lstrip('+') for n in numeros_da_estatistica(s.get('leitura', ''))]
+            conferir_solto(s['fonte_leitura']['doc'], nums, f'números da leitura de "{s["titulo"]}"')
+
+
+def verificar_cartas(arq_cartas):
+    """As cartas do "Escolha seu competidor" não podem trazer desempenho, e todas as chaves têm de existir nos dados."""
+    global ok
+    d = json.load(open(arq_cartas, encoding='utf-8'))
+    print(f'{os.path.relpath(arq_cartas, RAIZ)}')
+    chaves = set()
+    for a in d['arquivos']:
+        caminho = os.path.join(os.path.dirname(arq_cartas), a)
+        if os.path.exists(caminho):   # arquivo de rodada futura ainda pode não existir: as cartas dele são ignoradas pelo site
+            chaves |= {c['chave'] for c in json.load(open(caminho, encoding='utf-8'))['campeoes']}
+    proibido = re.compile(r'\d+([.,]\d+)?\s*(m\b|metros?|cm\b|%|m/s)|\bnota\b|\bdist[âa]ncia\b', re.I)
+    for c in d['cartas']:
+        for campo in ('nome', 'apelido', 'descricao'):
+            m = proibido.search(c.get(campo, ''))
+            if m:
+                erro(f'carta {c["chave"]}: o campo {campo} traz desempenho ("{m.group(0)}")')
+            else:
+                ok += 1
+        if chaves and c['chave'] not in chaves:
+            erro(f'carta {c["chave"]}: a chave não existe nos arquivos de campeões ({", ".join(d["arquivos"])})')
+    print(f' - {len(d["cartas"])} cartas, sem número de desempenho')
+
+
+def verificar_custo(arq):
+    """custo.json: o total é a soma das famílias e as contas derivadas batem."""
+    global ok
+    d = json.load(open(arq, encoding='utf-8'))
+    print(f'{os.path.relpath(arq, RAIZ)}')
+    t, fam = d['total'], d['familias']
+    for campo, fcampo in (('rodadas', 'rodadas'), ('avaliacoes', 'avaliacoes'), ('geracoes', 'geracoes')):
+        if sum(f[fcampo] for f in fam) == t[campo]:
+            ok += 1
+        else:
+            erro(f'custo: soma das famílias ({campo}) ≠ total ({t[campo]})')
+    for campo, f_campo, tol in (('segundos_de_maquina', 'segundos', len(fam)), ('vida_simulada_s', 'vida_s', len(fam))):
+        if abs(sum(f[f_campo] for f in fam) - t[campo]) <= tol:   # as famílias gravam segundos arredondados
+            ok += 1
+        else:
+            erro(f'custo: soma das famílias ({campo}) ≠ total ({t[campo]})')
+    for campo, base, div in (('dias_de_maquina', 'segundos_de_maquina', 86400), ('dias_de_vida_simulada', 'vida_simulada_s', 86400)):
+        if abs(t[campo] - t[base] / div) < 1e-6:
+            ok += 1
+        else:
+            erro(f'custo: {campo} ≠ {base}/{div}')
+    print(f' - {t["rodadas"]} rodadas, {t["avaliacoes"]} avaliações, {t["dias_de_maquina"]:.1f} dias de máquina')
 
 
 if __name__ == '__main__':
     arqs = sys.argv[1:] or [os.path.join(RAIZ, 'web', 'data', 'ciencia.json')]
     for a in arqs:
         verificar(a)
+    if len(sys.argv) == 1:   # sem argumentos: confere também as cartas e o custo (quando existem)
+        for nome, f in (('cartas.json', verificar_cartas), ('custo.json', verificar_custo)):
+            caminho = os.path.join(RAIZ, 'web', 'data', nome)
+            if os.path.exists(caminho):
+                f(caminho)
     print(f'\n{ok} conferências OK, {len(erros)} erros')
     sys.exit(1 if erros else 0)
