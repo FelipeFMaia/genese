@@ -73,6 +73,12 @@
 //                 [--fixed-body genoma.json]   CORPO FIXO (plano §5.3): a população inicial são cópias deste genoma (arquivo com o JSON do
 //                                       genoma, ou uma linha .jsonl com "genome":), a mutação nunca toca no corpo, e não há imigrantes
 //                                       nem genocídio. A síntese continua ligada. Sem --brain, só o ritmo evolui (braço CF-cego)
+//                 [--fixed-grid nome|arquivo]  CORPO FIXO DE GRADE (DIARIO 02/12, "Natureza"): o corpo é uma GRADE de voxels pronta (um corpo embutido,
+//                                       `quadrupede10`, `lagarta10` ou `hexapode10`, ou um arquivo de texto no formato de core/body/natureza.hpp), com o
+//                                       material de cada voxel, colocada no cubo --grid (centrada, no chão) e gravada NO GENOMA (`fixedGrid`). Só a FASE dos
+//                                       músculos evolui (parte de ritmo da CPPN), mais o cérebro com --brain. Liga o mesmo modo do --fixed-body (sem mutação de
+//                                       corpo, sem imigrantes nem genocídio). Sem --fixed-body, o genoma inicial (a CPPN do ritmo) é sorteado da --seed; com
+//                                       --fixed-body, é o do arquivo. Sem a opção nada muda, bit a bit
 //
 // EVOLUÇÃO INCREMENTAL (docs/PLANO_INCREMENTAL_2026-11-29.md; etapas que começam da população final da anterior). Sem nenhuma destas
 // opções a rodada é a de sempre, bit a bit (mesmos arquivos; o config.txt não ganha linhas). Só AFPO. Detalhes em core/evo/stage.hpp.
@@ -129,6 +135,7 @@
 #include <set>
 #include <string>
 
+#include "body/natureza.hpp"
 #include "evo/neat.hpp"
 #include "evo/stage.hpp"
 #include "io/md5.hpp"
@@ -259,6 +266,7 @@ int main(int argc, char** argv) {
     double wallFrictionScale = 1.0;    // --wall-friction-scale: fator sobre μ no contato de lado com o terreno (1,0 = como sempre)
     std::vector<std::string> trackSets;  // --track-set campo=valor,... (aplicados ao TrackSpec depois do laço)
     std::string brainName, brainMask, fixedBodyPath;  // --brain, --brain-mask, --fixed-body
+    std::string fixedGridArg;                           // --fixed-grid (corpo fixo de grade; vazio = desligado)
     std::string initPopPath;                            // --init-pop (evolução incremental)
     std::string resumePath;                             // --resume (retomada exata a partir de um checkpoint)
     std::set<int> saveStateAt;                          // --save-state-at
@@ -373,6 +381,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--brain-mask")) brainMask = next();
         else if (!std::strcmp(a, "--brain-share")) brainShareOpt = std::atof(next());
         else if (!std::strcmp(a, "--fixed-body")) fixedBodyPath = next();
+        else if (!std::strcmp(a, "--fixed-grid")) fixedGridArg = next();
         else if (!std::strcmp(a, "--init-pop")) initPopPath = next();
         else if (!std::strcmp(a, "--freeze-body")) freezeBodyOpt = true;
         else if (!std::strcmp(a, "--resume")) resumePath = next();
@@ -466,22 +475,58 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--brain-mask e --brain-share precisam de --brain\n");
         return 1;
     }
-    if ((cfg.brainOn || !fixedBodyPath.empty()) && cfg.selection != Selection::Afpo) {
-        std::fprintf(stderr, "--brain e --fixed-body só valem com --selection afpo\n");
+    if ((cfg.brainOn || !fixedBodyPath.empty() || !fixedGridArg.empty()) && cfg.selection != Selection::Afpo) {
+        std::fprintf(stderr, "--brain, --fixed-body e --fixed-grid só valem com --selection afpo\n");
         return 1;
     }
-    std::string fixedBodyMd5;
-    if (!fixedBodyPath.empty()) {
-        std::ifstream ff(fixedBodyPath);
-        std::string text((std::istreambuf_iterator<char>(ff)), std::istreambuf_iterator<char>());
-        if (!ff && text.empty()) { std::fprintf(stderr, "--fixed-body: não abriu %s\n", fixedBodyPath.c_str()); return 1; }
-        const size_t gp = text.find("\"genome\":");
-        if (gp != std::string::npos) text = text.substr(gp + 9);
-        if (!Genome::fromJson(text, cfg.fixedBodyGenome) || cfg.fixedBodyGenome.hasBrain()) {
-            std::fprintf(stderr, "--fixed-body: genoma ilegível, ou já com cérebro, em %s\n", fixedBodyPath.c_str());
-            return 1;
+    std::string fixedBodyMd5, fixedGridMd5;
+    int fixedGridVoxels = 0, fixedGridMuscles = 0, fixedGridRigid = 0;
+    if (!fixedBodyPath.empty() || !fixedGridArg.empty()) {
+        if (!fixedBodyPath.empty()) {
+            std::ifstream ff(fixedBodyPath);
+            std::string text((std::istreambuf_iterator<char>(ff)), std::istreambuf_iterator<char>());
+            if (!ff && text.empty()) { std::fprintf(stderr, "--fixed-body: não abriu %s\n", fixedBodyPath.c_str()); return 1; }
+            const size_t gp = text.find("\"genome\":");
+            if (gp != std::string::npos) text = text.substr(gp + 9);
+            if (!Genome::fromJson(text, cfg.fixedBodyGenome) || cfg.fixedBodyGenome.hasBrain()) {
+                std::fprintf(stderr, "--fixed-body: genoma ilegível, ou já com cérebro, em %s\n", fixedBodyPath.c_str());
+                return 1;
+            }
+            fixedBodyMd5 = Md5::ofFile(fixedBodyPath);
         }
-        fixedBodyMd5 = Md5::ofFile(fixedBodyPath);
+        if (!fixedGridArg.empty()) {
+            // Corpo de GRADE: o desenho (embutido ou arquivo) vai para o cubo --grid e a cadeia de N³ materiais é gravada no genoma.
+            std::string text = natureza::textByName(fixedGridArg);
+            if (text.empty()) {
+                std::ifstream gf(fixedGridArg);
+                text.assign(std::istreambuf_iterator<char>(gf), std::istreambuf_iterator<char>());
+                if (!gf && text.empty()) {
+                    std::fprintf(stderr, "--fixed-grid: '%s' não é um corpo embutido (", fixedGridArg.c_str());
+                    for (const std::string& n : natureza::names()) std::fprintf(stderr, "%s ", n.c_str());
+                    std::fprintf(stderr, ") nem um arquivo legível\n");
+                    return 1;
+                }
+            }
+            VoxelGrid shape;
+            std::string err;
+            if (!natureza::parseGrid(text, shape, &err)) { std::fprintf(stderr, "--fixed-grid %s: %s\n", fixedGridArg.c_str(), err.c_str()); return 1; }
+            const std::string cells = natureza::placeInCube(shape, cfg.body.resolution, &err);
+            if (cells.empty()) { std::fprintf(stderr, "--fixed-grid %s: %s\n", fixedGridArg.c_str(), err.c_str()); return 1; }
+            fixedGridVoxels = shape.countFilled();
+            fixedGridMuscles = shape.count(Material::Muscle);
+            fixedGridRigid = shape.count(Material::Rigid);
+            fixedGridMd5 = Md5::ofText(cells);
+            if (fixedBodyPath.empty()) {
+                // Sem genoma dado: a CPPN do RITMO é sorteada da semente da rodada (fluxo próprio; não gasta o gerador da evolução). Corpo e ritmo
+                // separados (AFPO); a parte de corpo dessa CPPN não vale nada (os materiais vêm da grade) e nunca é mutada (bodyShare = 0).
+                Rng baseRng(cfg.seed, 0x4E41545552455A41ULL /* "NATUREZA" */);
+                InnovationTracker baseTracker;
+                cfg.fixedBodyGenome = Genome::random(baseRng, baseTracker, static_cast<int>(baseRng.below(static_cast<uint32_t>(cfg.initialExtraNodesMax + 1))),
+                                                     cfg.evolveAmplitude, true);
+                stampRunGenes(cfg.fixedBodyGenome, cfg);  // força do músculo fixa da rodada, simetria e queda (como todo genoma da rodada)
+            }
+            cfg.fixedBodyGenome.fixedGrid = cells;
+        }
         cfg.fixedBody = true;
         cfg.mutation.bodyShare = 0.0;      // o corpo nunca muda
         cfg.predationRandom = false;       // sem imigrantes (corpos aleatórios)
@@ -587,6 +632,9 @@ int main(int argc, char** argv) {
                              b.convKernel[2], b.convPool[0], b.convPool[1], b.convPool[2], b.latent, b.columns, b.hidden, b.msgChannels, b.memory, b.period,
                              b.touchScale, b.heightScale, b.speedScale, b.cmHeightScale, b.maskVision, b.maskSenses);
         }
+        if (!fixedGridArg.empty())  // só com --fixed-grid: o config.txt das outras rodadas não muda
+            std::fprintf(c, "fixedGrid=%s\nfixedGridMd5=%s\nfixedGridVoxels=%d\nfixedGridMuscles=%d\nfixedGridRigid=%d\n", fixedGridArg.c_str(),
+                         fixedGridMd5.c_str(), fixedGridVoxels, fixedGridMuscles, fixedGridRigid);
         if (cfg.trackSeedExplicit)  // só com --track-seed: o config.txt das outras rodadas não muda
             std::fprintf(c, "trackSeed=%llu\ntrackGenOffset=%d\n", static_cast<unsigned long long>(cfg.trackSeedBase), cfg.trackGenOffset);
         if (cfg.freezeBody)  // só com --freeze-body

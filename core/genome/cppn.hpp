@@ -159,6 +159,13 @@ public:
     /// em 0 (e a queda do BodySpec, se houver, continua valendo: ver expressBody). No JSON só
     /// aparece quando é diferente de 0, para que genomas sem a opção tenham o JSON de sempre.
     double falloff = 0.0;
+    /// CORPO PRONTO (`--fixed-grid`; docs/DIARIO.md, 02/12 "Natureza"): grade de materiais N×N×N dada de FORA da CPPN (um bicho
+    /// "da natureza" desenhado à mão ou lido de arquivo), gravada NO GENOMA como `falloff` e `bilateral`, para que replays, a confirmação
+    /// na CPU, o inspect e o site (WASM) desenhem o MESMO corpo sem ler o config.txt. N³ caracteres '0' a '3' (Material: vazio, mole,
+    /// rígido, músculo), na ordem do VoxelGrid (índice x + N·(y + N·z), y = 0 é o chão). VAZIA (padrão) = o corpo vem da CPPN, como
+    /// sempre; o JSON só traz a chave quando ela existe, então genomas comuns têm o JSON de sempre, byte a byte. Com a grade, a CPPN
+    /// só desenha a FASE de cada músculo (a parte do ritmo); a presença e os materiais dela não valem (ver expressBody).
+    std::string fixedGrid;
     /// Genoma SEPARADO em corpo e ritmo (ver Part). Mutações e novas ligações respeitam
     /// as partes. false = genomas antigos (uma rede só, sem restrições).
     bool separated = false;
@@ -258,7 +265,9 @@ struct BodySpec {
 };
 
 /// Constrói o corpo: avalia a CPPN em cada célula da grade, mantém a maior
-/// componente conexa e apoia o corpo no chão.
+/// componente conexa e apoia o corpo no chão. Se o genoma traz um CORPO PRONTO
+/// (`Genome::fixedGrid`, opção `--fixed-grid`), os materiais vêm dele e a CPPN só dá a fase
+/// dos músculos (sem maior componente, sem piso de tamanho: a grade é dada).
 VoxelGrid expressBody(const Genome& g, const BodySpec& spec);
 
 /// true se o corpo pode ser simulado: não vazio (já passou pelo piso de tamanho

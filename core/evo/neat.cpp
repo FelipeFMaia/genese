@@ -339,6 +339,7 @@ Genome Evolution::synthesizeOf(const std::vector<const Individual*>& from) const
     g.amplitudeFixed = !from.empty() && from[0]->genome.amplitudeFixed;  // força fixa: continua fixa
     g.bilateral = !from.empty() && from[0]->genome.bilateral;            // simetria: continua
     g.falloff = !from.empty() ? from[0]->genome.falloff : 0.0;           // queda radial: continua
+    if (!from.empty()) g.fixedGrid = from[0]->genome.fixedGrid;          // corpo pronto (--fixed-grid): continua
     if (!from.empty() && from[0]->genome.hasBrain()) {                   // cérebro: mediana elemento a elemento (plano §3.9)
         std::vector<const std::vector<double>*> brains;
         for (const Individual* ind : from) brains.push_back(&ind->genome.brain);

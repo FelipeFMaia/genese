@@ -358,6 +358,7 @@ void Genome::mutateOne(Rng& rng, InnovationTracker& tracker, const MutationRates
 Genome Genome::crossover(const Genome& a, const Genome& b, Rng& rng) {
     Genome child;
     child.separated = a.separated;  // as partes (corpo/ritmo) vêm com os nós de a
+    child.fixedGrid = a.fixedGrid;  // corpo pronto (--fixed-grid): é da rodada, os dois pais têm o mesmo
     child.frequency = rng.chance(0.5) ? a.frequency : b.frequency;
     child.amplitude = rng.chance(0.5) ? a.amplitude : b.amplitude;
     size_t j = 0;
@@ -411,6 +412,9 @@ std::string Genome::toJson() const {
     if (falloff != 0.0) {  // só quando existe: sem queda o JSON é o de sempre, byte a byte
         std::snprintf(buf, sizeof buf, "\"falloff\":%.17g,", falloff);
         s += buf;
+    }
+    if (!fixedGrid.empty()) {  // só com --fixed-grid (corpo pronto): sem ele o JSON é o de sempre, byte a byte
+        s += "\"fixedGrid\":\"" + fixedGrid + "\",";  // só os caracteres '0' a '3': não precisa de escape
     }
     s += "\"nodes\":[";
     for (size_t i = 0; i < nodes.size(); ++i) {
@@ -471,6 +475,11 @@ bool Genome::fromJson(const std::string& js, Genome& out) {
         out.bilateral = std::strtol(js.c_str() + bpos + 12, nullptr, 10) != 0;  // ausente: false
     if (const size_t opos = js.find("\"falloff\":"); opos != std::string::npos && opos < npos)
         out.falloff = std::strtod(js.c_str() + opos + 10, nullptr);  // ausente: 0
+    if (const size_t gpos = js.find("\"fixedGrid\":\""); gpos != std::string::npos && gpos < npos) {
+        const size_t b0 = gpos + 13, b1 = js.find('"', b0);  // ausente: corpo da CPPN
+        if (b1 == std::string::npos) return false;
+        out.fixedGrid = js.substr(b0, b1 - b0);
+    }
     if (const size_t spos = js.find("\"separated\":"); spos != std::string::npos && spos < npos)
         out.separated = std::strtol(js.c_str() + spos + 12, nullptr, 10) != 0;  // ausente: false
     // Nós
@@ -611,7 +620,45 @@ void CppnNetwork::eval(const double* in, double* out) const {
 // -----------------------------------------------------------------------------
 // Do genoma ao corpo
 // -----------------------------------------------------------------------------
+namespace {
+/// Corpo PRONTO (`Genome::fixedGrid`): os materiais vêm da grade gravada no genoma; só a FASE de cada músculo vem da CPPN (a saída
+/// de ritmo), avaliada no centro da célula com as mesmas entradas e a mesma conta de uma CPPN comum (π·tanh(saída)). Não há maior
+/// componente, nem queda ao chão, nem piso de tamanho: a grade é dada e já está apoiada (y = 0). N sai do tamanho da cadeia (N³), não
+/// do BodySpec, para que as ferramentas que passam outro `resolution` desenhem o mesmo bicho. Cadeia malformada: grade vazia
+/// (corpo inviável, o que a sanidade e o log mostram), nunca um corpo diferente em silêncio.
+VoxelGrid expressFixedGrid(const Genome& g) {
+    const std::string& s = g.fixedGrid;
+    int N = 0;
+    while (static_cast<size_t>(N + 1) * (N + 1) * (N + 1) <= s.size()) ++N;
+    if (N < 1 || static_cast<size_t>(N) * N * N != s.size()) return VoxelGrid();
+    for (char ch : s)
+        if (ch < '0' || ch > '3') return VoxelGrid();
+    VoxelGrid grid(N, N, N);
+    CppnNetwork net(g);
+    double in[kNumInputs], out[kNumOutputs];
+    for (int z = 0; z < N; ++z)
+        for (int y = 0; y < N; ++y)
+            for (int x = 0; x < N; ++x) {
+                const Material m = static_cast<Material>(s[static_cast<size_t>(grid.index(x, y, z))] - '0');
+                if (m == Material::Empty) continue;
+                double phase = 0.0;
+                if (m == Material::Muscle) {
+                    in[0] = 2.0 * (x + 0.5) / N - 1.0;
+                    in[1] = 2.0 * (y + 0.5) / N - 1.0;
+                    in[2] = 2.0 * (z + 0.5) / N - 1.0;
+                    in[3] = std::sqrt(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]) / std::sqrt(3.0);
+                    in[4] = 1.0;
+                    net.eval(in, out);
+                    phase = det::PI * det::tanh(out[4]);
+                }
+                grid.set(x, y, z, m, phase);
+            }
+    return grid;
+}
+}  // namespace
+
 VoxelGrid expressBody(const Genome& g, const BodySpec& spec) {
+    if (!g.fixedGrid.empty()) return expressFixedGrid(g);  // corpo pronto (--fixed-grid); sem ele, o caminho de sempre
     // Queda radial efetiva: a do GENOMA, se ele a traz (gravada pela rodada; ver Genome::falloff), senão a do
     // BodySpec (genomas antigos e ferramentas que a recebem por argumento). Com 0 nos dois: sem queda.
     const double falloff = g.falloff != 0.0 ? g.falloff : spec.centerFalloff;
