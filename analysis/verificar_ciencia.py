@@ -23,6 +23,7 @@ _cache = {}
 erros, ok = [], 0
 
 
+# Linhas de um documento de docs/ sem negrito nem crases (com cache), prontas para a conferência dos números.
 def linhas_do_doc(nome):
     if nome not in _cache:
         txt = open(os.path.join(DOCS, nome), encoding='utf-8').read().replace('**', '').replace('`', '')
@@ -64,6 +65,7 @@ def conferir_linha(doc, tokens, extra=(), prefixo=None, rotulo=''):
     erro(f'{rotulo}: não achei {tokens} (+ {list(extra)}) numa mesma linha de {doc}')
 
 
+# Confere que cada texto (ou número) de `textos` aparece em algum lugar do documento.
 def conferir_solto(doc, textos, rotulo=''):
     global ok
     corpo = '\n'.join(linhas_do_doc(doc))
@@ -79,6 +81,7 @@ def numeros_da_estatistica(txt):
     return re.findall(r'[−+]?\d+,\d+', txt)
 
 
+# Confere que todo número decimal citado na frase de estatística do painel aparece no documento-fonte.
 def conferir_estatistica(painel):
     if 'estatistica' not in painel:
         return
@@ -86,6 +89,7 @@ def conferir_estatistica(painel):
     conferir_solto(painel['fonte']['doc'], nums, f'estatística de "{painel["titulo"]}"')
 
 
+# Confere um painel da página (série, barras ou halteres) contra a linha correspondente do documento citado.
 def verificar_painel(p):
     print(f' - {p["titulo"]}')
     doc = p['fonte']['doc']
@@ -114,6 +118,7 @@ def verificar_painel(p):
     conferir_estatistica(p)
 
 
+# Confere um ciencia.json inteiro: destaques, seções, subseções e painéis. Acumula os erros em `erros`.
 def verificar(arq):
     d = json.load(open(arq, encoding='utf-8'))
     print(f'{os.path.relpath(arq, RAIZ)}')

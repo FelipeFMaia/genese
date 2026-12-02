@@ -50,6 +50,8 @@ GENESE_HD inline double bsin(double x) {
     return r + r * r2 * p;
 }
 
+// exp(x) = 2^k · e^r, com k = round(x / ln 2) e r = x − k·ln 2 (|r| ≤ ln2/2), e e^r por polinômio de Taylor;
+// 2^k entra por ldexp (exato). Cópia literal de det::exp; satura em x > 709 e devolve 0 abaixo de −745.
 GENESE_HD inline double bexp(double x) {
     const double LN2 = 0.69314718055994530942;
     if (x > 709.0) x = 709.0;

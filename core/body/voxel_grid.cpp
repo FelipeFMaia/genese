@@ -1,5 +1,11 @@
 // =============================================================================
 // voxel_grid.cpp — Implementação da grade de voxels (ver voxel_grid.hpp)
+// -----------------------------------------------------------------------------
+// A grade guarda, por célula, um material (vazio, mole, rígido, músculo) e uma fase (só
+// importa nos músculos). Aqui estão as operações sobre o corpo inteiro: manter só a maior
+// componente conexa, apoiar no chão, medir simetria, comparar e gerar hashes (silhueta e
+// corpo completo), girar 90°. Todas as varreduras seguem o índice linear (x mais rápido),
+// uma ordem fixa: o resultado não depende de nada além do conteúdo da grade (determinismo).
 // =============================================================================
 #include "voxel_grid.hpp"
 
@@ -8,20 +14,28 @@
 
 namespace genese {
 
+// Cria uma grade nx × ny × nz vazia: todos os voxels Empty e fase 0. O índice linear é
+// x + nx·(y + ny·z) (x varia mais rápido); toda varredura do projeto segue essa ordem,
+// o que torna os resultados determinísticos.
 VoxelGrid::VoxelGrid(int nx, int ny, int nz)
     : nx_(nx), ny_(ny), nz_(nz),
       mat_(static_cast<size_t>(nx) * ny * nz, Material::Empty),
       phase_(static_cast<size_t>(nx) * ny * nz, 0.0) {}
 
+// Conta os voxels de qualquer material diferente de Empty (o "volume" do corpo em voxels).
 int VoxelGrid::countFilled() const {
     return static_cast<int>(std::count_if(mat_.begin(), mat_.end(),
                                           [](Material m) { return m != Material::Empty; }));
 }
 
+// Conta os voxels de UM material (usado para a fração de músculo/osso/mole do corpo).
 int VoxelGrid::count(Material m) const {
     return static_cast<int>(std::count(mat_.begin(), mat_.end(), m));
 }
 
+// Rotulagem de componentes conexas por busca em profundidade (DFS) com pilha explícita,
+// vizinhança de FACE (6 vizinhos). Fica só a maior componente; o desempate é a primeira
+// achada na varredura em índice crescente. Complexidade O(N³) no tamanho da grade.
 int VoxelGrid::keepLargestComponent() {
     const int n = size();
     // label[i] = id da componente do voxel i (-1 = vazio ou ainda não visitado)
@@ -72,6 +86,8 @@ int VoxelGrid::keepLargestComponent() {
     return removed;
 }
 
+// Acha a menor camada y ocupada e desce o corpo todo até ela virar y = 0. Preserva materiais
+// e fases; a criatura nasce apoiada no chão (PROJETO_TECNICO §5).
 void VoxelGrid::dropToFloor() {
     // Acha a camada y mais baixa com algum voxel.
     int minY = ny_;
@@ -97,6 +113,9 @@ void VoxelGrid::dropToFloor() {
             }
 }
 
+// Simetria bilateral: para cada voxel ocupado, olha o espelho dele pelo centro da caixa envolvente
+// (em x e em z, separadamente) e conta quantos têm o MESMO material; devolve o melhor dos dois
+// eixos ÷ total de voxels. Só índices inteiros: sem erro de arredondamento.
 double VoxelGrid::bilateralSymmetry() const {
     int minX = nx_, maxX = -1, minZ = nz_, maxZ = -1, total = 0;
     for (int z = 0; z < nz_; ++z)
@@ -121,6 +140,8 @@ double VoxelGrid::bilateralSymmetry() const {
     return static_cast<double>(std::max(matchX, matchZ)) / total;
 }
 
+// Igualdade exata entre duas criaturas: tamanho, material de cada voxel e, SÓ nos músculos, a fase
+// (o double inteiro, sem tolerância). Fase de osso/mole não age na física e por isso não conta.
 bool VoxelGrid::sameAs(const VoxelGrid& o) const {
     if (nx_ != o.nx_ || ny_ != o.ny_ || nz_ != o.nz_) return false;
     for (size_t i = 0; i < mat_.size(); ++i) {
@@ -136,6 +157,8 @@ inline void fnvByte(uint64_t& h, uint8_t b) { h ^= b; h *= 1099511628211ULL; }
 inline void fnvWord(uint64_t& h, uint64_t w) { for (int k = 0; k < 8; ++k) fnvByte(h, static_cast<uint8_t>(w >> (8 * k))); }
 }  // namespace
 
+// Hash FNV-1a (Fowler–Noll–Vo, 64 bits) da silhueta: o tamanho da grade e um byte 0/1 por célula
+// (vazia ou não). Dois corpos com a mesma forma e materiais diferentes colidem de propósito.
 uint64_t VoxelGrid::silhouetteHash() const {
     uint64_t h = 14695981039346656037ULL;
     fnvWord(h, static_cast<uint64_t>(nx_)); fnvWord(h, static_cast<uint64_t>(ny_)); fnvWord(h, static_cast<uint64_t>(nz_));
@@ -143,6 +166,8 @@ uint64_t VoxelGrid::silhouetteHash() const {
     return h;
 }
 
+// Hash FNV-1a do corpo completo: tamanho, material de cada célula e, nos músculos, os 64 bits exatos
+// da fase (std::memcpy para evitar comportamento indefinido na reinterpretação do double).
 uint64_t VoxelGrid::bodyHash() const {
     uint64_t h = 14695981039346656037ULL;
     fnvWord(h, static_cast<uint64_t>(nx_)); fnvWord(h, static_cast<uint64_t>(ny_)); fnvWord(h, static_cast<uint64_t>(nz_));
@@ -157,6 +182,8 @@ uint64_t VoxelGrid::bodyHash() const {
     return h;
 }
 
+// Giro de 90° em torno de y: (x, y, z) → (z, y, nx−1−x), na grade nz × ny × nx. Só reordena células;
+// materiais e fases passam intactos.
 VoxelGrid VoxelGrid::rotatedY90() const {
     VoxelGrid out(nz_, ny_, nx_);
     for (int z = 0; z < nz_; ++z)
@@ -168,6 +195,8 @@ VoxelGrid VoxelGrid::rotatedY90() const {
     return out;
 }
 
+// Compara só a OCUPAÇÃO (vazio × cheio) célula a célula e divide pelo total de células da grade.
+// Grades de tamanhos diferentes (ou vazias) devolvem 1,0 ("totalmente diferentes").
 double VoxelGrid::occupancyChangedFraction(const VoxelGrid& a, const VoxelGrid& b) {
     if (a.nx_ != b.nx_ || a.ny_ != b.ny_ || a.nz_ != b.nz_ || a.mat_.empty()) return 1.0;
     int diff = 0;

@@ -28,6 +28,8 @@
 
 using namespace genese;
 
+// Reavalia uma elite NA CPU, com gravação, e escreve o replay JSON para o visualizador (título e legenda com
+// voxels, % de músculo, força, pés, distância e retidão). Os replays do site saem sempre da CPU em double.
 static void writeEliteReplay(const Elite& e, const EvoConfig& cfg, const std::string& dir, const std::string& name) {
     const VoxelGrid grid = expressBody(e.ind.genome, cfg.body);
     if (grid.countFilled() == 0) return;
@@ -45,6 +47,8 @@ static void writeEliteReplay(const Elite& e, const EvoConfig& cfg, const std::st
                     body, rec, r);
 }
 
+// Ponto de entrada: lê as opções, monta o MapElitesConfig, roda o MAP-Elites (CPU ou GPU) imprimindo o progresso a
+// cada lote, grava runs/<nome>/log.csv e archive.json e os replays das elites no visualizador.
 int main(int argc, char** argv) {
     MapElitesConfig cfg;
     std::string name = "zoo", runsDir = "runs", viewerDir = "web/viewer/data", worldName = "plains";

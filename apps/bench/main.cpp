@@ -39,6 +39,8 @@ static VoxelGrid randomBody(int n, double fill, Rng& rng) {
     return g;
 }
 
+// Ponto de entrada: para cada tamanho de grade, gera corpos aleatórios, mede o tempo de uma avaliação em uma thread e a
+// vazão com todas as threads, e imprime a estimativa de avaliações por hora.
 int main(int argc, char** argv) {
     std::vector<int> sizes = {8, 10};
     double seconds = 10.0;

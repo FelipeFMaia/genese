@@ -20,6 +20,8 @@
 
 using namespace genese;
 
+// Ponto de entrada: reavalia as elites de um archive.json (em paralelo) com todas as métricas e escreve a tabela CSV;
+// com --replay, só grava o replay JSON da casa escolhida para o visualizador.
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "uso: genese-inspect archive.json [--duration T] [--out f.csv]\n"); return 1; }
     std::string path = argv[1], out, replayName, viewerDir = "web/viewer/data";

@@ -1,5 +1,14 @@
 // =============================================================================
 // gpu_eval.cu — Avaliação de criaturas na GPU (ver gpu_eval.hpp)
+// -----------------------------------------------------------------------------
+// Fluxo de evaluateImpl: (1) na CPU, expressa o corpo de cada indivíduo e separa os inviáveis
+// (resolvidos sem simular); (2) em lotes de até 256 criaturas, simulateChunk exporta a topologia
+// de cada uma, monta o DeviceBatch, lança o kernel stepFrameGatherKernel quadro a quadro
+// (e o kernel do cérebro, se houver) e lê de volta posições, flags e métricas; (3) converte
+// tudo em EvalResult com as MESMAS regras de evaluate.cpp. Se qualquer chamada CUDA falhar, a
+// função devolve false sem marcar ninguém como avaliado e a evolução usa a CPU; a GPU nunca
+// simula em silêncio algo diferente da CPU (cérebros de formatos diferentes no lote, por
+// exemplo, são recusados). Em float: a nota difere da CPU em ~1% (ver gpu_eval.hpp).
 // =============================================================================
 #include <stdexcept>
 
@@ -25,6 +34,8 @@ namespace genese::gpu {
 using genese_gpu::Common;
 using genese_gpu::DeviceBatch;
 
+// true se há GPU CUDA utilizável. Liga a espera BLOQUEANTE (a thread da CPU dorme enquanto a GPU trabalha) e
+// devolve o nome da placa em `info`. Ver o contrato em gpu_eval.hpp.
 bool available(std::string* info) {
     // Espera BLOQUEANTE: enquanto a GPU trabalha, a thread da CPU dorme em vez de girar
     // num laço (medido: sem isto, a espera ocupava um núcleo inteiro à toa). Precisa
@@ -284,10 +295,12 @@ bool evaluateImpl(std::vector<Individual*>& todo, const EvoConfig& cfg, const st
 }
 }  // namespace
 
+// Avaliação em lote com o terreno único da configuração (chão plano ou a pista de cfg.world).
 bool evaluateIndividuals(std::vector<Individual*>& todo, const EvoConfig& cfg) {
     return evaluateImpl(todo, cfg, nullptr);
 }
 
+// Avaliação em lote com UM terreno por indivíduo (uma pista sorteada por geração no modo terreno cego).
 bool evaluateIndividualsOnTracks(std::vector<Individual*>& todo, const EvoConfig& cfg,
                                  const std::vector<const Terrain*>& terrains) {
     return evaluateImpl(todo, cfg, &terrains);

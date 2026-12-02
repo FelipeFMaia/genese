@@ -1,5 +1,16 @@
 // =============================================================================
 // brain.cpp — O cérebro em execução e as operações sobre os genes (ver brain.hpp)
+// -----------------------------------------------------------------------------
+// O cérebro é o controle de NÍVEL 2 (PROJETO_TECNICO §7): uma rede pequena com pesos
+// COMPARTILHADOS por todos os voxels, que lê sentidos (tato, estiramento, velocidade,
+// altura, equilíbrio, rumo, visão do terreno à frente), conversa com os vizinhos de face
+// por mensagens e devolve, para cada músculo, um desvio δ na fase do ritmo.
+//   • BrainRuntime::think: uma decisão (a cada `period` quadros). A matemática vem de
+//     brain_math.hpp, a MESMA que o kernel da GPU executa (gpu/brain_gpu.cuh).
+//   • brainInit / brainMutate / brainRelease / brainMedian: as operações do algoritmo
+//     evolutivo sobre os pesos (sorteio, mutação, liberação de sentidos entre etapas
+//     da evolução incremental e consenso da predação por síntese).
+// Determinismo: soma em ordem fixa, sem libm (det::exp/det::log) e PCG32 com fluxo próprio.
 // =============================================================================
 #include "brain.hpp"
 
@@ -10,6 +21,9 @@
 
 namespace genese {
 
+// Monta o cérebro em execução de UM bicho: guarda os pesos e a topologia estática e PRÉ-ALOCA todos os
+// buffers (estado de mensagens em 2 cópias, δ antigo e novo por músculo, faixa de visão, áreas de trabalho),
+// para que think() nunca aloque memória (regra do laço de simulação).
 BrainRuntime::BrainRuntime(const BrainSpec& spec, std::vector<double> weights, BrainStatic st, double frequency)
     : spec_(spec), off_(spec.offsets()), w_(std::move(weights)), st_(std::move(st)), freq_(frequency) {
     const size_t stride = static_cast<size_t>(spec_.stateStride());
@@ -23,6 +37,7 @@ BrainRuntime::BrainRuntime(const BrainSpec& spec, std::vector<double> weights, B
     gAll_.assign(spec_.numGlobals(), 0.0);
 }
 
+// Converte o δ por MÚSCULO em δ por VOXEL (0 nos voxels que não são músculo); só para o visualizador.
 std::vector<double> BrainRuntime::deltaPerVoxel() const {
     std::vector<double> d(st_.nv, 0.0);
     for (int v = 0; v < st_.nv; ++v)
@@ -30,6 +45,11 @@ std::vector<double> BrainRuntime::deltaPerVoxel() const {
     return d;
 }
 
+// Uma DECISÃO do cérebro (a cada `period` quadros): (1) reduções de ordem fixa e referencial do corpo;
+// (2) faixa de visão e rede de visão, uma vez por bicho; (3) a MLP de cada voxel, em ordem crescente,
+// lendo as mensagens que os vizinhos de face escreveram na decisão ANTERIOR (buffer duplo, por isso
+// a ordem dos voxels não importa) e escrevendo as novas + o desvio de fase δ dos músculos (2·z).
+// O mesmo cálculo roda na GPU (gpu/brain_gpu.cuh), com as mesmas funções de brain_math.hpp.
 void BrainRuntime::think(const SoftBody& body, const Terrain* terrain) {
     const TerrainHeight H{terrain};
     const std::vector<Vec3>& x = body.positions();
@@ -98,6 +118,8 @@ void brainInit(const BrainSpec& spec, std::vector<double>& w, uint64_t runSeed, 
     }
 }
 
+// Mutação do cérebro: soma ruído gaussiano em TODOS os pesos, com um σ por chamada sorteado
+// log-uniforme em [0,01; 0,3] e escalado por √(3/fan_in) de cada camada. Só det::log/det::exp (libm proibida).
 void brainMutate(const BrainSpec& spec, std::vector<double>& w, Rng& rng) {
     const BrainLayout L = spec.layout();
     // σ log-uniforme em [0,01; 0,3]: alguns filhos ajustam fino, outros saltam (cobre a incerteza sobre o σ certo).
@@ -110,6 +132,8 @@ void brainMutate(const BrainSpec& spec, std::vector<double>& w, Rng& rng) {
     }
 }
 
+// Liberação de sentidos na troca de etapa da evolução incremental: ver o contrato em brain.hpp.
+// As colunas das entradas liberadas começam em zero exato, então a nota não muda no instante da troca.
 std::string brainRelease(const BrainSpec& from, const BrainSpec& to, std::vector<double>& w, uint64_t runSeed, uint64_t streamId) {
     BrainSpec a = from, b = to;  // o formato (tamanhos, escalas, período) tem de ser o mesmo; só as máscaras podem mudar
     a.maskVision = b.maskVision = 0;
@@ -145,6 +169,8 @@ std::string brainRelease(const BrainSpec& from, const BrainSpec& to, std::vector
     return "";
 }
 
+// Mediana elemento a elemento (nº par: média dos dois centrais), para a predação por síntese. Ordena cada
+// coluna com std::sort; o vetor ordenado é único, então o resultado não depende da ordem de entrada dos pesos iguais.
 std::vector<double> brainMedian(const std::vector<const std::vector<double>*>& brains) {
     std::vector<double> out;
     if (brains.empty()) return out;

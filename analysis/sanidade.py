@@ -39,6 +39,7 @@ class Relatorio:
     def __init__(self, quieto):
         self.linhas, self.pior, self.quieto = [], OK, quieto
 
+    # Registra o resultado de uma verificação e guarda o pior nível visto (OK < AVISO < FALHA).
     def add(self, nivel, nome, msg):
         self.pior = max(self.pior, nivel)
         if nivel > OK or not self.quieto:
@@ -78,6 +79,7 @@ def ler_log(d):
     return rows, None
 
 
+# Converte para float, devolvendo `padrao` se o texto estiver vazio ou ilegível.
 def f(x, padrao=0.0):
     try:
         return float(x)
@@ -100,6 +102,7 @@ def processo_vivo(nome):
     return r.returncode == 0
 
 
+# md5 de um arquivo, lido em blocos de 1 MiB (proveniência do executável congelado).
 def md5_arquivo(p):
     h = hashlib.md5()
     with open(p, "rb") as fh:
@@ -169,6 +172,8 @@ def colunas_liberadas(b, de, para):
     return idx, reinit, visao
 
 
+# As verificações S1 a S10 próprias da evolução incremental (origem, corpos travados, transição de cérebro, pistas
+# pareadas, identidade na partida). Só é chamada quando o config.txt traz as chaves de etapa.
 def verificar_etapa(rel, d, cfg, rows, snaps, pop, controle):
     """S1 a S10 (plano da evolução incremental §6). Só é chamada quando o config.txt tem as chaves de etapa."""
     from_init = "initPop" in cfg
@@ -378,6 +383,9 @@ def verificar_etapa(rel, d, cfg, rows, snaps, pop, controle):
                 break
 
 
+# Verificações de sanidade de UMA pasta de rodada (só leitura): config.txt, log.csv, linhagem, populações salvas,
+# proveniência do executável (md5 conferido), taxas de inválidas e, nas etapas incrementais, verificar_etapa (S1 a S10).
+# Devolve o Relatorio, cujo pior nível (OK < AVISO < FALHA) vira o código de saída em main().
 def verificar(d, controle=None, md5file=None, quieto=False):
     rel = Relatorio(quieto)
     nome = os.path.basename(os.path.normpath(d))
@@ -553,6 +561,7 @@ def verificar(d, controle=None, md5file=None, quieto=False):
     return rel
 
 
+# Linha de comando: imprime o pior nível e as linhas do relatório; o código de saída é o nível (0 OK, 1 AVISO, 2 FALHA).
 def main():
     ap = argparse.ArgumentParser(description="Sanidade de uma rodada (só leitura).")
     ap.add_argument("rodada")

@@ -26,6 +26,8 @@ public:
     /// semente geram sequências diferentes; útil para uma sequência por thread).
     explicit Rng(uint64_t seed = 42u, uint64_t stream = 54u) { reseed(seed, stream); }
 
+    // Inicialização do PCG32 (O'Neill 2014, pcg32_srandom): zera o estado, avança uma vez, soma a semente e avança
+    // de novo. Mesma semente e mesmo fluxo ⇒ a MESMA sequência em qualquer máquina (o gerador só usa inteiros).
     void reseed(uint64_t seed, uint64_t stream = 54u) {
         state_ = 0u;
         inc_ = (stream << 1u) | 1u;  // o incremento precisa ser ímpar

@@ -53,6 +53,7 @@ double numberField(const std::string& head, const std::string& key, double def) 
     return std::strtod(head.c_str() + p + k.size(), nullptr);
 }
 
+// Lê o config.txt de uma rodada (linhas chave=valor) num mapa de texto.
 std::map<std::string, std::string> readConfig(const std::string& path) {
     std::map<std::string, std::string> m;
     std::ifstream f(path);
@@ -114,6 +115,8 @@ double shellFraction(const VoxelGrid& v) {
 
 }  // namespace
 
+// Para cada geração pedida, lê a população salva, expressa cada corpo (e a versão SEM a descida ao chão, conferida
+// contra expressBody) e imprime uma linha CSV com forma, ocupação e casca; nada é simulado.
 int main(int argc, char** argv) {
     if (argc < 3) { std::fprintf(stderr, "uso: forma_ocupacao runs/<rodada> g1,g2,...|fim\n"); return 1; }
     const std::string run = argv[1];

@@ -92,6 +92,8 @@ inline i64 cross2(i64 ox, i64 oy, i64 ax, i64 ay, i64 bx, i64 by) { return (ax -
 
 }  // namespace
 
+// Implementa os 4 passos descritos no topo do arquivo e devolve 6 × o volume do casco convexo,
+// como inteiro exato. Soma de |det| dos tetraedros (O, triângulo da face), com O = um vértice do casco.
 long long convexHullVolume6(const VoxelGrid& g) {
     if (g.countFilled() == 0) return 0;
     const std::vector<P3> P = candidateCorners(g);
@@ -164,6 +166,8 @@ long long convexHullVolume6(const VoxelGrid& g) {
     return vol6;
 }
 
+// Ramificação = 1 − V ÷ V_casco. Usa 6V ÷ 6V_casco, a razão de dois inteiros exatos: um corpo
+// convexo dá 0; quanto mais pernas e reentrâncias, mais perto de 1.
 double branching(const VoxelGrid& g) {
     const int v = g.countFilled();
     if (v == 0) return 0.0;
@@ -186,6 +190,7 @@ void boundingExtents(const VoxelGrid& g, int ext[3]) {
 }
 }  // namespace
 
+// Altura (eixo y, "para cima") dividida pelo maior lado horizontal da caixa envolvente.
 double heightOverLength(const VoxelGrid& g) {
     int e[3];
     boundingExtents(g, e);
@@ -193,6 +198,8 @@ double heightOverLength(const VoxelGrid& g) {
     return static_cast<double>(e[1]) / static_cast<double>(std::max(e[0], e[2]));  // y é "para cima"
 }
 
+// Preenche a ficha de forma de uma vez (caixa envolvente, casco, ramificação, altura ÷ comprimento).
+// Grade vazia: tudo zero.
 ShapeStats measure(const VoxelGrid& g) {
     ShapeStats s;
     s.voxels = g.countFilled();

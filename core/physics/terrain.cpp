@@ -1,5 +1,10 @@
 // =============================================================================
 // terrain.cpp — Gerador de pistas e utilitários do perfil de altura (ver terrain.hpp)
+// -----------------------------------------------------------------------------
+// O terreno é um perfil de altura H(x) em células de 5 cm (igual em toda a largura): degraus,
+// cercas, buracos e lombadas sorteados por uma semente PCG32 (mesma semente = mesma pista no
+// nativo, na GPU e no WASM), mais as pistas feitas à mão da calibração. Especificação em
+// docs/ESPEC_TERRENO.md; o contato do corpo com o perfil está em SoftBody::solveTerrain.
 // =============================================================================
 #include "terrain.hpp"
 
@@ -10,6 +15,7 @@
 
 namespace genese {
 
+// Nome do obstáculo em português, usado no JSON e nas fichas.
 const char* obstacleName(Obstacle::Kind k) {
     switch (k) {
         case Obstacle::Kind::Step: return "degrau";
@@ -20,6 +26,8 @@ const char* obstacleName(Obstacle::Kind k) {
     return "?";
 }
 
+// Índice da célula (de largura `cell`, a partir de x0) que contém a coordenada x. A borda esquerda pertence à
+// célula da direita.
 long Terrain::cellOf(double x) const {
     // floor é uma operação exata (não depende da libm; ver core/math/detmath.hpp).
     return static_cast<long>(std::floor((x - x0) / cell));
@@ -35,6 +43,9 @@ long cellsFor(double len, double cell) {
 
 }  // namespace
 
+// Terreno plano (H ≡ 0) com o mesmo tamanho de uma pista sorteada: serve ao teste de que o contato com
+// terreno reproduz o chão plano antigo e ao braço de controle TR0 (`--track-spec flat`: mesma máquina, sem
+// obstáculos). Com `mirror`, é simétrico em torno de x = 0.
 Terrain makeFlat(const TrackSpec& spec) {
     Terrain t;
     if (spec.mirror) {
@@ -51,6 +62,9 @@ Terrain makeFlat(const TrackSpec& spec) {
     return t;
 }
 
+// Sorteia a pista de obstáculos de uma semente (degraus, cercas, buracos e lombadas, com tamanhos nas faixas
+// do TrackSpec; a dificuldade cresce com x). O gerador é o PCG32, então a mesma semente dá a MESMA pista no
+// nativo, na GPU e no WASM. Com `mirror`, o lado negativo é o espelho exato do positivo.
 Terrain makeTrack(uint64_t seed, const TrackSpec& spec) {
     if (spec.mirror) {
         // Pista espelhada: sorteia a pista COMUM (mesma semente, mesma sequência do gerador: o lado positivo é igual ao da pista
@@ -148,6 +162,7 @@ Terrain makeTrack(uint64_t seed, const TrackSpec& spec) {
     return t;
 }
 
+// Pista com UM obstáculo de tamanho dado, na largada (calibração dos obstáculos, docs/PLANO_TERRENO_2026-11-22.md).
 Terrain makeSingleObstacle(Obstacle::Kind kind, double size, const TrackSpec& specIn) {
     TrackSpec spec = specIn;
     spec.mirror = false;  // a calibração mede um obstáculo, no sentido +x
@@ -192,6 +207,8 @@ Terrain makeSingleObstacle(Obstacle::Kind kind, double size, const TrackSpec& sp
     return t;
 }
 
+// Poço para o teste de fuga: chão plano com um buraco entre x = −halfWidth e +halfWidth; o corpo começa no centro
+// e cai. Se escalar a parede, o "exploit" fica visível (genese-trackcal, etapa da parede).
 Terrain makePit(double halfWidth, double depth, const TrackSpec& specIn) {
     TrackSpec spec = specIn;
     spec.mirror = false;
@@ -208,6 +225,7 @@ Terrain makePit(double halfWidth, double depth, const TrackSpec& specIn) {
     return t;
 }
 
+// Serializa a pista (perfil de altura e lista de obstáculos) para o visualizador e o site.
 std::string terrainToJson(const Terrain& t) {
     std::string s;
     char buf[160];

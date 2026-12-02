@@ -167,6 +167,7 @@ EvoConfig configFrom(const std::map<std::string, std::string>& c, int K) {
     return cfg;
 }
 
+// Divide um texto em campos separados por `sep` (lista de opções da linha de comando).
 std::vector<std::string> splitCsv(const std::string& s, char sep = ',') {
     std::vector<std::string> v;
     std::stringstream ss(s);
@@ -177,6 +178,8 @@ std::vector<std::string> splitCsv(const std::string& s, char sep = ',') {
 
 }  // namespace
 
+// Ponto de entrada: para cada rodada pedida, lê o config.txt, reavalia na CPU as populações salvas com K notas por
+// indivíduo (Evolution::robustNotes) e grava os CSVs da régua S2 e S3; retomável e com `nice`.
 int main(int argc, char** argv) {
     std::vector<std::string> runs;
     int K = 10, threads = 2, niceVal = 10, limit = -1, topN = -1;

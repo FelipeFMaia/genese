@@ -24,6 +24,9 @@ import argparse, csv, json, os
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+# Monta a trilha que a abertura do site anima: os recordistas de uma rodada (best.jsonl) que melhoram ≥ 25% sobre o
+# marco anterior (mais o primeiro e o último) e a cadeia direta de pais do campeão final, lida de lineage.csv.
+# Grava web/data/trilha_*.json.
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--rodada', default='LG_lim_s17')

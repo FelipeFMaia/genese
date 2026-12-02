@@ -1,5 +1,17 @@
 // =============================================================================
 // neat.cpp — Implementação do algoritmo evolutivo (ver neat.hpp)
+// -----------------------------------------------------------------------------
+// Dois modos de seleção sobre o mesmo genoma CPPN-NEAT (PROJETO_TECNICO §8):
+//   • AG clássico (`Evolution::run`): especiação por distância de compatibilidade, fitness
+//     compartilhado, elitismo por espécie, torneio dentro da espécie, reprodução por cruzamento
+//     e mutação (Stanley & Miikkulainen 2002), mais os operadores do professor (mutação variável,
+//     predação randômica, predação por síntese e genocídio), todos ligáveis um a um;
+//   • AFPO com proteção do estreante (`Evolution::runAfpo`): μ pais → filhos (+ imigrante) →
+//     seleção por frentes de Pareto em distância ↑, idade ↓ e energia ↓. É o modo das campanhas.
+// Também estão aqui: a avaliação em CPU/GPU (`evaluateAll`), as notas robustas do recorde, o
+// checkpoint com retomada exata (`saveState`/`loadState`) e o portão de identidade da evolução
+// incremental. Determinismo: um único PCG32 com semente explícita, só std::map (nunca
+// unordered_map) e desempates fixos; as simulações em threads não compartilham estado.
 // =============================================================================
 #include "neat.hpp"
 
@@ -32,6 +44,9 @@ void stampRunGenes(Genome& g, const EvoConfig& cfg) {
     g.amplitudeFixed = true;
 }
 
+// Avalia UM indivíduo na CPU, em double: expressa o corpo a partir do genoma, conta voxels por material,
+// e simula (makeCreature + evaluateCreature). Corpo vazio ou sem músculo: nota 0, sem simular. Não toca em
+// estado compartilhado, por isso pode rodar em várias threads sem mudar o resultado.
 void Evolution::evaluateOne(Individual& ind, const EvoConfig& cfg) {
     const VoxelGrid grid = expressBody(ind.genome, cfg.body);
     ind.voxels = grid.countFilled();
@@ -49,6 +64,9 @@ void Evolution::evaluateOne(Individual& ind, const EvoConfig& cfg) {
     ind.metrics = r;
 }
 
+// Desconta da nota os custos de tamanho e de material do AG clássico:
+// nota × (1 − (C_tam·voxels + c_m·músculos + c_s·moles + c_r·ossos) ÷ N³), com piso em 0
+// (Cheney et al. 2013 para o custo de tamanho). No AFPO a energia é um objetivo à parte e nada é descontado.
 void Evolution::applyCosts(Individual& ind, const EvoConfig& cfg) {
     // No AFPO, a energia é um OBJETIVO separado (não desconta da nota): ver runAfpo.
     if (cfg.selection == Selection::Afpo) return;
@@ -133,6 +151,9 @@ void Evolution::countTrackSims(const std::vector<Individual*>& todo) {
     }
 }
 
+// Avalia uma lista de indivíduos: tenta o avaliador em lote (GPU) e, se ele não existir, recusar ou falhar,
+// cai para a CPU (uma simulação por thread, sem estado compartilhado). Em seguida aplica os custos e conta
+// as avaliações gastas (o orçamento do experimento).
 void Evolution::evaluateAll(std::vector<Individual*>& todo) {
     // Avaliador em lote (GPU), se houver. Se ele falhar, segue para a CPU abaixo.
     if (cfg_.batchEvaluator && !todo.empty() && cfg_.batchEvaluator(todo, cfg_)) {
@@ -245,6 +266,9 @@ std::vector<double> Evolution::validateOnTracks(const Individual& ind) {
     return notes;
 }
 
+// Sorteia um indivíduo aleatório VIÁVEL (corpo com tamanho mínimo e músculo). Serve para a população inicial,
+// os imigrantes do AFPO (a "predação randômica") e o genocídio. O cérebro inicial, se houver, vem de um fluxo
+// PCG32 separado, para não consumir números do gerador principal.
 Individual Evolution::makeRandom() {
     Individual ind;
     // Sorteia até o corpo ser viável (piso de tamanho e pelo menos um músculo),
@@ -261,6 +285,7 @@ Individual Evolution::makeRandom() {
     return ind;
 }
 
+// O indivíduo de maior nota da população atual (empate: o primeiro na ordem do vetor).
 const Individual& Evolution::best() const {
     return *std::max_element(pop_.begin(), pop_.end(),
                              [](const Individual& a, const Individual& b) { return a.fitness < b.fitness; });
@@ -298,6 +323,9 @@ Genome Evolution::synthesize() const {
     return g;
 }
 
+// Calcula o genoma de consenso de um conjunto de indivíduos (a adaptação ao NEAT da predação por síntese; ver
+// o bloco acima): para cada gene de conexão (por nº de inovação) conta a presença, os votos de "habilitado"
+// e os pesos; para cada nó oculto, o voto da ativação. Só std::map (ordem de iteração fixa), nada de unordered_map.
 Genome Evolution::synthesizeOf(const std::vector<const Individual*>& from) const {
     struct Tally { int in = 0, out = 0, count = 0, enabledVotes = 0; std::vector<double> weights; };
     std::map<int, Tally> genes;                              // inovação → contagem
@@ -422,6 +450,10 @@ void Evolution::applyOperators(GenerationStats& st) {
 // -----------------------------------------------------------------------------
 // Especiação
 // -----------------------------------------------------------------------------
+// Especiação (Stanley & Miikkulainen 2002, seção 3.3): cada indivíduo entra na PRIMEIRA espécie cujo representante
+// está a uma distância de compatibilidade (Genome::distance) menor que o limiar; se nenhuma serve, funda uma espécie
+// nova. O limiar se adapta (±10% por geração) para manter perto de `targetSpecies` espécies; o representante de
+// cada espécie passa a ser o seu melhor membro atual.
 void Evolution::speciate() {
     for (Species& s : species_) s.members.clear();
     for (size_t i = 0; i < pop_.size(); ++i) {
@@ -454,6 +486,11 @@ void Evolution::speciate() {
 // -----------------------------------------------------------------------------
 // Reprodução
 // -----------------------------------------------------------------------------
+// Gera a próxima geração do AG clássico (NEAT): extingue as espécies estagnadas (as 2 melhores sempre ficam);
+// calcula a "força" de cada espécie como a média de nota dos membros (fitness compartilhado: uma espécie grande não
+// domina só por ter muitos membros, 2002 §3.3) e reparte os filhos em proporção a ela. Dentro da espécie, o campeão passa
+// intacto (elitismo) e os demais filhos nascem por cruzamento (probabilidade `crossoverProb`) ou só por mutação, com os
+// pais escolhidos por torneio de `tournamentSize` entre os `survivalFraction` melhores da espécie.
 void Evolution::reproduce() {
     // Extinção de espécies estagnadas (as 2 melhores sempre ficam).
     std::vector<int> rank(species_.size());
@@ -618,6 +655,8 @@ namespace {
 /// Objetivos do AFPO de um indivíduo: inválido = pior distância possível.
 struct Obj { double dist; int age; double energy; int id; };
 
+// Dominância de Pareto (Deb et al. 2002, NSGA-II): a domina b se é pelo menos tão bom nos três objetivos
+// (distância ↑, idade ↓, energia ↓) e estritamente melhor em ao menos um.
 bool dominates(const Obj& a, const Obj& b) {
     const bool geq = a.dist >= b.dist && a.age <= b.age && a.energy <= b.energy;
     const bool better = a.dist > b.dist || a.age < b.age || a.energy < b.energy;
@@ -648,6 +687,8 @@ std::vector<int> paretoSelect(const std::vector<Obj>& o, int mu, int* frontSize)
         }
         if (first && frontSize) *frontSize = static_cast<int>(front.size());
         first = false;
+        // Dentro da frente, a ordem de preferência é: maior distância, depois mais jovem, depois id maior (mais novo).
+        // Os desempates fixos tornam a seleção independente de qualquer ordem de memória.
         std::sort(front.begin(), front.end(), [&](int a, int b) {
             if (o[a].dist != o[b].dist) return o[a].dist > o[b].dist;
             if (o[a].age != o[b].age) return o[a].age < o[b].age;
@@ -688,6 +729,8 @@ std::string individualLine(const char* tag, const Individual& i) {
     return t;
 }
 
+// Inverso de individualLine: lê uma linha do checkpoint (27 campos separados por tab) e refaz o indivíduo.
+// Os doubles estão em hexadecimal exato, então a retomada é idêntica bit a bit. Devolve false se o formato não bate.
 bool parseIndividual(const std::string& line, Individual& i) {
     std::vector<std::string> f;
     size_t a = 0;
@@ -713,6 +756,8 @@ bool parseIndividual(const std::string& line, Individual& i) {
 
 }  // namespace
 
+// Grava o checkpoint completo (gerador PCG32, rastreador de inovações, contadores, população e recorde) num
+// arquivo temporário e o RENOMEIA no fim: um corte de energia no meio da escrita nunca deixa checkpoint pela metade.
 bool Evolution::saveState(const std::string& path, std::string* err) const {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
     if (cfg_.selection != Selection::Afpo) return fail("checkpoint só no AFPO");
@@ -738,6 +783,8 @@ bool Evolution::saveState(const std::string& path, std::string* err) const {
     return true;
 }
 
+// Lê o checkpoint e restaura TODO o estado do laço do AFPO (ver saveState). Qualquer inconsistência recusa a
+// retomada em vez de continuar com um estado parcial.
 bool Evolution::loadState(const std::string& path, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = path + ": " + m; return false; };
     std::ifstream in(path);
@@ -797,6 +844,9 @@ bool Evolution::loadState(const std::string& path, std::string* err) {
 }
 
 
+// Portão de identidade da troca de etapa (evolução incremental): simula cada indivíduo ANTES e DEPOIS da
+// transição de cérebro (mesma pista, mesmo avaliador) e exige nota e validade iguais bit a bit; se algum diferir,
+// a rodada ABORTA. Os contadores de orçamento são restaurados: estas simulações não contam como avaliações.
 void Evolution::verifyStageIdentity() {
     const size_t n = pop_.size();
     std::vector<Individual> before(n), after(n);
@@ -839,6 +889,11 @@ void Evolution::verifyStageIdentity() {
     std::fflush(stdout);
 }
 
+// Laço principal do AFPO com proteção do estreante (PROJETO_TECNICO §8.2b; Schmidt & Lipson 2011 para o
+// AFPO, Cheney et al. 2018 para a proteção): por geração, cada pai gera um filho (mutação de corpo OU de ritmo
+// OU de cérebro) mais um imigrante aleatório; avalia tudo; seleciona os μ melhores por frentes de
+// Pareto em (distância, idade, energia); depois vêm a síntese e o genocídio do professor, o recorde e o ajuste
+// da mutação variável. Pode começar de uma etapa anterior (--init-pop) ou de um checkpoint (--resume).
 void Evolution::runAfpo(const std::function<void(const GenerationStats&, const Evolution&)>& onGeneration) {
     const auto t0 = std::chrono::steady_clock::now();
     const int mu = cfg_.populationSize;

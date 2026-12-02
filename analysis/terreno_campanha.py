@@ -115,6 +115,7 @@ def etapa(nome, pasta, jsonl_linhas, cfg, extra, threads):
     return ler_csv(csvp)
 
 
+# Agrupa as linhas de um CSV por id de indivíduo.
 def por_id(linhas):
     d = {}
     for r in linhas:
@@ -126,6 +127,8 @@ def media_nota(rs):
     return mean(float(r['nota']) for r in rs)
 
 
+# Roda a régua inteira de uma semente (TR e TR0): corte em 2B, candidatos, estágio 1 (K = 1), os 15 melhores no
+# estágio 2, os 5 escolhidos, forma e composição. Retomável: o que já está em runs/terreno_analise/s<semente>/ é pulado.
 def simular(semente, threads):
     pasta = os.path.join(SAIDA, f's{semente}')
     os.makedirs(pasta, exist_ok=True)
@@ -191,6 +194,7 @@ def familias(ocups, r=R_FAMILIA):
     """Componentes por ligação simples (Hamming ≤ r) entre ocupações distintas (o método de analysis/estat_comum.py)."""
     v = list(set(ocups)); n = len(v); pai = list(range(n))
 
+    # Raiz do conjunto (union-find com compressão de caminho).
     def raiz(i):
         while pai[i] != i:
             pai[i] = pai[pai[i]]; i = pai[i]
@@ -204,6 +208,8 @@ def familias(ocups, r=R_FAMILIA):
     return len({raiz(i) for i in range(n)})
 
 
+# Lê os CSVs de uma semente e calcula todas as medidas da tabela do relatório (manipulação, matriz 2 × 2,
+# ramificação, composição, obstáculos, inválidas, recordes). Não simula nada.
 def resumo_semente(semente):
     pasta = os.path.join(SAIDA, f's{semente}')
     R = {'semente': semente}
@@ -298,6 +304,7 @@ def resumo_semente(semente):
     return R
 
 
+# Formata um número para a tabela em Markdown (vírgula decimal; "—" se faltar).
 def fmt(v, c=3):
     if v is None:
         return '—'
@@ -308,6 +315,7 @@ def fmt(v, c=3):
     return f'{v:.{c}f}'.replace('.', ',')
 
 
+# Imprime a tabela da régua (uma coluna TR e uma TR0 por semente), em Markdown; opcionalmente grava o JSON.
 def relatorio(sementes, json_out=None):
     res = [resumo_semente(s) for s in sementes]
     if json_out:
@@ -316,6 +324,7 @@ def relatorio(sementes, json_out=None):
     sep = '|---|' + '---|---|' * len(res)
     print(cab); print(sep)
 
+    # Imprime uma linha da tabela: aplica `f(r, braço)` a cada semente e braço, com "—" onde a medida não existe.
     def linha(rot, f, c=3):
         cel = []
         for r in res:

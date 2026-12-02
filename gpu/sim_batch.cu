@@ -138,6 +138,8 @@ static double runGpu(DeviceBatch<T>& db, const Common& P0, int frames, int settl
     return gpuSeconds;
 }
 
+// Ponto de entrada do protótipo/validação: simula lotes de criaturas na CPU e na GPU (double e float), compara as
+// posições e a distância andada, mede o tempo e imprime o resultado; as opções estão no cabeçalho do arquivo.
 int main(int argc, char** argv) {
     int batch = 64, threads = 256;
     double seconds = 20.0;

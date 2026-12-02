@@ -73,6 +73,7 @@ struct Body {
     int rot = 0;  ///< rotação escolhida na planície (nº de giros de 90°)
 };
 
+// Gira o corpo `times` vezes 90° em torno do eixo vertical (VoxelGrid::rotatedY90).
 VoxelGrid rotated(const VoxelGrid& g, int times) {
     VoxelGrid r = g;
     for (int i = 0; i < times; ++i) r = r.rotatedY90();
@@ -93,6 +94,7 @@ const std::vector<TypeSizes>& typeTable() {
     return t;
 }
 
+// Divide um texto em campos separados por `sep`.
 std::vector<std::string> split(const std::string& s, char sep) {
     std::vector<std::string> v;
     std::stringstream ss(s);
@@ -148,6 +150,8 @@ void runJobs(size_t n, int threads, std::FILE* out, std::mutex& mu, const char* 
 
 }  // namespace
 
+// Ponto de entrada: executa as fases pedidas (rot, obst, wall, speed, bank ou all), cada uma em paralelo e retomável,
+// gravando um CSV por fase; a descrição das fases está no cabeçalho do arquivo.
 int main(int argc, char** argv) {
     std::string bodiesFile, outPrefix = "runs/trackcal/cal", phase = "all";
     int K = 5, threads = 1, limit = -1;

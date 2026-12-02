@@ -110,6 +110,8 @@ double measureCost(const SimParams& p) {
 
 }  // namespace
 
+// Ponto de entrada: simula a ponte de teste com vários ajustes do solver (sub-passos × iterações × ω) e imprime
+// quanto cada material cede, para comparar o osso com a rigidez teórica. `--quick` roda só alguns ajustes.
 int main(int argc, char** argv) {
     const bool quick = argc > 1 && !std::strcmp(argv[1], "--quick");
     struct Cfg { const char* name; int substeps, iters; double omega = 1.5; };

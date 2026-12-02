@@ -34,6 +34,8 @@ SEEDS = range(6, 12)
 def U(x, y): return sum((a > b) + 0.5 * (a == b) for a in x for b in y)
 
 
+# Valor-p EXATO bilateral do teste de Mann-Whitney por enumeração de todas as divisões dos dados em dois grupos
+# (6 × 6 = 924 divisões); sem aproximação normal, adequado a n pequeno.
 def p_exact(x, y):
     allv = x + y; n = len(x); d0 = abs(U(x, y) - n * len(y) / 2); c = t = 0
     for comb in itertools.combinations(range(len(allv)), n):
@@ -42,6 +44,7 @@ def p_exact(x, y):
     return c / t
 
 
+# Imprime a comparação de dois braços (a × b): U, p exato e delta de Cliff. Exploratória: sem correção de Holm.
 def compare(res, a, b, label):
     x, y = res.get(a, []), res.get(b, [])
     if len(x) < 2 or len(y) < 2:
@@ -75,6 +78,8 @@ def num(r, col):
         return None
 
 
+# Lê o `nome` (CSV da reavaliação) de cada rodada E2_<braço>_s<semente>, pega a maior média e a mediana por
+# rodada e compara os braços (puro × atual, limiar × corrigido). Avisa se algum arquivo estiver incompleto.
 def s2_bloco(titulo, nome):
     print(f'=== {titulo}: maior média por rodada ({nome}) ===')
     res, med = {a: [] for a in ARMS}, {a: [] for a in ARMS}

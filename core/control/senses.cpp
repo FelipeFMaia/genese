@@ -1,5 +1,10 @@
 // =============================================================================
 // senses.cpp — Tabelas estáticas dos sentidos e reduções de ordem fixa (ver senses.hpp)
+// -----------------------------------------------------------------------------
+// Dois trabalhos: (1) BrainStatic::build pré-computa, uma vez por bicho, o que não muda
+// durante a simulação (vizinhos de face, identidade de cada voxel, pesos α e β das somas
+// que dão o referencial do corpo); (2) reduceFixed faz as somas de cada decisão numa
+// ordem fixa que a GPU reproduz exatamente (CPU, GPU em double e WASM dão o mesmo bit).
 // =============================================================================
 #include "senses.hpp"
 
@@ -7,6 +12,10 @@
 
 namespace genese {
 
+// Pré-computa tudo o que NÃO muda durante a simulação: cantos, volumes de repouso, fase, massas, os 6 vizinhos
+// de face de cada voxel (tabela célula → voxel), a IDENTIDADE (posição de repouso normalizada e one-hot do tecido) e os
+// pesos α e β das reduções, por ajuste afim de Müller et al. 2005 (ver
+// a dedução no topo do arquivo). Roda uma vez por bicho.
 BrainStatic BrainStatic::build(const SoftBody::Topology& t) {
     BrainStatic s;
     s.nv = static_cast<int>(t.volRest0.size());
@@ -76,6 +85,9 @@ BrainStatic BrainStatic::build(const SoftBody::Topology& t) {
     return s;
 }
 
+// Soma de ordem FIXA: o ponto i vai para a faixa (i mod 256), em ordem crescente; depois uma árvore binária
+// fixa (256 → 128 → … → 1). É a mesma ordem de soma de um bloco de 256 threads da GPU, o que garante o mesmo
+// resultado bit a bit entre CPU, GPU (em double) e WASM.
 void reduceFixed(const BrainStatic& st, const Vec3* x, const Vec3* v, double* red12, std::vector<double>& partial) {
     constexpr int Q = bm::kBrainReductions, W = kBrainLanes;
     partial.assign(static_cast<size_t>(W) * Q, 0.0);

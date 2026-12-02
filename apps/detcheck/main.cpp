@@ -52,6 +52,8 @@ static uint64_t hashPositions(const SoftBody& b) {
     return h;
 }
 
+// Ponto de entrada: imprime os hashes das criaturas feitas à mão e as notas (17 dígitos) dos genomas do arquivo.
+// A mesma saída, nativa e em WASM, tem de ser idêntica byte a byte (tests/determinism_wasm.sh).
 int main(int argc, char** argv) {
     std::string path;
     int maxN = 3;

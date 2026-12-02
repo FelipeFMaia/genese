@@ -48,6 +48,8 @@ __global__ void contactKernel(const Scenario* sc, int n, TerrView<double> td, Te
     outF[3 * i] = s.off + double(qf.x); outF[3 * i + 1] = double(qf.y); outF[3 * i + 2] = double(qf.z);
 }
 
+// Ponto de entrada: sorteia milhares de cenários de contato (cair sobre uma célula, bater de lado numa parede),
+// calcula em double global e em float local, compara e sai com código 1 ("FALHOU") se houver divergências.
 int main(int argc, char** argv) {
     int trials = 200000;
     for (int i = 1; i < argc; ++i)

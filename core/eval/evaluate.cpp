@@ -1,5 +1,12 @@
 // =============================================================================
 // evaluate.cpp — Implementação da avaliação (ver evaluate.hpp)
+// -----------------------------------------------------------------------------
+// Avaliar = simular a criatura por `duration` segundos e medir. A classe Evaluation avança
+// UM quadro por chamada de step() (o site usa isso para animar sem travar o navegador);
+// evaluate() apenas repete step() até acabar. A nota é o deslocamento horizontal do centro
+// de massa depois de 0,5 s de assentamento; as métricas de comportamento (retidão, pés,
+// tempo no ar, rotação, capotado, custo de transporte) e os detectores de trapaça
+// (PROJETO_TECNICO §4.3 e §4.4) são calculados no mesmo laço, sem alocar memória.
 // =============================================================================
 #include "evaluate.hpp"
 
@@ -12,6 +19,8 @@ namespace genese {
 
 namespace {
 
+// Grava um quadro no Recorder (só para o visualizador e os replays): posições dos pontos em float,
+// o tempo e o centro de massa. Fora do caminho da nota: não afeta nenhum resultado.
 void recordFrame(const SoftBody& body, Recorder& rec) {
     std::vector<float> f;
     f.reserve(body.positions().size() * 3);
@@ -32,6 +41,9 @@ void recordFrame(const SoftBody& body, Recorder& rec) {
 // mesmo laço de sempre, com as variáveis locais promovidas a membros e a MESMA
 // ordem de operações (por isso o resultado é idêntico bit a bit ao de antes).
 // -----------------------------------------------------------------------------
+// Prepara a avaliação: corpo vazio já nasce terminado e inválido; senão calcula quantos quadros
+// duram a simulação e o assentamento (settleTime) e guarda a forma de repouso, que serve de
+// referência para medir a rotação do corpo (ajuste de rotação por A = Σ m·(x−c)(X−C)ᵀ).
 Evaluation::Evaluation(SoftBody& body, const SimParams& params, const WorldParams& world, double duration,
                        Recorder* rec, BrainRuntime* brain)
     : body_(body), params_(params), world_(world), rec_(rec), brain_(brain) {
@@ -50,6 +62,11 @@ Evaluation::Evaluation(SoftBody& body, const SimParams& params, const WorldParam
     done_ = totalFrames_ <= 0;
 }
 
+// Avança UM quadro (frameDt = 1/60 s; 40 sub-passos de física dentro de stepFrame) e atualiza, nesta ordem:
+// (1) o cérebro de nível 2, se houver; (2) o caminho do centro de massa e os pés no chão, só depois do
+// assentamento; (3) a rotação líquida e o "capotado" (PROJETO_TECNICO §4.4); (4) os detectores de trapaça
+// (§4.3: NaN, velocidade, volume invertido, ganho de distância impossível). Devolve false quando terminou
+// (tempo esgotado ou criatura invalidada). Chamada em laço por evaluate() e, quadro a quadro, pelo WASM.
 bool Evaluation::step() {
     if (done_) return false;
     // Verificar o volume de todos os voxels a cada quadro custa caro, então fazemos
@@ -150,6 +167,10 @@ bool Evaluation::step() {
     return !done_;
 }
 
+// Fecha a avaliação e calcula a NOTA: deslocamento horizontal do centro de massa entre o fim do assentamento
+// e o fim da prova (PROJETO_TECNICO §8.1). Na pista com obstáculos a direção é fixa (+x); na pista espelhada
+// vale |dx|. Em seguida preenche as métricas de comportamento (retidão, tempo no ar, pés, capotado, trabalho
+// muscular, custo de transporte), que servem para análise e nunca entram na nota. Criatura inválida: nota 0.
 EvalResult Evaluation::finish() const {
     EvalResult r = r_;
     if (emptyBody_) return r;

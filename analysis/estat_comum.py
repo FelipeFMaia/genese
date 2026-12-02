@@ -48,6 +48,8 @@ def hl(x, y):
     return median([a - b for a in x for b in y])
 
 
+# IC de 95% do estimador de Hodges-Lehmann por bootstrap percentil: reamostra cada grupo com reposição
+# (B = 10.000, semente fixa 20261119) e recalcula o HL; devolve os percentis 2,5% e 97,5%.
 def hl_ic(x, y, B=10000, seed=20261119):
     rng = random.Random(seed); v = []
     for _ in range(B):
@@ -116,6 +118,7 @@ def ler_reeval(run, nome):
         return [dict(zip(cab, r)) for r in rd if len(r) == len(cab)]
 
 
+# float da coluna, ou None se faltar, estiver ilegível ou for nan.
 def num(r, c):
     try:
         v = float(r[c]); return None if math.isnan(v) else v
@@ -140,6 +143,7 @@ def familias(ocups, r):
     """Nº de componentes por ligação simples (Hamming ≤ r) entre as ocupações DISTINTAS dadas."""
     v = list(set(ocups)); n = len(v); pai = list(range(n))
 
+    # Raiz do conjunto (union-find com compressão de caminho).
     def raiz(i):
         while pai[i] != i:
             pai[i] = pai[pai[i]]; i = pai[i]

@@ -23,6 +23,7 @@ TAG = 3 << 60  # kTrackTestTag; testTrackSeed(j) = TAG | (j + 1)
 def seed(j): return TAG | (j + 1)
 
 
+# Roda o genese-gpu-check (CPU) sobre os genomas do .jsonl nas pistas dadas e devolve as linhas do CSV de saída.
 def check(jsonl, cfg, seeds, threads, obstacles):
     cmd = [BIN, jsonl, '--config', cfg, '--track-seeds', ','.join(str(s) for s in seeds), '--threads', str(threads), '--max', '1000']
     if obstacles: cmd += ['--track-spec', 'calibrated', '--track-mirror', '1']
@@ -30,6 +31,8 @@ def check(jsonl, cfg, seeds, threads, obstacles):
     return list(csv.DictReader(out.splitlines()))
 
 
+# Escolhe, numa população salva, os melhores de silhuetas distintas (pela nota de uma pista de seleção) e mede
+# cada um em várias pistas, para ver se o corpo anda para um lado só ou para os dois.
 def snapshot(run, gen, final_gen, threads, obstacles, cap):
     pop = os.path.join(run, 'population.jsonl' if gen == final_gen else 'population_g%03d.jsonl' % gen)
     lines = [l for l in open(pop).read().splitlines() if '"genome":' in l]

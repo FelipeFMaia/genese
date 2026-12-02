@@ -88,6 +88,7 @@ void classify(const Genome& pg, const VoxelGrid& pb, const Genome& cg, const Vox
     else ++t.clone;
 }
 
+// Percentil q ∈ [0, 1] de um vetor (posto mais próximo; copia e ordena).
 double percentile(std::vector<double> v, double q) {
     if (v.empty()) return 0.0;
     std::sort(v.begin(), v.end());
@@ -95,6 +96,8 @@ double percentile(std::vector<double> v, double q) {
     return v[k];
 }
 
+// Imprime uma linha da tabela: % de filhos inválidos, clones, só-ritmo e com corpo mudado; a distribuição do
+// tamanho da mudança (< 5%, 5 a 20%, > 20% das células) e a mediana e o p90.
 void printRow(const char* label, const Tally& t) {
     auto pct = [&](int n) { return 100.0 * n / std::max(1, t.total); };
     int small = 0, mid = 0, big = 0;
@@ -194,6 +197,8 @@ void occupancyStudy(int grid, int parents, int children, uint64_t seed, double f
 
 }  // namespace
 
+// Ponto de entrada: sorteia pais, aplica as mutações (estilos classic e small), expressa pai e filho e tabula quantos
+// filhos são inválidos, clones, só-ritmo ou com o corpo mudado, e o tamanho da mudança. Sem física.
 int main(int argc, char** argv) {
     int grid = 10, parents = 200, children = 20;
     uint64_t seed = 1;

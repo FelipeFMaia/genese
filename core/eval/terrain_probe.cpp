@@ -1,5 +1,11 @@
 // =============================================================================
 // terrain_probe.cpp — Implementação da sonda de terreno (ver terrain_probe.hpp)
+// -----------------------------------------------------------------------------
+// probeOnTerrain roda a MESMA Evaluation da evolução (quadro a quadro) e, depois de cada
+// quadro, registra o centro de massa (maior x, menor e maior altura) e o ponto mais baixo
+// do corpo. Com isso mede o "abuso da parede": quanto tempo o corpo ficou pendurado (ponto
+// mais baixo acima de um limiar) antes de passar de `liftLimitX`. É só análise (calibração
+// dos obstáculos): não entra na simulação nem na nota da evolução.
 // =============================================================================
 #include "eval/terrain_probe.hpp"
 

@@ -1,5 +1,11 @@
 // =============================================================================
 // stage.cpp — Evolução incremental: leitura da população de origem e montagem da geração 0 da etapa (ver stage.hpp)
+// -----------------------------------------------------------------------------
+// Na evolução incremental (docs/PLANO_INCREMENTAL_2026-11-29.md) cada etapa começa da população
+// FINAL da anterior (`--init-pop`), em vez de sorteios novos. Este arquivo lê essa população,
+// confere que ela é coerente (ids, registro de inovações, cérebros) e a transforma na geração 0
+// da etapa, aplicando a transição de cérebro. Também traz as ferramentas do corpo travado
+// (`--freeze-body`): a chave de corpo, o maior grupo de corpos idênticos e a cópia da parte de corpo.
 // =============================================================================
 #include "stage.hpp"
 
@@ -26,12 +32,15 @@ double numberAfter(const std::string& head, const char* key, bool* found) {
 
 }  // namespace
 
+// Lê um arquivo de população (população salva ou best.jsonl de outra rodada) como lista de StageRecord.
 bool readStageRecords(const std::string& path, std::vector<StageRecord>& out, std::string* err) {
     std::ifstream f(path);
     if (!f) { if (err) *err = "não abriu " + path; return false; }
     return readStageRecordsFrom(f, path, out, err);
 }
 
+// O mesmo, sobre um fluxo já aberto (os testes usam um texto sintético). Cada linha precisa de "id" e "genome";
+// a nota de origem é o `rawMean` (ou, na falta dele, o `fitness`). Recusa linha malformada com mensagem.
 bool readStageRecordsFrom(std::istream& f, const std::string& path, std::vector<StageRecord>& out, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
     out.clear();
@@ -58,6 +67,10 @@ bool readStageRecordsFrom(std::istream& f, const std::string& path, std::vector<
     return true;
 }
 
+// Monta a geração 0 da etapa a partir da população de origem. Confere: tamanho = --pop, ids únicos, registro
+// de inovações coerente (um par entrada→saída por inovação) e cérebros todos no mesmo estado. Aplica a transição
+// de cérebro (cérebro mudo se não havia; brainRelease se havia) e troca cada corpo inviável por uma cópia do
+// indivíduo vivo de maior `rawMean` (id novo, origem "cópia (etapa)"). Todos entram com idade 0 e são reavaliados.
 bool buildStagePopulation(const std::vector<StageRecord>& records, const EvoConfig& cfg, StagePopulation& out, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
     const int n = static_cast<int>(records.size());
@@ -160,6 +173,8 @@ bool buildStagePopulation(const std::vector<StageRecord>& records, const EvoConf
     return true;
 }
 
+// Chave textual do CORPO de um genoma: os nós ocultos e as ligações que chegam a nós da parte de corpo,
+// com os pesos em 17 dígitos. Dois genomas com a mesma chave expressam o mesmo corpo.
 std::string bodyKey(const Genome& g) {
     std::string k;
     char buf[96];
@@ -177,6 +192,8 @@ std::string bodyKey(const Genome& g) {
     return k;
 }
 
+// Agrupa a população por bodyKey e devolve os índices do maior grupo (empate: o grupo de menor id mínimo).
+// Usado pela síntese por grupo do corpo travado. std::map garante a ordem de iteração fixa.
 std::vector<int> largestBodyGroup(const std::vector<Individual>& pop) {
     // chave do corpo → índices (std::map: ordem de iteração fixa)
     std::map<std::string, std::vector<int>> groups;
@@ -194,6 +211,8 @@ std::vector<int> largestBodyGroup(const std::vector<Individual>& pop) {
     return best ? *best : std::vector<int>();
 }
 
+// Copia a parte de CORPO do genoma `src` para `dst`, mantendo o ritmo (e o cérebro) de `dst`. Nós e ligações
+// voltam ordenados por id e por nº de inovação, a ordem canônica do genoma.
 void copyBodyPart(const Genome& src, Genome& dst) {
     auto isBodyOut = [](const Genome& g, const ConnGene& c) { const NodeGene* o = g.node(c.out); return o && o->part == kBodyPart; };
     auto isBodyHidden = [](const NodeGene& n) { return n.type == NodeType::Hidden && n.part == kBodyPart; };
