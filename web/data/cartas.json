@@ -4,7 +4,8 @@
  "arquivos": [
   "campeoes.json",
   "campeoes_terreno.json",
-  "campeoes_cerebro.json"
+  "campeoes_cerebro.json",
+  "campeoes_cfb_nat.json"
  ],
  "cartas": [
   {
@@ -125,6 +126,41 @@
    "apelido": "falta lapidar",
    "descricao": "Um poliedro vermelho e verde, ainda sem polimento. Pode ser uma joia ou só uma pedra.",
    "treino": "treinado na planície"
+  },
+  {
+   "chave": "NAT_cego_lagarta_id7492",
+   "nome": "Nigiri",
+   "apelido": "sushi de gelatina com ritmo de lagarta",
+   "descricao": "Um sushi comprido de gelatina rosa e branca que anda arqueando as costas, como uma lagarta-mede-palmos. A forma foi desenhada por nós; o que a evolução ensinou foi só o ritmo dos músculos.",
+   "treino": "corpo desenhado à mão, só o ritmo evoluiu"
+  },
+  {
+   "chave": "CFB_cerebro_E210_id6671",
+   "nome": "Degrau Sabido",
+   "apelido": "o pente de gelatina que pensa",
+   "descricao": "Um pente de gelatina: dentes escalonados de músculo vermelho e costas verde-menta. Cada voxel de músculo tem uma redezinha que decide quando contrair. É o gêmeo do Degrau Teimoso.",
+   "treino": "cérebro treinado em obstáculos"
+  },
+  {
+   "chave": "CFB_cego_E210_id7029",
+   "nome": "Degrau Teimoso",
+   "apelido": "mesmo corpo, zero cérebro",
+   "descricao": "Exatamente o corpo do Degrau Sabido, mas sem cérebro nenhum: cada músculo repete o seu ritmo, custe o que custar. Duelo de gêmeos: quem aposta no ritmo e quem aposta na cabeça?",
+   "treino": "mesmo corpo do Degrau Sabido, sem cérebro"
+  },
+  {
+   "chave": "NAT_cerebro_quad_id7661",
+   "nome": "Banquinho",
+   "apelido": "quatro pés, nenhum sapato",
+   "descricao": "Um banquinho de gelatina: tampo branco, fundo verde-menta e quatro pés vermelhos, que são músculo. A forma foi desenhada por nós; a evolução cuidou do ritmo e do cérebro. Qual lado fica para cima é com ele.",
+   "treino": "corpo desenhado à mão, ritmo e cérebro evoluíram"
+  },
+  {
+   "chave": "F_s13_id38081",
+   "nome": "Bacon Saltitante",
+   "apelido": "listras de gordura, alma de canguru",
+   "descricao": "Uma fatia de bacon de gelatina, listrada de vermelho e branco, com músculo de sobra. Ao vivo, parece mais pular do que andar. Evoluiu em etapas: primeiro o corpo, depois o cérebro, depois os sentidos e a visão.",
+   "treino": "evolução em etapas, com cérebro e visão"
   }
  ]
 }

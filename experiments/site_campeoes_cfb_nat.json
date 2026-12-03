@@ -1,0 +1,39 @@
+{
+  "_comentario": "Manifesto dos bichos novos do 'Escolha seu competidor' (03/12): opção B (corpos bons, CFB), Natureza (corpos desenhados à mão, NAT) e o melhor do incremental (F_s13). Lido por analysis/exportar_site.py (grupos 'lista'). Escolha: docs/RELATORIO_CFB_NATUREZA_2026-12-03.md §4 (nota alta no banco 40 a 59, 20 de 20 simulações válidas, uma história para contar); F_s13 do banco 100 a 119 (docs/RELATORIO_INCREMENTAL_2026-12-03.md). ATENÇÃO: os ids se repetem entre rodadas; a chave do site é rodada + id. Os bichos NAT têm o corpo de grade gravado no genoma (fixedGrid): só o WASM recompilado em 03/12 (build-wasm-site, HEAD 62a4192) os lê. Regenerar: python3 analysis/exportar_site.py --manifesto experiments/site_campeoes_cfb_nat.json --saida web/data/campeoes_cfb_nat.json",
+  "grupos": [
+    {
+      "experimento": "opcao_b",
+      "braco": "CFB (corpo fixo bom, cego e com cérebro)",
+      "fonte": "lista",
+      "csv_dir": "cfb_natureza_analise",
+      "bichos": [
+        {"rodada": "CFB_cerebro_E210", "id": 6671, "geracao_pop": 280, "banco_csv": "CFB_cerebro_E210_banco.csv", "plana_csv": "CFB_cerebro_E210_plana.csv",
+         "destaque": "o par com cérebro do 7029 (mesmo corpo, 244 voxels)", "fonte_nota": "CPU double (analysis/terreno_cpu.cpp), banco 40 a 59: runs/cfb_natureza_analise/CFB_cerebro_E210_banco.csv; RELATORIO_CFB_NATUREZA_2026-12-03.md §4"},
+        {"rodada": "CFB_cego_E210", "id": 7029, "geracao_pop": 299, "banco_csv": "CFB_cego_E210_banco.csv", "plana_csv": "CFB_cego_E210_plana.csv",
+         "destaque": "o par cego do 6671 (mesmo corpo, mesma semente)", "fonte_nota": "CPU double (analysis/terreno_cpu.cpp), banco 40 a 59: runs/cfb_natureza_analise/CFB_cego_E210_banco.csv; RELATORIO_CFB_NATUREZA_2026-12-03.md §4"}
+      ]
+    },
+    {
+      "experimento": "natureza",
+      "braco": "Natureza (corpo pronto desenhado à mão; só o ritmo ou o ritmo e o cérebro evoluem)",
+      "fonte": "lista",
+      "csv_dir": "cfb_natureza_analise",
+      "bichos": [
+        {"rodada": "NAT_cego_lagarta", "id": 7492, "geracao_pop": 290, "banco_csv": "NAT_cego_lagarta_banco.csv", "plana_csv": "NAT_cego_lagarta_plana.csv",
+         "destaque": "a lagarta desenhada por nós, só o ritmo evoluiu", "fonte_nota": "CPU double (analysis/terreno_cpu.cpp), banco 40 a 59: runs/cfb_natureza_analise/NAT_cego_lagarta_banco.csv; RELATORIO_CFB_NATUREZA_2026-12-03.md §4"},
+        {"rodada": "NAT_cerebro_quad", "id": 7661, "geracao_pop": 299, "banco_csv": "NAT_cerebro_quad_banco.csv", "plana_csv": "NAT_cerebro_quad_plana.csv",
+         "destaque": "o quadrúpede desenhado por nós, com cérebro", "fonte_nota": "CPU double (analysis/terreno_cpu.cpp), banco 40 a 59: runs/cfb_natureza_analise/NAT_cerebro_quad_banco.csv; RELATORIO_CFB_NATUREZA_2026-12-03.md §4"}
+      ]
+    },
+    {
+      "experimento": "incremental",
+      "braco": "F (tudo junto: corpo, cérebro, sentidos e visão), semente 13",
+      "fonte": "lista",
+      "csv_dir": "incremental_analise/F_s13",
+      "bichos": [
+        {"rodada": "F_s13", "id": 38081, "geracao_pop": 899, "banco_csv": "teste.csv", "plana_csv": "plana.csv",
+         "destaque": "o melhor da evolução incremental (banco DIFERENTE: pistas 100 a 119)", "fonte_nota": "CPU double (analysis/terreno_cpu.cpp), banco 100 a 119 (NÃO é o 40 a 59 dos outros): runs/incremental_analise/F_s13/teste.csv; RELATORIO_CFB_NATUREZA_2026-12-03.md §4"}
+      ]
+    }
+  ]
+}
