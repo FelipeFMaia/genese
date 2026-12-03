@@ -61,10 +61,10 @@ M = média dos 5 (inválida = 0); val = simulações válidas; obst = obstáculo
 | 14 | C3 | 5,43 | 87% | 3,20 | 6,01 | 1,40 (72%) | 9,17 | 0,59 | 12,1 / 12,3 |
 | 14 | I3 | 6,33 | 100% | 3,91 | 5,92 | 1,50 (86%) | 8,02 | 0,79 | 12,1 / 10,8 |
 | 14 | C4 | 6,54 | 94% | 3,92 | 6,87 | 1,74 (91%) | 7,88 | 0,83 | 12,8 / 12,3 |
-| 14 | I4 | 7,59 | 96% | 4,55 | — | — | — | — | 12,8 / 12,3 |
-| 14 | F | 7,46 | 95% | 4,45 | — | — | — | — | 12,8 / 13,4 |
+| 14 | I4 | 7,59 | 96% | 4,55 | 7,85 | 3,25 (84%) | 7,67 | 0,99 | 12,8 / 12,3 |
+| 14 | F | 7,46 | 95% | 4,45 | 7,17 | 1,61 (95%) | 13,67 | 0,55 | 12,8 / 13,4 |
 
-- C2_s14, I4_s14 e F_s14: só seleção e teste (+ visão plana no I4), por mim; C4_s14 pela passada do orquestrador (as lesões de tato, sentidos e visão ainda rodavam às 06h de 03/12). C2_s14 (parei a análise extra para dar CPU às rodadas da régua). I1 (o TR, mesmo procedimento) **não foi medido** no banco 100–119; os números do TR em outros bancos estão no `RELATORIO_TERRENO` e em `PROXIMOS_PASSOS_2026-12-01.md` §1.3.
+- C2_s14: só seleção e teste, por mim. C4_s14, I4_s14 e F_s14: passada completa do orquestrador (C4 e I4 terminaram às 07:32 e 12:37 de 03/12; o F_s14 terminou as lesões às 16:3x; só a comparação float × double ainda rodava); a seleção, o teste e a visão plana do I4_s14 saíram iguais aos meus (M = 7,59; +4,1%), e as colunas que faltavam (ponte, difícil, plana, demais lesões) foram preenchidas acima. Nenhum veredito da régua muda. C2_s14 (parei a análise extra para dar CPU às rodadas da régua). I1 (o TR, mesmo procedimento) **não foi medido** no banco 100–119; os números do TR em outros bancos estão no `RELATORIO_TERRENO` e em `PROXIMOS_PASSOS_2026-12-01.md` §1.3.
 - **As "maiores cercas" (12,8 cm) e "maiores degraus" (14,4 cm) são os mesmos em quase todos os braços**: é o que a rampa de dificuldade oferece nos primeiros metros (censura, `PROXIMOS_PASSOS` §1.1), não um limite do bicho [INFERÊNCIA].
 - **Velocidade × obstáculo (R):** em s13, os braços com sentidos andam mais na plana (12,8–15,0 m) do que I2/C2/C3 (7,4–9,5 m), e a retenção cai (0,81 → 0,56–0,61). O ganho dos sentidos vem mais de **andar mais rápido** do que de **passar mais obstáculos por metro** [INFERÊNCIA a partir de M, plana e R]; é a mesma leitura do CF de 29/11.
 
@@ -104,13 +104,14 @@ M = média dos 5 (inválida = 0); val = simulações válidas; obst = obstáculo
 | 14 | I2 | −61,6 | −7,7 | | | | |
 | 14 | C3 | −59,3 | −20,7 (87%) | | | | |
 | 14 | I3 | **−66,8** | −16,8 | +1,1 | −11,6 | | |
-| 14 | C4 | −70,8 | −37,4 (74%) | (em curso) | | | |
-| 14 | I4 | (não medido) | | | | **+4,1** (96%) | |
+| 14 | C4 | −70,8 | −37,4 (74%) | −1,7 (91%) | −21,7 | | |
+| 14 | I4 | −73,7 | **−51,0** | −6,8 | **−92,0** (50%) | **+4,1** (96%) | −23,9 (78%) |
+| 14 | F | −52,0 | −21,9 (95%) | +3,2 (95%) | **−57,0** (97%) | −2,8 (96%) | −6,9 (94%) |
 
 **Leitura [INFERÊNCIA]:**
-- **O cérebro trabalha** onde há corpo: δ = 0 derruba 18–67% em s13 e s14, mais à medida que as etapas avançam (s13: −18% em I2 → −42% em I4).
+- **O cérebro trabalha** onde há corpo: δ = 0 derruba 18–74% em s13 e s14, mais à medida que as etapas avançam (s13: −18% em I2 → −42% em I4).
 - **A visão não é usada**: a visão de pista plana (a lesão principal, pré-registrada) muda −5% a +6% em todos os braços com visão. A visão **zerada** derruba 44% no F_s13 — mas isso é a entrada fora da distribuição (a rede nunca viu zeros), não "olhar a pista", porque a visão *plausível* de uma pista plana não muda nada.
-- **Os sentidos locais (sem o tato) são usados no s13** (−35 a −55% nos 4 braços com sentidos), mas **não no s14** (−12%). Não há como separar "usa a informação" de "a entrada zerada desregula a rede" sem uma lesão plausível para os sentidos locais (ex.: trocar os sentidos pelos de outro instante).
+- **Os sentidos locais (sem o tato) são usados no s13** (−35 a −55% nos 4 braços com sentidos), e no s14 o quadro é misto: −12% no I3, −22% no C4, −57% no F e **−92% no I4, com só 50% de simulações válidas** (a entrada zerada quebra o bicho, não "tira a informação") [atualizado em 03/12 à tarde com a passada completa do orquestrador, `runs/incremental_analise/{C4,I4}_s14/`]. Não há como separar "usa a informação" de "a entrada zerada desregula a rede" sem uma lesão plausível para os sentidos locais (ex.: trocar os sentidos pelos de outro instante).
 - O tato, sozinho, nunca importa (−8% a +4%).
 
 ## 3. Composição dos corpos (o achado que explica quase tudo)

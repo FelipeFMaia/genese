@@ -61,3 +61,39 @@
 - Os textos de `web/corrida/`, `web/duelo/`, `web/gallery/` e `web/viewer/` linha a linha (só procurei números com unidade); a diferença não commitada de `web/inicio.js`.
 - O PDF em si (`docs/Genese_explicado_para_o_grupo.pdf`): conferi a fonte HTML; se o PDF foi gerado antes de alguma edição do HTML, pode divergir.
 - `PROJETO_TECNICO.md` e `docs/PASSAGEM_DE_BASTAO.md` (fora do pedido). Lembrete: o PROJETO_TECNICO §14 ainda não registra o fim da campanha incremental, da opção B e da Natureza.
+
+---
+
+## 5. Acréscimos de 03/12 (tarde), pelo Auditor que assumiu a passagem
+
+> HEAD agora `4d723d7`. Entre `5348966` e o HEAD, `README.md`, `docs/texto_grupo/` e as páginas com números não mudaram; só `web/inicio.js` (modo gravação, sem nenhum número) [VERIFICADO: `git diff --stat 5348966 HEAD`]. As linhas citadas nas §1 e §2 continuam valendo; reconferi E1, E2, E3, E4, E5–E7, D5, D6 e E8 nas linhas indicadas [VERIFICADO].
+> `python3 analysis/verificar_ciencia.py` às 15:41: **252 OK, 0 erros** [VERIFICADO].
+> `web/data/custo.json` **regenerado** por mim às 15:41 (`python3 analysis/custo_computacional.py`), depois do fim das filas CFB (04:26) e Natureza (14:50) e com 0 rodadas "em andamento". É a única mudança que fiz fora dos relatórios.
+
+### 5.1 "Quanto custou" (valores novos, do `custo.json` de 03/12 15:41)
+
+| arquivo:linha | escrito | certo (fonte: `web/data/custo.json`, 15:41) |
+|---|---|---|
+| `docs/texto_grupo/index.html:108` | "de 4 de novembro a 2 de dezembro de 2026, fizemos 124 rodadas [...] avaliamos cerca de dois milhões de bichos" | "a 3 de dezembro", **132** rodadas, "cerca de **2,2 milhões de simulações**" (o script conta simulações, não bichos distintos: `analysis/custo_computacional.py:14-16`) |
+| `docs/texto_grupo/index.html:450` | "de 4 de novembro a 2 de dezembro de 2026" | "a 3 de dezembro" |
+| `docs/texto_grupo/index.html:453` | 124 rodadas | **132** |
+| `docs/texto_grupo/index.html:454` | 57.340 gerações | **59.493** |
+| `docs/texto_grupo/index.html:455` | "~2,0 mi bichos avaliados" | "~2,16 mi **simulações** de 20 s" (2.158.275) |
+| `docs/texto_grupo/index.html:456` | ~29 dias de processamento | **~30 dias** (30,18) |
+| `docs/texto_grupo/index.html:457` | ~460 dias de vida simulada | **~500 dias** (499,0; 1,37 ano) |
+
+Substitui E5, E6, E7 e D8 (§1 e §2).
+
+### 5.2 Novos itens
+
+| # | arquivo:linha | o que está | o que deveria estar / por quê | gravidade |
+|---|---|---|---|---|
+| N1 | `analysis/custo_computacional.py:33-41` (`FAMILIAS`) | os prefixos `C2_`, `C3_`, `C4_`, `F_` (controles e "tudo junto" do incremental) e `NAT_` (Natureza) não estão na lista | caem em "Outras": a família "Evolução incremental" mostra **9** rodadas, mas são **21** (I2–I4, C2–C4 e F × 3 sementes) [VERIFICADO: contagem de `runs/*/log.csv` por prefixo]; a Natureza (6) também vai para "Outras" (47 rodadas). Os totais estão certos; só a divisão por família está errada | BAIXO (aparece no site se a página mostrar as famílias) |
+| N2 | `analysis/custo_computacional.py:97-99` | "em andamento" = `log.csv` modificado há menos de 15 min | marca como "em andamento" uma rodada que terminou há menos de 15 min (aconteceu às 14:51 com as duas `NAT_*_hexa`) [VERIFICADO]. Regenerar sempre ≥ 15 min depois do fim da fila, ou trocar o critério pela linha "Melhor de todos" do `.out` | BAIXO |
+| N3 | `web/viewer/wasm/genese-live.wasm` (02/12 11:10, commit `e25592a`) | WASM compilado **antes** da Natureza (`aab8407`, 02/12 12:02) | o leitor de genoma dessa versão procura só as chaves conhecidas (`git show e25592a:core/genome/cppn.cpp`, `fromJson`, l. 457–510) e **ignora `fixedGrid` em silêncio**: um bicho `NAT_*` seria desenhado com o corpo da CPPN, outro bicho. Demonstrei o efeito com a ferramenta de análise antiga: o mesmo genoma do `NAT_cego_quad` g000 vira **108 voxels** (o certo é 168/32/72) [VERIFICADO: `tcpu_cf forma` × `tcpu_nat forma`]. **Recompilar o WASM do HEAD e rodar `tests/determinism_wasm.sh` antes de exportar qualquer bicho da Natureza** | ALTO se um bicho NAT for ao site; nulo se não for |
+| N4 | `docs/texto_grupo/index.html:289` | "o vice (2), de 35,8 m" | 35,84 m é a nota da **GPU** do campeão do `E2_lim_s6` (`docs/AUDITORIA_CAMPANHA_LONGA_2026-11-19.md:284`); o `campeoes.json` (CPU) dá **34,92 m** para o mesmo bicho [VERIFICADO: os dois números]. [INFERÊNCIA] a foto (2) é o `E2_lim_s6` e o número certo é **34,9 m**; conferir a foto | BAIXO |
+| N5 | `docs/texto_grupo/index.html:470` (glossário, "Caos") | "cada bicho final é simulado dez vezes [...] e vale a média" | mesmo problema do E4: vale só para a planície (K = 10); no terreno, nos sentidos, no incremental, no CFB e na Natureza é K = 1 por pista, em 20 pistas | MÉDIO |
+| N6 | `docs/texto_grupo/index.html:424` (D6) | "Já está rodando na GPU uma versão do teste do corpo fixo com corpos bons [...] para medir quanto o corpo manda e se a visão passa a servir" | Terminou. Texto sugerido: "Com dois corpos bons, o cérebro quase não acrescentou (+3% e +6%, dentro do ruído) e a visão continuou sem uso (−2,5% e −7,9% ao tapá-la); cegos, esses corpos já chegam aonde o cérebro tinha levado os corpos fracos" (`docs/RELATORIO_CFB_NATUREZA_2026-12-03.md` §0 e §2) | MÉDIO |
+| N7 | `README.md` §7 (falta) | — | Acrescentar a opção B e a Natureza (`docs/RELATORIO_CFB_NATUREZA_2026-12-03.md`), como **descritivas** (n = 2 e 3 corpos, 1 rodada por braço). Números citáveis estão no §0 e no §3 do relatório | MÉDIO |
+| N8 | `README.md:308` (§7.5) e D1/D2 | "ainda não tem relatório" | o relatório existe; as colunas do s14 que faltavam (ponte, difícil, plana e lesões do C4 e do I4) foram preenchidas hoje à tarde (`docs/RELATORIO_INCREMENTAL_2026-12-03.md` §2.1 e §2.3). **Nenhum veredito da régua mudou.** O F_s14 (ponte, difícil, plana e lesões) ainda rodava às 17h | — |
+| N9 | `PROJETO_TECNICO.md` §14 | não registra o fim do incremental, da opção B e da Natureza | atualizar o roadmap (regra do `CLAUDE.md`) | BAIXO |

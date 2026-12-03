@@ -1,35 +1,33 @@
 {
  "versao": 1,
  "gerado_por": "analysis/custo_computacional.py",
- "calculado_em": "2026-12-02 12:14",
+ "calculado_em": "2026-12-03 15:41",
  "periodo": {
   "de": "04/11/2026",
-  "ate": "02/12/2026"
+  "ate": "03/12/2026"
  },
  "hardware": "notebook com i5-7300HQ (4 núcleos) + GTX 1050 (4 GB)",
- "em_andamento": [
-  "CFB_cego_E210"
- ],
+ "em_andamento": [],
  "total": {
-  "rodadas": 125,
-  "geracoes": 56836,
-  "avaliacoes": 2022950,
-  "segundos_de_maquina": 2504061.9000000004,
-  "vida_simulada_s": 40406136.0,
-  "dias_de_maquina": 28.98219791666667,
-  "dias_de_vida_simulada": 467.6636111111111,
-  "anos_de_vida_simulada": 1.2803931857935964
+  "rodadas": 132,
+  "geracoes": 59493,
+  "avaliacoes": 2158275,
+  "segundos_de_maquina": 2607329.6999999997,
+  "vida_simulada_s": 43112636.0,
+  "dias_de_maquina": 30.17742708333333,
+  "dias_de_vida_simulada": 498.9888425925926,
+  "anos_de_vida_simulada": 1.3661569954622659
  },
  "familias": [
   {
    "familia": "Outras (pilotos, calibrações, passos 1 a 5, custos)",
-   "rodadas": 41,
-   "geracoes": 15083,
-   "avaliacoes": 554765,
-   "segundos": 770291,
-   "vida_s": 11042436,
-   "dias_de_maquina": 8.91540625,
-   "dias_de_vida_simulada": 127.80597222222222
+   "rodadas": 47,
+   "geracoes": 16883,
+   "avaliacoes": 646409,
+   "segundos": 826776,
+   "vida_s": 12875316,
+   "dias_de_maquina": 9.56917013888889,
+   "dias_de_vida_simulada": 149.0198611111111
   },
   {
    "familia": "E2: operadores do professor × algoritmo",
@@ -82,6 +80,16 @@
    "dias_de_vida_simulada": 31.820833333333333
   },
   {
+   "familia": "Corpo fixo, corpos bons (cego × cérebro)",
+   "rodadas": 4,
+   "geracoes": 1200,
+   "avaliacoes": 61096,
+   "segundos": 63878,
+   "vida_s": 1221920,
+   "dias_de_maquina": 0.7393333333333334,
+   "dias_de_vida_simulada": 14.142592592592592
+  },
+  {
    "familia": "Queda radial (forma)",
    "rodadas": 6,
    "geracoes": 3000,
@@ -120,16 +128,6 @@
    "vida_s": 1080000,
    "dias_de_maquina": 0.2268564814814815,
    "dias_de_vida_simulada": 12.5
-  },
-  {
-   "familia": "Corpo fixo, corpos bons (cego × cérebro)",
-   "rodadas": 3,
-   "geracoes": 343,
-   "avaliacoes": 17415,
-   "segundos": 17096,
-   "vida_s": 348300,
-   "dias_de_maquina": 0.1978680555555556,
-   "dias_de_vida_simulada": 4.03125
   }
  ],
  "metodo": "Soma dos runs/*/log.csv (ver o cabeçalho de analysis/custo_computacional.py). Avaliação = uma simulação completa de um bicho; dias de máquina = soma do tempo de relógio das rodadas (havia rodadas em paralelo, então o calendário foi menor)."
