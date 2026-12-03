@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import { createStage } from '../shared/kit.js';
 import { CreatureView } from '../shared/creature_view.js';
-import { buildLanes, flatTerrain, disposeLanes } from '../shared/terrain_view.js';
+import { buildLanes, flatTerrain, disposeLanes, followLane } from '../shared/terrain_view.js';
 import { mountNav } from '../shared/nav.js';
 
 mountNav('cerebro', '../');
@@ -276,6 +276,7 @@ function render(dt) {
 
   // câmera: segue o bicho (suave) e leva a grade do chão junto
   const k = dt >= 1 ? 1 : 1 - Math.exp(-dt * 3);
+  followLane(S.lanes, 0, com.z);  // a raia acompanha a deriva lateral do bicho (o chão da física é infinito em z)
   _com.set(com.x, 0.45, com.z);
   const delta = _com.sub(stage.controls.target).multiplyScalar(k);
   stage.controls.target.add(delta);

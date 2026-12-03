@@ -91,6 +91,17 @@ export function buildLanes(terrain, lanes, { laneWidth = 2.0, spacing = 2.4, top
   return { group, zs, x0: proto.x0, x1: proto.x1 };
 }
 
+/**
+ * Faz a raia i acompanhar o bicho de lado (eixo z). O relevo da física só depende de x (H(x)): o chão simulado é
+ * infinito em z, e a raia desenhada, não (3,2 m de largura). Um bicho que deriva de lado (a nota da pista só conta
+ * |dx|, então nada o impede) saía da laje desenhada e parecia andar no vazio (03/12, página Cérebro). Mover a laje
+ * em z sob o bicho é fiel à física, porque transladar o chão em z não muda nada.
+ */
+export function followLane(set, i, z) {
+  const lane = set?.group?.children?.[i];
+  if (lane) lane.position.z = z;
+}
+
 /** Libera as geometrias de um conjunto de raias. */
 export function disposeLanes(set) {
   if (!set) return;

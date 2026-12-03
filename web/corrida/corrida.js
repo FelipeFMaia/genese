@@ -22,7 +22,7 @@
 import * as THREE from 'three';
 import { createStage } from '../shared/kit.js';
 import { CreatureView } from '../shared/creature_view.js';
-import { buildLanes, flatTerrain, disposeLanes } from '../shared/terrain_view.js';
+import { buildLanes, flatTerrain, disposeLanes, followLane } from '../shared/terrain_view.js';
 import { SimClient } from '../shared/sim_client.js';
 import { mountNav } from '../shared/nav.js';
 
@@ -402,7 +402,8 @@ function updateHud() {
 }
 
 function updateTags() {
-  for (const r of race.racers) {
+  for (const [i, r] of race.racers.entries()) {
+    if (r.view && race.lanes) followLane(race.lanes, i, r.laneZ + r.view.com.z);  // a raia acompanha a deriva lateral
     if (!r.tag || !r.view) continue;
     _v.copy(r.view.com).add(new THREE.Vector3(0, 0.95, 0));
     r.group.localToWorld(_v);
