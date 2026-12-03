@@ -11,3 +11,5 @@ web/viewer/data/*.json
 # Saídas de experimentos (grandes; regeneráveis). Os resumos ficam em docs/DIARIO.md
 runs/
 runs_*.out
+# Site montado por experiments/publicar_site.sh (só os arquivos versionados de web/)
+dist/

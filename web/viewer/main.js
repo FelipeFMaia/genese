@@ -530,7 +530,9 @@ async function init() {
   const first = params.get('r') ?? list[0];
   ui.pick.value = first;
   if (params.has('t')) playing = false;
-  await load(first);
+  // Os replays de rodadas são grandes e NÃO vão para o git nem para o site publicado (só o index.json): sem o arquivo,
+  // avisa em vez de quebrar (uma exceção aqui deixava a página muda).
+  try { await load(first); } catch (e) { ui.fit.textContent = 'replay indisponível: os replays de rodadas não são publicados (veja o Duelo, a Corrida e o Cérebro)'; }
   requestAnimationFrame(tick);
 }
 
