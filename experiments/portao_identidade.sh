@@ -31,5 +31,25 @@ FALHA=0
 for f in lineage.csv audit.csv best.jsonl population.jsonl $(cd gate_old; ls population_g*.jsonl); do
   if cmp -s "gate_old/$f" "gate_new/$f"; then echo "IGUAL  $f ($(md5sum < gate_old/$f | cut -c1-8))"; else echo "DIFERE $f"; FALHA=1; fi
 done
-diff <(grep -v -E "^(name|gitDescribe|gitDiffMd5|gitUntracked|exeMd5)=" gate_old/config.txt) <(grep -v -E "^(name|gitDescribe|gitDiffMd5|gitUntracked|exeMd5|speedRule|explosionSpeed|comWindow|comMaxSpeed|spikeSpeed)=" gate_new/config.txt) && echo "config.txt igual (fora da proveniência e das linhas novas do detector)" || FALHA=1
+# config.txt: o MESMO filtro nos dois lados (nome e proveniência não contam) e comparação por CHAVE. Toda chave do antigo tem de
+# existir no novo com o mesmo valor; as chaves que só o novo grava (opções novas, p.ex. as do detector V2 quando o congelado é
+# anterior a ele) são listadas. (Antes, o filtro apagava as linhas do detector só do lado novo: dava falso negativo quando o
+# congelado já gravava essas linhas; ver docs/RELATORIO_CFB_NATUREZA_2026-12-03.md §5.)
+python3 - gate_old/config.txt gate_new/config.txt <<'PY' || FALHA=1
+import re, sys
+PROV = re.compile(r"^(name|gitDescribe|gitDiffMd5|gitUntracked|exeMd5)=")
+def ler(p):
+    d = {}
+    for l in open(p).read().splitlines():
+        if l and not PROV.match(l) and '=' in l:
+            k, v = l.split('=', 1); d[k] = v
+    return d
+a, b = ler(sys.argv[1]), ler(sys.argv[2])
+ruim = [k for k in a if k not in b or a[k] != b[k]]
+for k in ruim: print('config.txt DIFERE:', k, '| antigo =', a[k], '| novo =', b.get(k, '(ausente)'))
+novas = sorted(k for k in b if k not in a)
+if novas: print('config.txt: chaves só do novo (opções novas):', ', '.join(novas))
+if ruim: sys.exit(1)
+print('config.txt igual (fora da proveniência; chaves comuns com o mesmo valor)')
+PY
 exit $FALHA
