@@ -45,7 +45,7 @@ Um algoritmo evolutivo inventa, ao mesmo tempo, o **corpo** e o **jeito de andar
 
 Há também o **MAP-Elites** (Mouret & Clune, 2015), que guarda a melhor criatura de cada "tipo" num mapa 20 × 20 (o "zoológico").
 
-**Estado do projeto.** Funcionam: o núcleo C++ (física, genoma, AG, AFPO, MAP-Elites), a evolução na GPU, o build WebAssembly e o site (abertura, corrida de fantasmas, página Ciência, visualizador e galeria). Os experimentos já concluídos estão na [seção 7](#7-resultados). Ainda **não** existem: o "zoológico" navegável e o "laboratório" de evolução ao vivo no site, a Arena (sumô entre criaturas) e os experimentos E1, E3, E4, E6 e E7 do plano original (`PROJETO_TECNICO.md` §12). Uma campanha de evolução incremental está em andamento e ainda não tem relatório de resultados.
+**Estado do projeto.** Funcionam: o núcleo C++ (física, genoma, AG, AFPO, MAP-Elites), a evolução na GPU, o build WebAssembly e o site (abertura com a faixa "quanto custou", corrida de fantasmas, "Escolha seu competidor" (duelo), página Cérebro, página Ciência, visualizador e galeria). Os experimentos já concluídos estão na [seção 7](#7-resultados). Ainda **não** existem: o "zoológico" navegável e o "laboratório" de evolução ao vivo no site, a Arena (sumô entre criaturas) e os experimentos E1, E3, E4, E6 e E7 do plano original (`PROJETO_TECNICO.md` §12). A campanha de evolução incremental, a opção B (corpos bons) e a Natureza (corpos desenhados à mão) terminaram e têm relatório (seções 7.5 e 7.6); nenhuma delas reivindica um efeito "significativo".
 
 ---
 
@@ -73,9 +73,9 @@ Há também o **MAP-Elites** (Mouret & Clune, 2015), que guarda a melhor criatur
 |---|---|---|
 | **Núcleo C++** | [`core/`](core/) | Biblioteca estática sem dependências externas (só a STL): matemática determinística, física (`SoftBody`), corpo, genoma CPPN-NEAT, controle, avaliação, algoritmos evolutivos, E/S. Compilada para nativo e para WASM com as mesmas flags. |
 | **Programas** | [`apps/`](apps/) | Executáveis finos sobre o núcleo: `genese-evolve` (AG e AFPO), `genese-zoo` (MAP-Elites), `genese-inspect`, `genese-reeval`, `genese-replay`, `genese-gallery`, `genese-bench`, `genese-trackcal` e outros. |
-| **GPU / CUDA** | [`gpu/`](gpu/) | A mesma física reescrita como kernel CUDA (um bloco por criatura). Em `double` bate **bit a bit** com a CPU; em `float` (o usado na evolução, porque a GTX 1050 faz `double` 32× mais devagar) diverge ~1% e por isso **toda criatura evoluída na GPU é confirmada na CPU** antes de virar resultado. Se a GPU recusa algo (cérebros de formatos diferentes, criatura grande demais), a evolução cai para a CPU e avisa; a GPU nunca simula em silêncio algo diferente da CPU. |
-| **WebAssembly** | [`wasm/`](wasm/) | `live.cpp`: o mesmo núcleo exposto ao JavaScript (embind) para simular uma criatura quadro a quadro no navegador. Reproduz a nota gravada pela evolução (conferido para os 41 campeões do site, ver `web/data/LEIAME.md`). |
-| **Site** | [`web/`](web/) | Páginas estáticas com Three.js 0.170 (módulos ES, sem etapa de build): abertura, corrida de fantasmas, página Ciência (gráficos de dados versionados), visualizador de replays, galeria de corpos. |
+| **GPU / CUDA** | [`gpu/`](gpu/) | A mesma física reescrita como kernel CUDA (um bloco por criatura). Em `double` bate **bit a bit** com a CPU; em `float` (o usado na evolução, porque a GTX 1050 faz `double` 32× mais devagar) diverge da CPU em geral ~1% na planície, mas de forma bem maior em alguns bichos e nas pistas com obstáculos (a nota de um mesmo bicho chegou a mudar 0,1 a 3,7 m em notas de 2 a 10 m; seção 7.5), e por isso **toda criatura evoluída na GPU é confirmada na CPU** antes de virar resultado. Se a GPU recusa algo (cérebros de formatos diferentes, criatura grande demais), a evolução cai para a CPU e avisa; a GPU nunca simula em silêncio algo diferente da CPU. |
+| **WebAssembly** | [`wasm/`](wasm/) | `live.cpp`: o mesmo núcleo exposto ao JavaScript (embind) para simular uma criatura quadro a quadro no navegador. É idêntico bit a bit à **CPU em `double`** (a confirmação), não à GPU em `float` que fez a evolução: reproduz a nota gravada pela confirmação na CPU (conferido para os 41 campeões do site, ver `web/data/LEIAME.md`; em 03/12, também em cinco bichos novos, um deles com corpo de grade fixa). |
+| **Site** | [`web/`](web/) | Páginas estáticas com Three.js 0.170 (módulos ES, sem etapa de build): abertura, corrida de fantasmas, "Escolha seu competidor" (duelo), página Cérebro, página Ciência (gráficos de dados versionados), visualizador de replays, galeria de corpos. |
 | **Análise** | [`analysis/`](analysis/) | Scripts Python (só biblioteca padrão) e C++ que leem os resultados em `runs/` e calculam as estatísticas dos relatórios. Nenhum refaz simulação, exceto as ferramentas de reavaliação na CPU. |
 | **Testes** | [`tests/`](tests/) | `test_core.cpp` (milhares de verificações), determinismo nativo × WASM (`determinism_wasm.sh`), CPU × GPU. |
 
@@ -135,7 +135,7 @@ Gera `build/genese-evolve`, `genese-zoo`, `genese-inspect`, `genese-reeval`, `ge
 ./build/genese-tests               # testes do núcleo: física, determinismo, simetria, genoma, operadores, GPU-independentes
 ```
 
-O programa imprime cada teste e, no fim, o total de verificações e de falhas. Todas devem passar. A suíte é longa (faz evoluções curtas de verdade); rode sem pressa. Para o determinismo entre processos e entre CPU e WASM, veja 4.4.
+O programa imprime cada teste e, no fim, o total de verificações e de falhas. Todas devem passar. Em 03/12, no HEAD, a suíte deu **5237 verificações, 0 falhas** (cerca de 20 minutos). A suíte é longa (faz evoluções curtas de verdade); rode sem pressa. Para o determinismo entre processos e entre CPU e WASM, veja 4.4.
 
 ### 4.3 GPU (opcional)
 
@@ -221,6 +221,8 @@ python3 -m http.server -d web 8765
 |---|---|
 | `http://localhost:8765/` | **Abertura:** o recordista da campanha longa correndo ao vivo (simulado no navegador pelo WASM) e a trilha dos recordistas da geração 0 à 1.408 |
 | `/corrida/` | **Corrida de fantasmas:** até 8 campeões na mesma pista (planície ou pista de obstáculos), cada um simulado no navegador |
+| `/duelo/` | **Escolha seu competidor:** cartas de bichos (sem nota na carta), corrida ao vivo de 2 a 4 deles na planície ou na pista de obstáculos, simulados no navegador, e revanche |
+| `/cerebro/` | **Cérebro:** um bicho com cérebro andando ao vivo, com botões para desligar o cérebro e tapar os olhos (as lesões do experimento dos sentidos) |
 | `/ciencia/` | **Ciência:** gráficos dos resultados, cada número com a fonte (conferidos por `analysis/verificar_ciencia.py`) |
 | `/viewer/` | **Replays:** criaturas feitas à mão, replays de rodadas e criatura ao vivo, uma de cada vez |
 | `/gallery/` | **Galeria:** corpos desenhados por CPPNs aleatórias (sem física) |
@@ -305,9 +307,25 @@ Todos os números abaixo foram **copiados dos relatórios em `docs/`**, e cada l
 
 ### 7.5 Evolução incremental (corpo → cérebro sem sentidos → com sentidos → com visão)
 
-Código, portões e filas estão prontos e testados (`docs/RELATORIO_CODER_INCREMENTAL_2026-11-29.md`: 5128 verificações em `genese-tests`, 0 falhas; retomada exata de uma rodada, byte a byte). Na revisão de entrega (02/12), a suíte atual rodou 5082 verificações, 0 falhas (30 min numa máquina com a GPU e outras rodadas ocupadas). A campanha foi lançada em 29/11 (`docs/DIARIO.md`) e **ainda não tem relatório de resultados**; nenhum resultado é reivindicado aqui.
+**Pergunta (do professor):** liberar um sentido por vez, em etapas que partem da população final da anterior, é melhor do que liberar tudo de uma vez? Cada etapa tem um controle que só continua a etapa anterior pelo mesmo número de gerações, para separar "o sentido novo" de "evoluir mais". 3 sementes (12, 13 e 14), 300 gerações por etapa, banco de 20 pistas inéditas, CPU em `double`, regra V2. Régua escrita antes (`docs/PLANO_INCREMENTAL_2026-11-29.md` §5): um efeito só "aparece" se o ganho for positivo nas 3 sementes, a mediana for ≥ 20%, a validade do braço tratado for ≥ 90% e a lesão do sentido novo derrubar a nota em ≥ 20%.
 
-### 7.6 O que NÃO foi feito (do plano original)
+- **Nenhuma pergunta passa na régua.** Sentidos locais (I3 × C3): −6,8%, +15,8% e +16,5%; visão (I4 × C4): −0,3%, +15,2% e +16,1%; um por vez × tudo junto (I4 × F): +12,4%, −9,0% e +1,8%, "sem diferença detectável com n = 3". [`docs/RELATORIO_INCREMENTAL_2026-12-03.md`](docs/RELATORIO_INCREMENTAL_2026-12-03.md) §0 e §2.2
+- **O que ajudou foi dar um cérebro ao corpo travado** (+21% e +64% nas sementes 13 e 14), pela régua "não aparece" só porque na semente 12 o corpo era um bloco de osso com 1 ou 2 músculos (a campanha ali **não é informativa**). Mesma fonte, §0 e §3.
+- **A visão não é usada:** a visão de pista plana muda a nota de −5% a +6% em todos os braços com visão. Os sentidos locais têm uso parcial (zerá-los derruba 35% a 55% na semente 13, resultados mistos na 14), e essa lesão por zeragem mede também "entrada fora do normal". Mesma fonte, §2.3.
+- **Ressalvas:** n = 3 (o p mínimo de um teste de sinal é 0,125: nada aqui é "significativo"); uma simulação por pista; o F_s13 partiu de um corpo diferente dos outros braços; a etapa 2 não estabilizou em 300 gerações nas sementes com andador. A GPU (`float`) não entra em nenhuma nota. Mesma fonte, §4 e §5.
+
+Código, portões de identidade e retomada exata de uma rodada (byte a byte) estão em `docs/RELATORIO_CODER_INCREMENTAL_2026-11-29.md` (5128 verificações em `genese-tests`, 0 falhas na época).
+
+### 7.6 Corpos bons (opção B) e corpos desenhados à mão (Natureza)
+
+**Pergunta:** com um corpo capaz, o cérebro e a visão passam a servir? **Natureza descritiva:** 2 corpos (opção B) e 3 corpos (Natureza), 1 rodada por braço, sem régua pré-registrada e sem teste de significância; os intervalos medem só a amostra de pistas (20 pistas inéditas, CPU `double`). [`docs/RELATORIO_CFB_NATUREZA_2026-12-03.md`](docs/RELATORIO_CFB_NATUREZA_2026-12-03.md)
+
+- **Opção B (dois corpos bons, cego × cérebro):** +2,6% (7,34 → 7,53 m) e +6,2% (9,26 → 9,84 m), ambos com intervalo que cruza zero; no experimento anterior, com corpos piores, o ganho foi de +15% a +62%. A visão continua sem uso (tapá-la muda −2,5% e −7,9%). O cérebro de um dos corpos serve de "estabilizador": desligado, a nota cai 94% e 91 de 100 simulações viram "voxel invertido". Mesma fonte, §0 e §2.
+- **Natureza (corpos desenhados à mão, só o ritmo ou ritmo + cérebro evoluem):** a **lagarta** chega a 7,13 m cega, com 100% de simulações válidas; o quadrúpede (2,07 m) e o hexápode (1,58 m) mal passam do primeiro obstáculo. O cérebro ajudou os dois com pernas (+15,5% e +18,5%) e **atrapalhou a lagarta (−25%)**; a visão de novo não é usada (−2,3%, −6,1% e +1,0%). Mesma fonte, §3.
+- **Leitura:** nos 8 corpos medidos até aqui, o cérebro melhora ou estabiliza a marcha de corpos fracos e nunca "olha" o obstáculo; com um corpo capaz, o ganho fica entre −25% e +6%. O corpo manda mais que o controle: os corpos bons, **cegos**, chegam ao mesmo patamar do melhor cérebro de corpo fraco. Mesma fonte, §0.
+- **Ressalvas a declarar:** no braço com cérebro só ~35% a 45% das mutações vão para o ritmo (`brainShare = 0,5`), o que pode explicar parte do "cérebro atrapalha o corpo bom"; os bichos da opção B perderam velocidade no plano (treinaram na pista); na primeira tentativa da opção B o vigia de sanidade matou duas rodadas por uma regra depois corrigida, e a fila foi relançada do zero; as lesões de tato e mensagens não foram rodadas. Mesma fonte, §1 e §3.
+
+### 7.7 O que NÃO foi feito (do plano original)
 
 E1 (CPPN × codificação direta), E3 (MAP-Elites × AG), E4 (coevolução × corpo fixo), E6 (matriz de especialização entre mundos) e E7 (2D × 3D) não têm relatório em `docs/` e **não são reivindicados**. Os mundos gelo e Lua existem na física, mas não foram usados em campanhas. Detalhes e justificativas em `docs/DIARIO.md`.
 
