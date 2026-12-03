@@ -233,7 +233,21 @@ Cada teste abaixo separa uma das quatro explicações: **(F)** física e força 
 
 ## 7. Atualização da fase 2 (números da régua)
 
-> **[a preencher quando `runs/incremental_analise_todas.log` mostrar "TODAS FIM"]**
+> Preenchida em 03/12 (relatório completo: `docs/RELATORIO_INCREMENTAL_2026-12-03.md`). CPU double, banco 100–119, os 5 escolhidos.
+
+| comparação | s12 | s13 | s14 | veredito da régua |
+|---|---|---|---|---|
+| P1 I3 − C3 (sentidos locais) | −6,8% | +15,8% | +16,5% | NÃO APARECE (lesão "sentidos zerados" −13/−35/−12%) |
+| P2 I4 − C4 (visão) | −0,3% | +15,2% | +16,1% | NÃO APARECE (visão plana −2/−5/+4%) |
+| P3 I4 − F (um por vez × tudo junto) | +12,4% | −9,0% | +1,8% | sem diferença detectável |
+| P0 I2 − C2 (cérebro sem sentidos × só ritmo) | −4,8% | +21,0% | +63,8% | NÃO APARECE (só por s12) |
+
+O que confirma e o que corrige este rascunho:
+- **Confirmado (§1.4):** nos s13 e s14 os 5 escolhidos de todos os braços são o andador (254/180/32 e 476/336/46; F_s13 289/198/46); no s12 são **todos 105/2/103** (2 músculos) em I3, C4, I4 e F: s12 não informativa.
+- **Confirmado (§1.3):** o ganho dos sentidos vem mais da velocidade na plana (s13: 7,8 → 12,8–15,0 m) do que da retenção nos obstáculos (R cai de 0,81 para 0,56–0,61).
+- **Corrigido (§1.6 e texto do grupo):** o controle positivo (campeões da planície cegos, 5,19 m; o melhor 7,26 m) fica **abaixo** dos braços do s13 (I4 8,29; F 9,11) e perto dos do s14 (I4 7,59; F 7,46). "Um corpo bom cego chega perto de onde o cérebro chegou" vale para o s14, não para o s13.
+- **Diagnóstico de estabilização:** a etapa 2 (I2) ainda subia na g299 em 2 de 3 sementes; as etapas 3 e 4, não.
+- **Recomendação mantida:** opção B (CFB) e Natureza são o próximo dado; as extensões +100 não mudariam a leitura (P1/P2 falham pela lesão, não pelo tamanho).
 
 ---
 
