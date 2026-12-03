@@ -4,6 +4,7 @@ Trabalho da disciplina **SSC0713 – Sistemas Evolutivos Aplicados à Robótica*
 
 Um algoritmo evolutivo inventa, ao mesmo tempo, o **corpo** e o **jeito de andar** de criaturas de gelatina em 3D, no estilo dos *Xenobots* (Kriegman et al., 2020; Cheney et al., 2013). O simulador de física de corpo mole, o algoritmo evolutivo, a versão para GPU e o site foram escritos do zero, em C++17 e JavaScript, sem biblioteca de física nem de evolução.
 
+- **Site (ao vivo):** https://genese-8eb.pages.dev — publicado com `experiments/publicar_site.sh` + Cloudflare Pages.
 - **Vídeo explicativo:** *(colocar aqui o link do vídeo, gravado por um integrante do grupo)*
 - **Integrantes do grupo:** *(preencher: nomes e números USP)*
 - **Repositório:** *(preencher: URL do GitHub ou GitLab)*

@@ -985,6 +985,13 @@ Pedido do Felipe: "simular que a evolução já chegou nas quatro patas": partir
 - **Fila (NÃO lançada):** `experiments/natureza_jobs.txt` (gerada por `experiments/gerar_fila_natureza.py`): `NAT_{cego,cerebro}_{quad,lagarta,hexa}`, 300 gerações, a mesma linha do CFB trocando `--fixed-body` por `--fixed-grid`, `--brain media` nos braços com cérebro, sementes 221 (quadrúpede), 222 (lagarta), 223 (hexápode), comuns ao par. Lançar só por `BIN=runs/bin_natureza/genese-evolve-gpu experiments/lancar.sh experiments/natureza_jobs.txt 2 experiments/natureza.md5`, depois que a fila CFB liberar a GPU.
 - **Limites a lembrar:** (i) 1 semente por corpo, descritivo; (ii) a CPPN de ritmo inicial é UMA, copiada nos 25 (se der azar de partida, só as mutações de ritmo diversificam); (iii) o site (`wasm/live.cpp`) só desenha esses genomas depois de recompilar o WASM (não toquei em `web/` nem `wasm/`); (iv) a trava do laço compara materiais, e a grade é a mesma por construção; a fase evolui.
 
+## 2026-12-03 — Fechamento: site publicado, PDF do grupo, relatórios finais
+
+- Site publicado no Cloudflare Pages: **https://genese-8eb.pages.dev** (projeto `genese`; `experiments/publicar_site.sh` monta `dist/` com os 45 arquivos versionados de `web/`, 1,6 MB; deploy com `npx wrangler@3 pages deploy dist --project-name genese`). Conferido: todas as páginas 200, `application/wasm`, duelo renderizado no headless a partir do endereço público. O token de deploy é do Felipe (expira em ~3 semanas) e não foi salvo.
+- PDF do grupo atualizado (22 páginas, vereditos finais, link do site). README com o link.
+- Relatórios finais: `docs/RELATORIO_INCREMENTAL_2026-12-03.md`, `docs/RELATORIO_CFB_NATUREZA_2026-12-03.md`, `docs/CONFERENCIA_FINAL_2026-12-03.md`.
+- Incidentes do dia, registrados em `docs/SANIDADE.md`: falso alarme do vigia (NaN por contagem absoluta → taxa), ABI da ferramenta de análise contra biblioteca congelada (§7), falso negativo do portão de identidade (filtro do config só de um lado; corrigido).
+
 ## Planos futuros registrados
 
 - **Fase 3:** sentidos (cérebro de nível 2), **corridas** em pistas com rampas, curvas e obstáculos, e a **Arena** (sumô entre criaturas, coevolução com placar Elo e torneio do zoológico). Ideia do Felipe.

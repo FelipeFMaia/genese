@@ -68,18 +68,19 @@
   table { border-collapse: collapse; width: 100%; font-family: Inter, sans-serif; font-size: 8.8pt; margin: 0.6em 0 0.4em 0; break-inside: avoid; }
   th, td { padding: 1.4mm 2mm; text-align: right; border-bottom: 1px solid var(--regra); font-variant-numeric: tabular-nums; }
   th:first-child, td:first-child { text-align: left; }
-  thead th { font-weight: 600; color: var(--tinta-2); border-bottom: 1.5px solid var(--tinta-2); }
+  thead th { hyphens: manual; -webkit-hyphens: manual; font-weight: 600; color: var(--tinta-2); border-bottom: 1.5px solid var(--tinta-2); }
   .nota-tab { font-family: Inter, sans-serif; font-size: 8.4pt; color: var(--tinta-3); margin-bottom: 1em; }
 
   .glossario { columns: 2; column-gap: 7mm; }
-  .glossario dt { font-family: Inter, sans-serif; font-weight: 600; font-size: 9.4pt; margin-top: 1.8mm; break-after: avoid; }
-  .glossario dd { margin: 0 0 0 0; font-size: 9.3pt; line-height: 1.4; break-before: avoid; }
+  .glossario dt { font-family: Inter, sans-serif; font-weight: 600; font-size: 9pt; margin-top: 1.3mm; break-after: avoid; }
+  .glossario dd { margin: 0 0 0 0; font-size: 8.8pt; line-height: 1.34; break-before: avoid; }
   .glossario dt, .glossario dd { break-inside: avoid; }
   .numeros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin: 1em 0; break-inside: avoid; }
   .numeros div { background: var(--fundo-caixa); padding: 3mm; border-radius: 4px; }
   .numeros b { display: block; font-family: Inter, sans-serif; font-size: 17pt; font-weight: 700; color: var(--acento); line-height: 1.1; }
   .numeros span { font-family: Inter, sans-serif; font-size: 8.4pt; color: var(--tinta-2); }
   .dois-min p { font-size: 11.4pt; }
+  .link-site { font-family: Inter, sans-serif; font-weight: 600; color: #9a6600; background: #fff3d6; padding: 0 1.5mm; border-radius: 2px; }
 </style>
 </head>
 <body>
@@ -105,7 +106,7 @@
 
 <p>Os nossos robôs são <strong>robôs moles</strong>: em vez de motores e engrenagens, eles são feitos de pequenos cubos de material elástico, alguns dos quais funcionam como músculo, contraindo e relaxando. Cada um desses cubinhos se chama <strong>voxel</strong>, que é o "pixel" do mundo em três dimensões. Um voxel do nosso mundo tem 10 cm de lado e pesa 1 kg, e os corpos são montados dentro de uma caixa de 10 × 10 × 10 voxels, ou seja, um metro cúbico. O recordista usa 149 desses mil lugares possíveis.</p>
 
-<p>Ao longo de quatro semanas, de 4 de novembro a 2 de dezembro de 2026, fizemos 124 rodadas de evolução e avaliamos cerca de dois milhões de bichos. Houve resultados bonitos e houve resultados negativos, que neste texto são tratados como descobertas, porque é isso que eles são. A pergunta que guiou o trabalho todo, e que no fim ficou só parcialmente respondida, foi: <em>por que os nossos bichos andam tão bem e mesmo assim não têm pernas?</em> Para chegar lá, porém, é preciso começar pela ideia que inspirou tudo.</p>
+<p>Ao longo de um mês, de 4 de novembro a 3 de dezembro de 2026, fizemos 132 rodadas de evolução e cerca de 2,2 milhões de simulações, cada uma com vinte segundos da vida de um bicho. Houve resultados bonitos e houve resultados negativos, que neste texto são tratados como descobertas, porque é isso que eles são. A pergunta que guiou o trabalho todo, e que no fim ficou só parcialmente respondida, foi: <em>por que os nossos bichos andam tão bem e mesmo assim não têm pernas?</em> Para chegar lá, porém, é preciso começar pela ideia que inspirou tudo.</p>
 
 <!-- ============================== 2 ============================== -->
 <h2><span class="num">2</span>De onde veio a ideia</h2>
@@ -231,13 +232,13 @@
 
 <h3>O mesmo bicho no PC, na placa de vídeo e no navegador</h3>
 
-<p>Queríamos que o bicho do site fosse o mesmo bicho do treino, e não um vídeo. Para isso, o núcleo em C++ é compilado de duas formas: como programa normal, para o treino, e como <strong>WebAssembly</strong>, um formato que permite rodar código compilado dentro do navegador quase na mesma velocidade. Mas compilar não basta. Funções como o seno da biblioteca padrão dão resultados levemente diferentes em cada sistema, na última casa decimal, e numa simulação longa essas diferenças minúsculas crescem. Por isso escrevemos as nossas próprias funções matemáticas, com contas fixas, proibimos otimizações do compilador que reordenam operações e usamos o nosso próprio gerador de números aleatórios. O resultado é que o PC e o navegador dão o mesmo número em todos os dígitos. Conferimos isso nos 41 campeões que estão no site: a distância calculada no navegador é idêntica à gravada no treino, até a sexta casa decimal.</p>
+<p>Queríamos que o bicho do site fosse o mesmo bicho do treino, e não um vídeo. Para isso, o núcleo em C++ é compilado de duas formas: como programa normal, para o treino, e como <strong>WebAssembly</strong>, um formato que permite rodar código compilado dentro do navegador quase na mesma velocidade. Mas compilar não basta. Funções como o seno da biblioteca padrão dão resultados levemente diferentes em cada sistema, na última casa decimal, e numa simulação longa essas diferenças minúsculas crescem. Por isso escrevemos as nossas próprias funções matemáticas, com contas fixas, proibimos otimizações do compilador que reordenam operações e usamos o nosso próprio gerador de números aleatórios. O resultado é que o PC e o navegador dão o mesmo número em todos os dígitos. Conferimos isso nos 41 campeões que estão no site: a distância calculada no navegador é idêntica à que o processador calculou na conferência, até a sexta casa decimal.</p>
 
-<p>O outro problema era tempo. Simular 20 segundos de um bicho de 10³ levava, na época, cerca de 24 segundos num núcleo do processador (otimizações posteriores baixaram isso para uns 4 segundos). Para avaliar dezenas de milhares de bichos, passamos a física para a <strong>GPU</strong>, a placa de vídeo, que faz milhares de contas simples em paralelo. Na GTX 1050 do notebook, cada avaliação leva cerca de 0,8 segundo, umas sete vezes mais rápido que os quatro núcleos juntos. O preço é que essa placa só é rápida com números de menor precisão, então a GPU não reproduz o PC dígito a dígito. A regra que adotamos é simples: a GPU serve para buscar, e todo número que vai para relatório ou para o site é refeito no processador.</p>
+<p>O outro problema era tempo. Simular 20 segundos de um bicho de 10³ leva de 18 a 24 segundos num núcleo do processador, conforme o corpo; ou seja, no processador o bicho vive mais devagar que o tempo real. Para avaliar dezenas de milhares de bichos, passamos a física para a <strong>GPU</strong>, a placa de vídeo, que faz milhares de contas simples em paralelo. Na GTX 1050 do notebook, cada avaliação leva cerca de 0,8 segundo, umas sete vezes mais rápido que os quatro núcleos juntos. O preço é que essa placa só é rápida com números de menor precisão, então a GPU não reproduz o PC dígito a dígito. A regra que adotamos é simples: a GPU serve para buscar, e todo número que vai para relatório ou para o site é refeito no processador.</p>
 
 <div class="caixa">
 <div class="tit">O caos, ou por que um número só não basta</div>
-<p>Uma descoberta importante do caminho: os nossos bichos são sistemas caóticos, como o clima. Um campeão que andava 1,75 m no processador passou a andar 10,72 m quando mudamos a frequência dos músculos em uma parte em dez trilhões (1 × 10⁻¹³). Na GPU, o mesmo genoma dava 21,05 m. Não era um erro de programação: cada vez que o bicho bate no chão, diferenças microscópicas se amplificam. Por isso, nos resultados finais, cada bicho é simulado dez vezes com perturbações minúsculas, e a nota relatada é a média. Um bicho "bom de verdade" anda bem nas dez; o recordista dá 36,17 m em todas.</p>
+<p>Uma descoberta importante do caminho: os nossos bichos são sistemas caóticos, como o clima. Um campeão que andava 1,75 m no processador passou a andar 10,72 m quando mudamos a frequência dos músculos em uma parte em dez trilhões (1 × 10⁻¹³). Na GPU, o mesmo genoma dava 21,05 m. Não era um erro de programação: cada vez que o bicho bate no chão, diferenças microscópicas se amplificam. Por isso nenhum resultado final se apoia numa simulação só. Na planície, cada bicho final é simulado dez vezes com perturbações minúsculas, e a nota relatada é a média; um bicho "bom de verdade" anda bem nas dez, e o recordista dá 36,17 m em todas. Nas pistas com obstáculos, que aparecem mais adiante, a repetição é de outro tipo: cada bicho corre uma vez em cada uma de 20 pistas que nunca viu, e vale a média das 20.</p>
 </div>
 
 <p>Com o corpo e o mundo prontos, finalmente pudemos soltar a evolução. E os primeiros bichos foram, para ser educado, decepcionantes.</p>
@@ -286,7 +287,7 @@
 
 <figure>
 <img src="img/bichos_1.png" alt="Seis bichos evoluídos" style="width:82%;margin:0 auto">
-<figcaption><b>Alguns dos nossos bichos, retratados no visualizador.</b> Cores: verde-água é tecido mole, branco é osso, vermelho é músculo. O campeão (1) é pequeno, com 149 voxels; o vice (2), de 35,8 m, tem uma "saia" de pezinhos; o maior de todos (4) quase enche a caixa e mesmo assim anda 22,8 m. Repare que nenhum tem pernas: são blocos, cunhas e tendas com a sola serrilhada.</figcaption>
+<figcaption><b>Alguns dos nossos bichos, retratados no visualizador.</b> Cores: verde-água é tecido mole, branco é osso, vermelho é músculo. O campeão (1) é pequeno, com 149 voxels; o (2), outro dos mais rápidos, tem uma "saia" de pezinhos; o maior de todos (4) quase enche a caixa e mesmo assim anda 22,8 m. Repare que nenhum tem pernas: são blocos, cunhas e tendas com a sola serrilhada.</figcaption>
 </figure>
 
 <p>E aqui aparece o incômodo que acompanhou o projeto inteiro. Olhe as fotos: os bichos andam muito bem, mas parecem caixas cortadas, cunhas e tendas. A forma que mais se repete é uma cunha com a sola serrilhada, que funciona como uma catraca: os "dentes" da sola agarram o chão num sentido e escorregam no outro, e a onda de contração empurra o corpo para a frente. No chão liso, essa solução é boa demais, e a evolução não tem motivo para inventar pernas. Testamos várias coisas para sair desse atrator: músculo mais fraco, piso de tamanho diferente, simetria imposta entre esquerda e direita (medimos antes que a simetria não surgia sozinha pela seleção: os campeões eram tão simétricos quanto corpos sorteados, 0,68 contra 0,69). Nada disso tirou a evolução da cunha. Mudar o mundo para gelo ou para a gravidade da Lua mudou o tipo de bicho (no gelo, sem atrito, a catraca não funciona e o corpo encolhe e desliza), mas também não deu pernas. Foi aí que decidimos mudar o problema: se o chão liso não pede pernas, talvez um chão com obstáculos peça.</p>
@@ -390,48 +391,69 @@
 <figcaption><b>O desenho da evolução incremental.</b> Cada etapa dura 300 gerações e parte da população final da anterior. Cada etapa tem um "controle" que continua sem a novidade pelo mesmo tempo, para separar o efeito do sentido novo do efeito de simplesmente evoluir mais. Tudo foi feito com 3 sementes.</figcaption>
 </figure>
 
-<p>O desenho, mostrado acima, responde a três perguntas: liberar o tato ajuda além de continuar como estava? Liberar a visão ajuda? E "um por vez" vence "tudo junto"? Os braços principais já rodaram na GPU, mas a análise definitiva, no processador e nas pistas de teste, ainda está sendo feita enquanto este texto é escrito. Por isso os números abaixo são <strong>preliminares</strong>.</p>
+<p>O desenho, mostrado acima, responde a três perguntas: liberar o tato e os outros sentidos do corpo ajuda, além de simplesmente continuar evoluindo sem eles? Liberar a visão ajuda? E "um por vez" vence "tudo junto"? De brinde, um braço a mais respondeu a uma quarta pergunta, mais modesta: com o corpo travado, um cérebro ainda sem sentidos já faz diferença em relação a continuar só com o ritmo cego?</p>
 
-<div class="caixa prelim">
-<div class="tit">Preliminar: números do treino na GPU, não da régua final</div>
+<p>Como no E2, escrevemos a régua antes de ver os dados. Um efeito só "aparece" se o braço com a novidade vencer o seu controle nas três sementes, se o ganho mediano passar de 20% e se pelo menos 90% das simulações forem válidas. Quando a novidade é um sentido, há uma exigência extra: tapar esse sentido no bicho pronto tem de derrubar a nota em pelo menos 20%, senão não dá para dizer que ele o usa. Tudo medido no processador, nas 20 pistas que a evolução nunca viu.</p>
+
 <table>
-<thead><tr><th>semente</th><th>só cérebro</th><th>controle 3</th><th>+ tato</th><th>controle 4</th><th>+ visão</th><th>tudo junto</th></tr></thead>
+<thead><tr><th>semente</th><th>só ritmo</th><th>cérebro sem sentidos</th><th>controle 3</th><th>+ sentidos do corpo</th><th>controle 4</th><th>+ visão</th><th>tudo junto</th></tr></thead>
 <tbody>
-<tr><td>12</td><td>2,41</td><td>2,81</td><td>2,08</td><td>2,10</td><td>2,16</td><td>2,19</td></tr>
-<tr><td>13</td><td>8,54</td><td>8,99</td><td>9,43</td><td>10,00</td><td>9,72</td><td>11,49</td></tr>
-<tr><td>14</td><td>7,67</td><td>8,02</td><td>8,46</td><td>8,59</td><td>9,04</td><td>8,74</td></tr>
+<tr><td>12</td><td>1,78</td><td>1,69</td><td>1,93</td><td>1,80</td><td>1,78</td><td>1,78</td><td>1,58</td></tr>
+<tr><td>13</td><td>5,21</td><td>6,30</td><td>6,31</td><td>7,31</td><td>7,20</td><td>8,29</td><td>9,11</td></tr>
+<tr><td>14</td><td>3,37</td><td>5,51</td><td>5,43</td><td>6,33</td><td>6,54</td><td>7,59</td><td>7,46</td></tr>
 </tbody>
 </table>
-<div class="nota-tab">Metros na pista de treino, média do melhor bicho nas últimas 50 gerações de cada braço. Fonte: docs/PROXIMOS_PASSOS_2026-12-01.md §1.5. O veredito oficial virá da medição no processador em 20 pistas inéditas.</div>
-<p>Lendo por linha: liberar um sentido não deu ganho claro sobre continuar sem ele (as diferenças são da ordem de ±5%, do tamanho do ruído), e "um por vez" não venceu "tudo junto". Mas repare na diferença <em>entre</em> as linhas: a semente 13 anda quatro vezes mais que a semente 12, qualquer que seja o braço. O que decide o resultado é com qual corpo cada semente chegou, não o que se faz com o cérebro.</p>
-</div>
+<div class="nota-tab">Metros: média dos 5 melhores bichos de cada braço em 20 pistas inéditas, simulados no processador (simulação quebrada vale zero). Fonte: docs/RELATORIO_INCREMENTAL_2026-12-03.md, §2.1.</div>
 
-<p>Essa última observação levou ao diagnóstico mais importante do projeto. Contando os corpos que sobraram em cada população, o auditor descobriu que a busca tinha colapsado para apenas <strong>três corpos</strong>, divididos mais ou menos igualmente entre os 25 indivíduos. Em duas sementes, um deles era um andador de verdade, e os outros dois eram <strong>zumbis</strong>: blocos de 100 a 120 voxels com entre 1 e 12 voxels de músculo, praticamente incapazes de se mover. Na semente 12, nem o andador sobrou: o cérebro estava controlando um ou dois voxels de músculo num bloco de osso. Nenhum sentido pode mostrar efeito num corpo assim.</p>
+<p>Pela régua, <strong>nenhuma pergunta passou</strong>. A primeira coisa que salta da tabela é a semente 12, em que todas as colunas dão praticamente o mesmo, entre 1,6 e 1,9 m. Não é que nada tenha funcionado ali: é que ali não havia o que funcionar. Os bichos escolhidos para o teste eram, em quase todos os braços, o mesmo bloco de 105 voxels, 103 de osso e só <strong>2 de músculo</strong>. Nenhum cérebro, por mais esperto, faz andar um tijolo com dois músculos. Como a régua exige as três sementes, essa semente sozinha já reprova tudo, e a frase correta sobre ela é "semente sem corpo capaz", e não "o sentido não ajudou".</p>
 
-<p>O mecanismo é uma consequência inesperada do próprio AFPO. Com o corpo travado, ninguém zera a idade, então todos envelhecem juntos e o critério de idade deixa de distinguir alguém. Sobram distância e energia. O zumbi gasta quase nada de energia, então nenhum bicho o domina nesse critério, e ele fica na frente de Pareto sem andar. Dois terços das vagas foram gastos em corpos que não andam. A resposta à hipótese do professor, por enquanto, é: no nosso sistema, liberar os sentidos um por vez não mostrou vantagem, mas o experimento foi limitado por algo anterior ao cérebro, que é a busca de corpos.</p>
+<p>Nas outras duas sementes, que guardaram um corpo que anda, os números contam uma história mais rica, embora ela precise ser lida como exploração, e não como conclusão, porque foi olhada depois dos dados. Liberar os sentidos do corpo rendeu +16% e +17% sobre o controle, e liberar a visão, +15% e +16%: ganhos reais na tabela, mas abaixo dos 20% combinados. E o teste decisivo da visão foi o mesmo das lesões da seção 11: no lugar da imagem da pista, o bicho recebe a imagem de uma pista plana, como se usasse óculos que escondem os obstáculos. A nota mudou entre −5% e +4%. Mais uma vez, <strong>a visão não é usada</strong>. Quanto a "um por vez" contra "tudo junto", as diferenças foram +12%, −9% e +2%, com sinais trocados de uma semente para outra: nenhuma diferença que se possa afirmar com três sementes.</p>
+
+<p>O único ganho grande da campanha veio de onde menos se esperava, da pergunta de brinde. Dar um cérebro sem sentidos ao corpo travado, em vez de continuar só com o ritmo, levou os bichos 21% e 64% mais longe nas duas sementes com andador. Na semente 12, pelo motivo de sempre, deu −5%, e por isso também esse resultado fica reprovado pela régua. Ele é, porém, coerente com tudo o que vimos até aqui: o cérebro rende quando melhora a marcha, não quando olha a pista.</p>
+
+<p>Mas por que a semente 12 chegou a esse ponto, com um bloco de osso no lugar de um bicho? Contando os corpos que sobraram em cada população, o auditor descobriu que a busca tinha colapsado para apenas <strong>três corpos</strong>, divididos mais ou menos igualmente entre os 25 indivíduos. Nas sementes 13 e 14, um deles era um andador de verdade, e os outros dois eram <strong>zumbis</strong>: blocos de 100 a 120 voxels com entre 1 e 12 voxels de músculo, praticamente incapazes de se mover. Na semente 12, nem o andador sobrou.</p>
+
+<p>O mecanismo é uma consequência inesperada do próprio AFPO. Com o corpo travado, ninguém zera a idade, então todos envelhecem juntos e o critério de idade deixa de distinguir alguém. Sobram distância e energia. O zumbi gasta quase nada de energia, então nenhum bicho o domina nesse critério, e ele fica na frente de Pareto sem andar. Dois terços das vagas foram gastos em corpos que não andam. A resposta à hipótese do professor, portanto, é que no nosso sistema liberar os sentidos um por vez não mostrou vantagem sobre liberar tudo de uma vez, e nenhum sentido passou na régua; mas o experimento esbarrou em algo anterior ao cérebro, que é a busca de corpos. Isso deixou no ar a pergunta óbvia: e se o cérebro ganhasse, desde o início, um corpo bom?</p>
 
 <!-- ============================== 13 ============================== -->
-<h2><span class="num">13</span>Por que não temos pernas</h2>
+<h2><span class="num">13</span>Um corpo bom, e três bichos desenhados por nós</h2>
+
+<p>Nos últimos dias da campanha rodamos dois testes para responder a isso, ambos com o corpo travado e cada um em duas versões, uma com o ritmo cego e outra com o cérebro, evoluídas por 300 gerações e medidas no processador em 20 pistas inéditas. No primeiro, que chamamos de <strong>opção B</strong>, os corpos eram dois campeões da planície, de 190 e 244 voxels, quase só músculo e sem nenhum osso. No segundo, que apelidamos de <strong>Natureza</strong>, fomos ainda mais longe: desenhamos à mão três corpos inspirados em animais, uma lagarta, um quadrúpede e um hexápode (um bicho de seis patas, como um inseto), e deixamos a evolução cuidar só do ritmo e, na outra versão, do cérebro. Uma advertência vale para tudo o que vem a seguir: são dois e três corpos, com uma rodada por versão e sem régua escrita antes. Os resultados descrevem o que aconteceu; não permitem teste estatístico.</p>
+
+<p>A opção B deu uma resposta clara, embora não a que esperávamos. Com um corpo capaz, <strong>o cérebro quase não acrescenta</strong>. No primeiro corpo, o bicho cego fez 7,34 m e o com cérebro, 7,53 m, uma diferença de 3%; no segundo, 9,26 contra 9,84 m, ou 6%. Em ambos, o cérebro venceu em 11 das 20 pistas, praticamente um cara ou coroa. Compare com o corpo fixo da seção 11, em que corpos piores tinham ganhado de 15% a 62%. E repare no patamar: cegos, esses corpos bons já chegam a 7,3 e 9,3 m, o mesmo nível em que o cérebro tinha deixado os corpos fracos, de 6,1 a 9,6 m, nas mesmas pistas. A leitura mais simples é que o ganho que tínhamos medido antes vinha da fraqueza dos corpos: o cérebro consertava uma marcha ruim, e quando a marcha já é boa sobra pouco para consertar. A visão, de novo, não fez falta: com os "óculos" de pista plana, a nota caiu 2,5% e 7,9%.</p>
+
+<p>Isso não quer dizer que o cérebro fique parado. No segundo corpo, quando o desligamos e deixamos só o ritmo, 91 de cada 100 simulações terminam com o corpo esmagado, com algum voxel virado do avesso. O ritmo desse bicho evoluiu junto com o cérebro e ficou mais agressivo, contando com ele para não se desmontar, como um equilibrista que aprendeu a atravessar a corda segurando uma vara: tire a vara e ele cai, embora a vara não enxergue nada. O cérebro trabalha, mas como estabilizador, não como olho.</p>
+
+<p>A Natureza começou de um ponto mais humilde. Com o ritmo inicial, os três corpos desenhados à mão mal saíam do lugar, de 3 a 48 centímetros em vinte segundos. Depois de 300 gerações de ajuste do ritmo, a <strong>lagarta</strong> virou um bicho de respeito: 7,13 m nas pistas inéditas, cega, sem quebrar em nenhuma das simulações, no mesmo patamar dos corpos bons da opção B. As medidas da melhor lagarta sugerem, curiosamente, que ela não rasteja: passa metade do tempo no ar, avançando aos pulinhos. O <strong>quadrúpede</strong> e o <strong>hexápode</strong>, justamente os que têm pernas, ficaram em 2,07 e 1,58 m, e em média não chegam a vencer um obstáculo por simulação.</p>
+
+<p>Com o cérebro, o padrão da opção B se repetiu, só que agora visto pelos dois lados. Nos bichos de pernas, que andam mal, o cérebro ajudou, cerca de 16% no quadrúpede e 19% no hexápode, e desligá-lo custa 40% e 16% da nota. Na lagarta, que já anda bem, ele atrapalhou: −25%, e desligar o cérebro dela chega a <em>melhorar</em> a nota. E a visão, pela terceira vez, não é usada. Somando o corpo fixo da seção 11, a opção B e a Natureza, são oito corpos, e em nenhum deles tapar os olhos derrubou a nota em 20% ou mais. O cérebro dos nossos bichos nunca olhou para a pista: o que ele faz é ajudar marchas fracas a andar e segurar marchas frágeis de pé.</p>
+
+<p>Há, porém, uma ressalva que pesa nessa leitura, e que só encontramos ao contar as mutações. Na versão com cérebro, metade das mutações vai para o cérebro, e o ritmo recebe bem menos: na lagarta, 2.648 mutações de ritmo contra 5.709 na versão cega; no primeiro corpo da opção B, 2.075 contra 6.034. Onde o ritmo sozinho resolve, como na lagarta, a versão com cérebro simplesmente chega atrasada, e parte do "cérebro atrapalha o corpo bom" pode ser só isso. A mesma assimetria existe em todas as comparações entre cego e cérebro do projeto, inclusive a da seção 11. Uma comparação justa daria às duas versões o mesmo número de mutações de ritmo, e isso fica na lista do que faríamos de outro jeito.</p>
+
+<!-- ============================== 14 ============================== -->
+<h2><span class="num">14</span>Por que não temos pernas</h2>
 
 <p>Juntando tudo, dá para contar com honestidade por que os nossos bichos, que andam tão bem, nunca criaram pernas. E a resposta não é a que imaginávamos no começo.</p>
 
-<p>Primeiro, <strong>não é a física</strong>. Na calibração, os três melhores campeões da planície, cegos e sem nunca ter visto um obstáculo, passaram cercas de 20 cm em cinco de cinco tentativas, e dois deles passaram cercas de 30 cm em duas de cinco. Já na pista, os obstáculos crescem ao longo dos 40 metros, e os bichos param antes de chegar aos grandes: mesmo na versão mais difícil que testamos, nas distâncias que eles alcançam a pista só oferece cercas de até uns 20 cm, e nessas eles passam um terço das vezes. O que se vê não é um muro de altura, é uma confiabilidade: cada obstáculo é vencido com probabilidade de 60 a 90%, e o bicho para no primeiro azar. E um teste de controle positivo reforça isso: três campeões da planície, cegos e sem treino de obstáculo, andaram em média 5,2 m nas pistas de teste (o melhor, 7,3 m), comparável aos 6,1 a 9,6 m dos bichos com cérebro treinados na pista (medidos num conjunto parecido de pistas de teste). Um corpo bom, mesmo cego e sem treino, chega perto de onde o cérebro chegou.</p>
+<p>Primeiro, <strong>não é a física</strong>, ao menos não no sentido de um obstáculo intransponível. Na calibração, os três melhores campeões da planície, cegos e sem nunca ter visto um obstáculo, passaram cercas de 20 cm em cinco de cinco tentativas, e dois deles passaram cercas de 30 cm em duas de cinco. Já na pista, os obstáculos crescem ao longo dos 40 metros, e os bichos param antes de chegar aos grandes: mesmo na versão mais difícil que testamos, nas distâncias que eles alcançam a pista só oferece cercas de até uns 20 cm, e nessas eles passam um terço das vezes. O que se vê não é um muro de altura, é uma questão de confiabilidade: cada obstáculo é vencido com probabilidade de 60 a 90%, e o bicho para no primeiro azar.</p>
 
-<p>Segundo, <strong>o problema é qual corpo a busca guarda</strong>. O espaço de corpos possíveis contém bichos capazes, mas a nossa seleção, com população de 25 e algumas centenas de gerações numa nota ruidosa, converge cedo para poucos modelos e ainda gasta vagas com zumbis. A literatura descreve exatamente isso. Auerbach e Bongard (2014) mostraram que, quando um objetivo de custo convive com um ambiente difícil demais, "a maior parte da seleção recai sobre o objetivo de simplicidade", e os corpos ficam mais simples. Foi o que aconteceu com o nosso critério de energia. Cheney 2018 rodou 5.000 gerações; nós, cerca de 540 na pista. Os trabalhos recentes em que surgem pernas e ganchos (Evolution Gym, Gupta 2021, Strgar 2024) dão a <em>cada corpo</em> um controle otimizado antes de julgá-lo, e usam populações de centenas a milhares.</p>
+<p>Segundo, <strong>o problema é qual corpo a busca guarda</strong>. A opção B mostrou que um corpo bom, cego, chega aonde o cérebro tinha levado os corpos fracos; a semente 12 do incremental mostrou o outro extremo, um tijolo que nenhum controle salva. O espaço de corpos possíveis contém bichos capazes, mas a nossa seleção, com população de 25 e algumas centenas de gerações numa nota ruidosa, converge cedo para poucos modelos e ainda gasta vagas com zumbis. A literatura descreve exatamente isso. Auerbach e Bongard (2014) mostraram que, quando um objetivo de custo convive com um ambiente difícil demais, "a maior parte da seleção recai sobre o objetivo de simplicidade", e os corpos ficam mais simples. Foi o que aconteceu com o nosso critério de energia. Cheney 2018 rodou 5.000 gerações; nós, cerca de 540 na pista. Os trabalhos recentes em que surgem pernas e ganchos (Evolution Gym, Gupta 2021, Strgar 2024) dão a <em>cada corpo</em> um controle otimizado antes de julgá-lo, e usam populações de centenas a milhares.</p>
 
 <p>Terceiro, a própria representação tem um viés. A forma mais simples que uma CPPN desenha é um plano cortando a caixa, ou seja, uma cunha, e a cunha com sola serrilhada é uma catraca excelente no chão liso. Uma perna exige uma estrutura fina e comprida que a rede só produz com ajustes muito específicos, e que precisa de um ritmo afinado para ela antes de valer alguma coisa.</p>
 
-<p>Isso aponta para o que fica para o futuro. Já está rodando na GPU uma versão do teste do corpo fixo com corpos bons, dois campeões da planície, cegos e com cérebro, para medir quanto o corpo manda e se a visão passa a servir quando o corpo consegue agir. Para depois da disciplina, o plano é refazer a busca de corpos: corrigir o defeito dos corpos mortos, tirar a energia do Pareto (ou transformá-la numa restrição), dobrar a população, rodar pelo menos 1.500 gerações e fazer os obstáculos crescerem só quando o bicho vence os pequenos. Só então valeria a pena o passo mais caro, que é mudar a representação para algo com membros explícitos, à moda de Karl Sims, revestidos de voxels. É uma pergunta que pode virar artigo: por que a coevolução em terreno simplifica o corpo, e como evitar isso.</p>
+<p>Quarto, e esta é a lição da Natureza: <strong>no nosso mundo, perna ainda não compensa</strong>. Quando nós mesmos entregamos as pernas prontas, o quadrúpede e o hexápode andaram menos de um terço do que andou a lagarta, que não tem nenhuma. A explicação provável está nas proporções. As pernas que desenhamos têm 30 cm, com dois voxels de músculo embaixo e osso em cima, e um músculo que estica no máximo 20% dá passos de poucos centímetros; para essas pernas, uma cerca de 10 cm já é alta. Ou seja, mesmo que a busca de corpos encontrasse pernas, a evolução teria bons motivos para descartá-las. Os nossos bichos não são preguiçosos: muito provavelmente, eles estão certos.</p>
+
+<p>Isso desenha, com bastante nitidez, o que faríamos com mais um mês de máquina, digamos nas férias. O primeiro passo seria refazer a busca de corpos: corrigir o defeito dos corpos mortos, tirar a energia do Pareto (ou transformá-la numa restrição), dobrar a população, rodar pelo menos 1.500 gerações e fazer os obstáculos crescerem só quando o bicho vence os pequenos. Em paralelo, daríamos uma chance justa às pernas, com músculos mais fortes ou pernas com mais músculo, para descobrir a partir de que ponto a perna passa a valer mais que a catraca. E toda comparação entre cego e cérebro passaria a dar às duas versões o mesmo número de mutações de ritmo. Só então valeria a pena o passo mais caro, que é mudar a representação para algo com membros explícitos, à moda de Karl Sims, revestidos de voxels. É uma pergunta que pode virar artigo: por que a coevolução em terreno simplifica o corpo, e o que é preciso mudar no mundo e na busca para que uma perna valha a pena.</p>
 
 <figure>
-<img src="img/bichos_2.png" alt="Mais quatro bichos" style="width:88%;margin:0 auto">
+<img src="img/bichos_2.png" alt="Mais quatro bichos" style="width:64%;margin:0 auto">
 <figcaption><b>Mais quatro bichos.</b> O 9 foi treinado na planície e trava na pista; o 10 foi treinado com obstáculos e virou quase só osso, um caso do que a seção 10 descreve. O 8 é de um braço que tentou arredondar os corpos: só arredondou.</figcaption>
 </figure>
 
-<!-- ============================== 14 ============================== -->
-<h2><span class="num">14</span>O que vamos mostrar na apresentação</h2>
+<!-- ============================== 15 ============================== -->
+<h2><span class="num">15</span>O que vamos mostrar na apresentação</h2>
 
-<p>A apresentação gira em torno do site, que é uma página sem instalação nenhuma, rodando o mesmo C++ do treino dentro do navegador. Ninguém vai ver vídeo: cada bicho é simulado na hora. A <strong>abertura</strong> mostra o recordista de 36 m andando ao vivo, com a trilha dos 58 recordistas que levaram até ele; clicando num cartão, vê-se o bicho daquela fase andar.</p>
+<p>A apresentação gira em torno do site, que vai estar publicado na internet, aberto a qualquer um, no endereço <span class="link-site"><a href="https://genese-8eb.pages.dev">genese-8eb.pages.dev</a></span>. É uma página sem instalação nenhuma, rodando o mesmo C++ do treino dentro do navegador. Ninguém vai ver vídeo: cada bicho é simulado na hora. A <strong>abertura</strong> mostra o recordista de 36 m andando ao vivo, com a trilha dos 58 recordistas que levaram até ele; clicando num cartão, vê-se o bicho daquela fase andar.</p>
 
 <p>O centro da demonstração é a <strong>corrida de fantasmas</strong>. Até oito campeões correm lado a lado, cada um simulado ao vivo, com um placar que vai mudando durante a prova. Há duas provas: a planície, onde os campeões de distância brilham, e a pista com obstáculos, onde a especialização fica visível. É um momento que costuma funcionar bem com plateia: os campeões da planície, postos na pista, quase não saem do lugar, e alguns são desclassificados porque o corpo se esmaga num obstáculo. É a seção 10 acontecendo na tela.</p>
 
@@ -440,22 +462,26 @@
 <figcaption><b>A corrida de fantasmas na pista com obstáculos.</b> Seis campeões da planície largam do meio da pista; o placar à direita é atualizado ao vivo. O recordista de 36 m na planície faz menos de 1 m aqui, e um dos bichos já foi desclassificado.</figcaption>
 </figure>
 
-<p>Está sendo feito agora um modo <strong>"escolha seu competidor"</strong>, pensado para envolver o público: a pessoa escolhe um bicho para torcer e o põe na corrida. Os detalhes ainda podem mudar até a apresentação. Há também a página <strong>Ciência</strong>, com os gráficos dos experimentos feitos a partir dos números dos relatórios (cada número do gráfico é conferido automaticamente contra o documento de origem), que serve de apoio se a banca pedir as estatísticas.</p>
+<p>Para envolver a plateia, o <strong>duelo</strong> ("escolha seu competidor") está pronto. Cada bicho aparece numa carta, com nome, retrato e uma descrição bem-humorada, mas sem nenhum número de desempenho: a pessoa escolhe em quem apostar pela cara, põe de dois a quatro bichos para correr na planície ou na pista com obstáculos e, se perder, pede revanche. O elenco já inclui os bichos das últimas rodadas, das seções 12 e 13. É o jeito mais divertido de mostrar a lição das duas últimas seções: ter cara de bicho, com pernas e tudo, não garante ganhar a corrida.</p>
+
+<p>Duas páginas servem de apoio para as perguntas mais técnicas. A página <strong>Cérebro</strong> mostra um bicho com cérebro andando ao vivo, junto com "o que ele vê", e tem dois botões, "desligar o cérebro" e "tapar os olhos", que são as lesões da seção 11 feitas na hora: dá para ver com os próprios olhos que tapar a visão quase não muda nada. A página <strong>Ciência</strong> reúne os gráficos dos experimentos, feitos a partir dos números dos relatórios (cada número do gráfico é conferido automaticamente contra o documento de origem), e serve se a banca pedir as estatísticas. E, como prevenção contra um computador teimoso na sala, há quatro vídeos gravados do próprio site, quadro a quadro, com a abertura, o duelo, o cérebro e o recordista.</p>
 
 <p>Para a nota da disciplina, além do site, o repositório precisa ter o código muito bem comentado, um README explicando o projeto e a instalação, e o link para um vídeo de um aluno explicando o trabalho. A data da apresentação ainda não foi definida.</p>
 
-<!-- ============================== 15 ============================== -->
-<h2><span class="num">15</span>O tamanho do esforço</h2>
+<!-- ============================== 16 ============================== -->
+<div style="break-inside: avoid">
+<h2><span class="num">16</span>O tamanho do esforço</h2>
 
-<p>Para ter noção da escala, os números de todo o projeto, de 4 de novembro a 2 de dezembro de 2026, num notebook com processador i5-7300HQ e placa de vídeo GTX 1050:</p>
+<p>Para ter noção da escala, os números de todo o projeto, de 4 de novembro a 3 de dezembro de 2026, num notebook com processador i5-7300HQ e placa de vídeo GTX 1050:</p>
 
 <div class="numeros">
-  <div><b>124</b><span>rodadas de evolução</span></div>
-  <div><b>57.340</b><span>gerações, somando todas as rodadas</span></div>
-  <div><b>~2,0 mi</b><span>bichos avaliados</span></div>
-  <div><b>~29 dias</b><span>de processamento somados (rodadas em paralelo contam em dobro)</span></div>
-  <div><b>~460 dias</b><span>de vida simulada (20 s por bicho)</span></div>
+  <div><b>132</b><span>rodadas de evolução</span></div>
+  <div><b>59.493</b><span>gerações, somando todas as rodadas</span></div>
+  <div><b>~2,16 mi</b><span>simulações de 20 s (um bicho pode ser simulado várias vezes)</span></div>
+  <div><b>~30 dias</b><span>de processamento somados (rodadas em paralelo contam em dobro)</span></div>
+  <div><b>~499 dias</b><span>de vida simulada, ou 1,4 ano</span></div>
   <div><b>36,17 m</b><span>o recorde, em 20 s, com 149 voxels</span></div>
+</div>
 </div>
 
 <p>Por trás desses números há um método de trabalho que vale contar na apresentação, porque é parte da qualidade do projeto. Toda decisão foi registrada num diário, com o contexto, o teste, o resultado e o porquê. Os experimentos importantes tiveram a régua escrita antes de ver os dados. Cada campanha rodou com um executável "congelado", conferido por uma impressão digital do arquivo, para que nada mudasse no meio. E houve revisões independentes, papel que chamamos de "auditor", que mais de uma vez acharam erros nossos, como o defeito dos corpos mortos e uma frase sobre um "teto físico de 19,4 cm" que se revelou um artefato do jeito como a pista cresce e foi corrigida. Os resultados negativos deste texto só são confiáveis por causa desse cuidado.</p>
@@ -467,7 +493,7 @@
 <dt>AFPO</dt><dd>Otimização de Pareto por idade e nota. Os sobreviventes são os não dominados em distância, idade e energia; a idade zera quando o corpo muda, o que protege os estreantes.</dd>
 <dt>Auditor</dt><dd>O papel de revisão independente no projeto: confere código, desenho dos experimentos e conclusões antes e depois de cada campanha.</dd>
 <dt>Banco de pistas</dt><dd>Pistas que a evolução nunca viu, usadas só para o teste final. Medem se o bicho aprendeu obstáculos em geral ou decorou pistas.</dd>
-<dt>Caos</dt><dd>Sensibilidade extrema a diferenças minúsculas. Por causa dele, cada bicho final é simulado dez vezes, com a frequência perturbada em uma parte em cem milhões ou menos, e vale a média.</dd>
+<dt>Caos</dt><dd>Sensibilidade extrema a diferenças minúsculas. Por isso nenhum número final vem de uma simulação só: na planície, cada bicho é simulado dez vezes com perturbações minúsculas; nas pistas, corre em 20 pistas inéditas. Vale a média.</dd>
 <dt>CPPN</dt><dd>Rede de funções matemáticas que recebe a posição de um ponto e responde se ali há voxel, de qual material e com qual fase. É o "DNA" do corpo.</dd>
 <dt>Corpo fixo</dt><dd>Experimento em que a forma é travada e só o controle evolui. Isola o efeito do cérebro.</dd>
 <dt>Determinismo</dt><dd>A garantia de que a mesma simulação dá o mesmo resultado, dígito a dígito, no PC e no navegador.</dd>
@@ -476,11 +502,14 @@
 <dt>Genocídio</dt><dd>Operador da disciplina: depois de muito tempo sem melhora, mantém só os melhores e recomeça o resto.</dd>
 <dt>GPU</dt><dd>A placa de vídeo, usada para simular muitos bichos em paralelo. Rápida, mas com menor precisão; por isso os números finais são refeitos no processador.</dd>
 <dt>Lesão</dt><dd>Desligar uma parte do cérebro (a visão, por exemplo) e medir quanto a nota cai. Mostra se aquela parte é usada.</dd>
+<dt>Natureza</dt><dd>Teste com três corpos desenhados à mão (lagarta, quadrúpede e hexápode), em que só o ritmo, ou o ritmo e o cérebro, evoluem.</dd>
 <dt>Mutação variável</dt><dd>Operador da disciplina: a mutação fica mais forte quando a evolução estagna e volta ao normal quando ela melhora.</dd>
 <dt>NEAT</dt><dd>Método que evolui pesos e estrutura de uma rede, começando pequena e acrescentando nós e ligações.</dd>
+<dt>Opção B</dt><dd>O teste do corpo fixo repetido com dois corpos bons, campeões da planície. Mostrou que, com um corpo capaz, o cérebro quase não acrescenta.</dd>
 <dt>Pareto</dt><dd>Com vários critérios, um indivíduo domina outro se não é pior em nenhum e é melhor em algum. Os não dominados formam a frente de Pareto.</dd>
 <dt>Predação</dt><dd>Operador da disciplina (Crocomo e Simões). Randômica: o pior vira um aleatório. Por síntese: o pior vira o consenso da população.</dd>
 <dt>Pré-registro</dt><dd>Escrever a medida principal e o teste estatístico antes de ver os dados, para não escolher depois o que convém.</dd>
+<dt>Régua</dt><dd>Os critérios, escritos antes de rodar, que decidem se um efeito "aparece": por exemplo, ganho nas três sementes e mediana de pelo menos 20%.</dd>
 <dt>Semente</dt><dd>Número que inicia os sorteios de uma rodada. Mesma semente, mesma história; sementes diferentes, histórias independentes.</dd>
 <dt>Voxel</dt><dd>O cubinho de que os corpos são feitos: 10 cm, 1 kg, de tecido mole, osso ou músculo. A caixa tem 10 × 10 × 10.</dd>
 <dt>WebAssembly (WASM)</dt><dd>Formato que roda código compilado no navegador. É o que permite simular os bichos ao vivo no site.</dd>
@@ -491,22 +520,22 @@
 <h2 class="quebra"><span class="num">·</span>Como explicar o projeto em 2 minutos</h2>
 
 <div class="dois-min">
-<p>"O nosso trabalho se chama Gênese. A gente quis responder uma pergunta clássica da robótica: dá para um computador inventar sozinho o corpo <em>e</em> o jeito de andar de um robô? Nos inspiramos no Karl Sims, que fez isso com criaturas de blocos em 1994, e nos Xenobots, robôs moles projetados por evolução e depois construídos com células de rã."</p>
+<p>"O nosso trabalho se chama Gênese. A pergunta é clássica na robótica: dá para um computador inventar sozinho o corpo <em>e</em> o jeito de andar de um robô? Nos inspiramos no Karl Sims, que fez isso com criaturas de blocos em 1994, e nos Xenobots, robôs moles projetados por evolução e construídos com células de rã."</p>
 
-<p>"Os nossos robôs são feitos de cubinhos de gelatina, alguns de osso e alguns de músculo, que pulsam. O corpo não é desenhado voxel a voxel: é descrito por uma pequena rede, chamada CPPN, que diz o que existe em cada ponto do espaço. Essa rede evolui com o NEAT. Começamos com bichos aleatórios, simulamos cada um por 20 segundos numa física que nós mesmos escrevemos, os que andam mais têm filhos com pequenas mutações, e repetimos isso por até 1.500 gerações."</p>
+<p>"Os nossos robôs são feitos de cubinhos de gelatina, osso e músculo. O corpo é descrito por uma pequena rede, a CPPN, que diz o que existe em cada ponto do espaço, e essa rede evolui com o NEAT. Simulamos cada bicho por 20 segundos numa física que nós mesmos escrevemos; os que andam mais têm filhos com pequenas mutações, e repetimos isso por até 1.500 gerações."</p>
 
-<p>"A física roda igual, dígito por dígito, no PC e no navegador, então o bicho que vocês vão ver no site é o mesmo do treino, simulado na hora. Usamos os operadores da disciplina, mutação variável, predação e genocídio, e um método chamado AFPO, que protege os bichos que acabaram de mudar de forma. O recordista anda 36 metros em 20 segundos, mais ou menos o passo de uma pessoa com pressa, e descende de um indivíduo criado pela predação por síntese."</p>
+<p>"A física dá o mesmo resultado, dígito por dígito, no PC e no navegador, então o bicho do site é o mesmo que medimos, simulado na hora. Usamos os operadores da disciplina e um método chamado AFPO, que protege quem acabou de mudar de forma. O recordista anda 36 metros em 20 segundos, o passo de uma pessoa com pressa, e descende de um indivíduo criado pela predação por síntese."</p>
 
-<p>"Depois pusemos obstáculos e demos um cérebro aos bichos. O cérebro melhorou a marcha de 15 a 62%, mas não usa a visão. E testamos a ideia do professor de liberar um sentido por vez: não deu vantagem clara. O diagnóstico honesto é que o limite não é o cérebro nem a física, é a busca de corpos, que converge cedo para poucos modelos, alguns quase sem músculo. Por isso os nossos bichos andam muito bem, mas não têm pernas. Corrigir essa busca é o próximo passo."</p>
+<p>"Depois pusemos obstáculos e demos um cérebro aos bichos. Em corpos fracos, ele melhorou a marcha de 15 a 62%; em corpos bons, quase nada; e nunca usou a visão. A ideia do professor, liberar um sentido por vez, não passou na régua que escrevemos antes. Quem manda é o corpo, e a nossa busca de corpos converge cedo para poucos modelos."</p>
 
-<p>"Agora vamos ao site, para ver uma corrida."</p>
+<p>"E as pernas? Desenhamos à mão uma lagarta, um quadrúpede e um hexápode. A lagarta andou 7 metros na pista; os de pernas, 2 ou menos. Com músculos que esticam 20%, perna curta ainda não compensa, e a evolução parece ter percebido isso antes de nós. Agora vamos ao site, para ver uma corrida."</p>
 </div>
 
 <div class="caixa">
 <div class="tit">Três perguntas prováveis da banca</div>
 <p><strong>"Por que não fizeram em Python?"</strong> Porque a física teria de ser reescrita em JavaScript para o site, e bichos treinados num simulador andam diferente no outro. Com um núcleo só em C++, o treino e o site são a mesma conta.</p>
 <p><strong>"Os operadores da disciplina ajudaram?"</strong> No experimento pré-registrado com seis sementes, tirar a síntese e o genocídio não mudou nada detectável (p = 0,94). Com seis sementes, isso quer dizer "não detectamos efeito", não "não tem efeito". E o recordista descende de um indivíduo sintetizado.</p>
-<p><strong>"Como sabem que o bicho não está trapaceando a física?"</strong> Há detectores: bicho com velocidade absurda, voxel virado do avesso ou número inválido é desclassificado. Um bloco simétrico fica parado em 0,000 m. E todo número final é refeito no processador, dez vezes, com perturbações.</p>
+<p><strong>"Como sabem que o bicho não está trapaceando a física?"</strong> Há detectores: bicho com velocidade absurda, voxel virado do avesso ou número inválido é desclassificado. Um bloco simétrico fica parado em 0,000 m. E todo número final é refeito no processador, em precisão máxima, e nunca com uma simulação só: dez repetições com perturbações na planície, 20 pistas inéditas nos obstáculos.</p>
 </div>
 
 </body>
