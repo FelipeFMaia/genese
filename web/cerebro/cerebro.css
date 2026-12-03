@@ -21,7 +21,7 @@ canvas { display: block; }
 .actbar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
 .actbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #5fe3d0, #4fb7ff); box-shadow: 0 0 12px #5fe3d0; transition: width .12s; }
 
-#bar { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; align-items: center; flex-wrap: wrap; justify-content: center;
+#bar { position: fixed; left: 50%; bottom: 128px; transform: translateX(-50%); display: flex; align-items: center; flex-wrap: wrap; justify-content: center;
   gap: 10px; padding: 9px 14px; width: max-content; max-width: calc(100% - 24px); z-index: 6; }
 #bar .field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 #bar .btn.off { border-color: var(--muscle); color: var(--muscle); background: rgba(255,95,109,0.1); }

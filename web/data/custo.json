@@ -1,7 +1,7 @@
 {
  "versao": 1,
  "gerado_por": "analysis/custo_computacional.py",
- "calculado_em": "2026-12-03 15:41",
+ "calculado_em": "2026-12-03 16:56",
  "periodo": {
   "de": "04/11/2026",
   "ate": "03/12/2026"
@@ -20,16 +20,6 @@
  },
  "familias": [
   {
-   "familia": "Outras (pilotos, calibrações, passos 1 a 5, custos)",
-   "rodadas": 47,
-   "geracoes": 16883,
-   "avaliacoes": 646409,
-   "segundos": 826776,
-   "vida_s": 12875316,
-   "dias_de_maquina": 9.56917013888889,
-   "dias_de_vida_simulada": 149.0198611111111
-  },
-  {
    "familia": "E2: operadores do professor × algoritmo",
    "rodadas": 24,
    "geracoes": 12000,
@@ -40,6 +30,16 @@
    "dias_de_vida_simulada": 75.01828703703704
   },
   {
+   "familia": "Outras (pilotos, calibrações, passos 1 a 5, custos)",
+   "rodadas": 27,
+   "geracoes": 9148,
+   "avaliacoes": 264258,
+   "segundos": 515835,
+   "vida_s": 5232296,
+   "dias_de_maquina": 5.970307870370369,
+   "dias_de_vida_simulada": 60.55898148148148
+  },
+  {
    "familia": "Campanha longa (até 1.500 gerações)",
    "rodadas": 12,
    "geracoes": 15000,
@@ -48,6 +48,16 @@
    "vida_s": 8185120,
    "dias_de_maquina": 4.958225694444445,
    "dias_de_vida_simulada": 94.73518518518519
+  },
+  {
+   "familia": "Evolução incremental",
+   "rodadas": 23,
+   "geracoes": 8635,
+   "avaliacoes": 427973,
+   "segundos": 381942,
+   "vida_s": 8559460,
+   "dias_de_maquina": 4.420622685185184,
+   "dias_de_vida_simulada": 99.06782407407407
   },
   {
    "familia": "Corpo fixo: cego × com cérebro",
@@ -68,16 +78,6 @@
    "vida_s": 3541840,
    "dias_de_maquina": 1.6427627314814817,
    "dias_de_vida_simulada": 40.99351851851852
-  },
-  {
-   "familia": "Evolução incremental",
-   "rodadas": 9,
-   "geracoes": 2700,
-   "avaliacoes": 137466,
-   "segundos": 127485,
-   "vida_s": 2749320,
-   "dias_de_maquina": 1.4755243055555554,
-   "dias_de_vida_simulada": 31.820833333333333
   },
   {
    "familia": "Corpo fixo, corpos bons (cego × cérebro)",
@@ -108,6 +108,16 @@
    "vida_s": 1615680,
    "dias_de_maquina": 0.694605324074074,
    "dias_de_vida_simulada": 18.7
+  },
+  {
+   "familia": "Natureza: corpos desenhados à mão",
+   "rodadas": 6,
+   "geracoes": 1800,
+   "avaliacoes": 91644,
+   "segundos": 56485,
+   "vida_s": 1832880,
+   "dias_de_maquina": 0.6537638888888888,
+   "dias_de_vida_simulada": 21.21388888888889
   },
   {
    "familia": "Sentidos: coevolução corpo + cérebro",

@@ -14,11 +14,11 @@ async function init() {
   try { c = await (await fetch('./data/custo.json')).json(); } catch { return; }
   const t = c.total;
   $('custo').hidden = false;
-  $('custo-lead').innerHTML = `Cada bicho avaliado é uma simulação física completa de 20 segundos. Somando todas as rodadas de ${c.periodo.de} a ${c.periodo.ate}, num ${c.hardware}:`;
+  $('custo-lead').innerHTML = `Cada avaliação é uma simulação física completa de 20 segundos. Somando todas as rodadas de ${c.periodo.de} a ${c.periodo.ate}, num ${c.hardware}:`;
   const itens = [
     [t.rodadas, 0, 'rodadas (evolução e zoológico)', ''],
     [t.geracoes, 0, 'gerações', ''],
-    [t.avaliacoes, 0, 'bichos avaliados', `simulações de 20 s (${pt(t.avaliacoes / 1e6, 2)} milhão)`],
+    [t.avaliacoes, 0, 'simulações de 20 s', `${pt(t.avaliacoes / 1e6, 2)} milhões; o mesmo bicho é simulado várias vezes`],
     [t.dias_de_maquina, 1, 'dias de processamento', 'somados entre as rodadas (algumas rodavam em paralelo)'],
     [t.dias_de_vida_simulada, 0, 'dias de vida simulada', `${pt(t.anos_de_vida_simulada, 2)} anos de vida de bichos de gelatina`],
   ];
@@ -26,10 +26,10 @@ async function init() {
     `<div class="glass"><span class="big mono" data-v="${v}" data-d="${d}">0</span><span class="lab">${rot}</span><span class="sub">${sub}</span></div>`).join('');
   const maxS = Math.max(...c.familias.map((f) => f.segundos));
   $('custo-fams').innerHTML = '<h3>Onde o tempo foi</h3>' + c.familias.map((f) =>
-    `<div class="fam"><span class="nm">${f.familia}</span><span class="bar"><i style="width:${(100 * f.segundos) / maxS}%"></i></span><span class="mono">${pt(f.dias_de_maquina, 1)} d · ${pt(f.avaliacoes)} aval.</span></div>`).join('');
+    `<div class="fam"><span class="nm">${f.familia}</span><span class="bar"><i style="width:${(100 * f.segundos) / maxS}%"></i></span><span class="mono">${pt(f.dias_de_maquina, 1)} d · ${pt(f.avaliacoes)} sim.</span></div>`).join('');
   $('custo-foot').textContent = `Calculado em ${c.calculado_em} por analysis/custo_computacional.py a partir dos log.csv das rodadas` +
     (c.em_andamento.length ? ` (${c.em_andamento.length} ainda em andamento, contadas até agora)` : '') +
-    '. "Dias de processamento" é tempo de relógio somado entre as rodadas, não o calendário. Avaliações contam simulações, e não bichos distintos: o mesmo bicho é reavaliado em pistas diferentes.';
+    '. "Dias de processamento" é tempo de relógio somado entre as rodadas, não o calendário. Contamos simulações, e não bichos distintos: o mesmo bicho é reavaliado em pistas diferentes.';
 
   const anima = () => document.querySelectorAll('#custo-grid .big').forEach((el) => {
     const alvo = Number(el.dataset.v), d = Number(el.dataset.d), t0 = performance.now();

@@ -35,12 +35,12 @@
 
   <div class="hud">
     <div class="kicker">CÉREBRO</div>
-    <div class="title" id="title">Um bicho que enxerga</div>
-    <div class="subtitle" id="subtitle">Cada voxel de músculo tem uma redezinha com visão, tato e conversa com os vizinhos. Os pontos no chão são o que ele vê; o músculo <b style="color:#5fe3d0">ciano</b> é o cérebro desviando o ritmo.</div>
+    <div class="title" id="title">Um cérebro que não olha</div>
+    <div class="subtitle" id="subtitle">Cada voxel de músculo tem uma redezinha com visão, tato e conversa com os vizinhos. Os pontos no chão são o que ele <b>recebe</b> de visão, mas, como mostram os testes, <b>a visão não é usada</b>: o cérebro ajuda a andar. O músculo <b style="color:#5fe3d0">ciano</b> é o cérebro desviando o ritmo.</div>
   </div>
 
   <div id="painel" class="glass">
-    <div class="ph"><span>O que ele vê</span><span id="vis-state" class="chip">olhos abertos</span></div>
+    <div class="ph"><span>O que chega à visão dele</span><span id="vis-state" class="chip">olhos abertos</span></div>
     <canvas id="vis" width="520" height="120"></canvas>
     <div class="leg"><span>← atrás</span><span>relevo: <i class="lo"></i>mais baixo <i class="hi"></i>mais alto</span><span>frente →</span></div>
     <div class="ph" style="margin-top:10px"><span>Atividade do cérebro (|δ| médio)</span><span class="mono" id="act-txt">–</span></div>
@@ -70,7 +70,8 @@
   <div id="nota" class="glass">
     <b>O que medimos de verdade</b> (relatório dos sentidos, corpo fixo, 3 corpos, pistas inéditas): o cérebro fez o bicho ir <b>15% a 62% mais longe</b>, mas
     <b>tapar os olhos quase não mudou a nota</b> (−8%, +15% e −7%) e <b>desligar o cérebro derrubou 40%, 55% e 30%</b>. Ele aprendeu a <b>andar melhor</b>,
-    não a <b>desviar</b>: ao vivo, tape os olhos e depois desligue o cérebro para ver.
+    não a <b>desviar</b>: ao vivo, tape os olhos e depois desligue o cérebro para ver. Com dois corpos já bons, o cérebro quase não acrescentou
+    (+3% e +6%, dentro do ruído) e a visão continuou sem uso (−2,5% e −7,9% ao tapá-la).
   </div>
 
   <div id="msg" class="hidden"></div>

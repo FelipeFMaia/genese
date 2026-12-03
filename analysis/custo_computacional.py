@@ -37,6 +37,9 @@ FAMILIAS = [
     ('TR', 'Terreno com obstáculos (TR × TR0)'),
     ('SENS', 'Sentidos: coevolução corpo + cérebro'), ('CF_', 'Corpo fixo: cego × com cérebro'), ('CFB', 'Corpo fixo, corpos bons (cego × cérebro)'),
     ('I2', 'Evolução incremental'), ('I3', 'Evolução incremental'), ('I4', 'Evolução incremental'),
+    ('C2_', 'Evolução incremental'), ('C3_', 'Evolução incremental'), ('C4_', 'Evolução incremental'),   # controles do incremental
+    ('F_', 'Evolução incremental'), ('T1_', 'Evolução incremental'),                                       # "tudo junto" e extensão
+    ('NAT_', 'Natureza: corpos desenhados à mão'),
     ('zoo', 'Zoológico (MAP-Elites)'),
 ]
 
