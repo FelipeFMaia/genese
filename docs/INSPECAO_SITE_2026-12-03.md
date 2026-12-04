@@ -320,3 +320,111 @@ Commits: `b104a70` (Duelo e Corrida: N1, N2, N5 a N10), `6c814a5` (Replays curad
 | N12 gráficos da Ciência no celular | **corrigido (com concessão)** | Rótulos de linha presos à borda esquerda da caixa enquanto ela rola (o leitor vê dado e dono) e abertura no meio; no "halteres" o rótulo passou para cima da linha (o gráfico também ficou mais largo no computador). Gráficos de barras (rótulo ao lado da barra) abrem na esquerda. Concessão: em "halteres" a legenda "geração ~480 / 1.499" do canto superior direito fica parcialmente fora da vista até rolar. |
 
 Fora do escopo e não alterado: o rótulo "está treinando a revanche." na linha de desclassificados do painel de resultado do Duelo; o `index.json` local (`web/viewer/data/index.json`, versão do disco, ainda modificado na árvore e não commitado, como antes). **Não testado:** arrastar a câmera (órbita) com o novo enquadramento, GPU e celular reais, outros navegadores, Duelo com 4 bichos no celular.
+
+---
+
+## 8. Reinspeção 2 (O Inspetor), 04/12/2026, site publicado
+
+Testado **no site publicado** (https://genese-8eb.pages.dev, conferido idêntico a `web/` do commit 3a32f0d: md5 de `enquadro.js`, `duelo.js`, `corrida.js`, `etiquetas.js` e `curados.json`), em 1280×720, 1920×1080 e 390×844 (toque, dpr 2). Capturas em `runs/_inspetor/cap5/` (não versionado); scripts `runs/_inspetor/seq5.sh` (= `seq3.sh` apontando para o site publicado) e `shot5.mjs` (= `shot.mjs` + passos `drag`, `wheel`, `fps`, `rawshot`). Provas: Duelo Dona Viga × Bolota (computador, 1920 e celular); Duelo com 4 bichos no celular (Dona Viga, Bolota, Nigiri, Bacon Saltitante); Duelo pista 5 com 3 e com 4 bichos; Corrida planície (1920 e celular) e pista 5 (1280); arraste e roda do mouse no Duelo; Abertura, Cérebro, Ciência, Replays e Galeria. **Console limpo em todas** (nenhum erro, aviso ou 404); os 7 replays curados respondem 200 no site publicado.
+
+Resumo: **N1 a N11 corrigidos**, N12 corrigido em parte; dos parciais antigos, I4, I9 e I17 estão corrigidos e I16 continua aceito. Nenhuma regressão. Há **6 achados novos**: nenhum bloqueia; 3 são feios (o pior: o painel "Resultado" cobre o vencedor, M1) e 3 são detalhes.
+
+### 8.1 Status
+
+| Item | Status | Evidência |
+|---|---|---|
+| N1 câmera do Duelo | **corrigido** | Computador, t = 20 s: os dois no quadro, Dona Viga abaixo do placar e Bolota acima da barra (`cap5/dp1280_f_t20.png`, `dp1920_f_t20.png`). Pista com 3 bichos: os três aparecem até o fim (`dt1280_e_t12.png`, `dt1280_g_done.png`). No celular, no fim, só o líder (ressalva aceita; o placar mostra o resto: `dpm_f_t20.png`, `d4m_f_t20.png`). |
+| N2 Corrida na pista | **corrigido** | O líder (limiar · s15) fica no quadro em t = 12 e t = 20 s (`ct1280_e_t12.png`, `ct1280_f_t20.png`). |
+| N3 Replays vazio | **corrigido** | O site publicado abre o recordista (`vw1280.png`, `vw390.png`). Restam textos: M4. |
+| N4 Galeria | **corrigido** | Os 12 corpos e os rótulos ficam acima da barra (`gal1280.png`). No celular a grade ficou pequena, mas inteira (`gal390.png`). |
+| N5 régua no celular | **corrigido** | `cpm_c_t0.png`, `cpm_e_t12.png`. |
+| N6 etiquetas | **corrigido** | As etiquetas sob o placar ficam a 15% (`ct1280_f_t20.png`: "Fatia de Menta · fora" quase apagada sobre o cabeçalho do placar) e dentro da tela. |
+| N7 faixas | **corrigido** | As faixas não se cruzam mais e os anéis identificam o dono (`cp1920_f_t20.png`, `dp1280_d_t6.png`). |
+| N8 botão repetido | **corrigido** | No fim, o Duelo mostra só "Escolher outros" e "Revanche", e a Corrida mostra "Rever" e "Nova largada" (`dp1280_g_done.png`, `ct1280_g_done.png`). |
+| N9 kicker | **corrigido** | "DUELO". |
+| N10 número da etiqueta | **corrigido** | Bolinha colorida. |
+| N11 menu no celular | **corrigido** | O item ativo aparece inteiro em todas as páginas (`gal390.png`, `ci390_melhor.png`). |
+| N12 Ciência no celular | **corrigido em parte** | O rótulo de cada linha fica visível. Mas números da ponta ainda saem cortados: em "Melhor bicho da semente", a legenda "geração ~48", o "…,93" da semente 16 e o ponto final da semente 17 (o recordista); em "diversidade fina", **o valor da barra "limiar" (r = 10) não aparece** (`ci390_melhor.png`, `ci390_repl.png`). Ver M6. |
+| I4 câmera do Duelo | **corrigido** | Ver N1. |
+| I9 rótulos da Galeria | **corrigido** | Ver N4. |
+| I16 nomes técnicos na Corrida | **continua em parte (aceito)** | "limiar · s6", "atual · s8" e "limiar · s15" ao lado de "Seu Degrau" e "Fatia de Menta". |
+| I17 Replays | **corrigido** | Em português, com vírgula, e o recordista abre por padrão. As incoerências que sobraram são de texto: M4. |
+
+**Ressalvas do Coder 2, avaliadas:**
+- **O painel "Resultado" cobre o vencedor:** confirmado no Duelo (computador e celular) e também na Corrida. Feio, no momento mais visto da demonstração: M1.
+- **"está treinando a revanche." nos desclassificados:** isso não acontece. Pelo código (`duelo.js:519`), a piada só vai para o **último colocado válido** e só quando há 3 ou mais bichos; quem foi desclassificado recebe o motivo. No celular a coluna fica oculta. No teste com 4 bichos na pista 5 saiu "Bolota … diz que o chão estava torto." Está OK.
+- **Arrastar a câmera (testado de fato, 6,7 fps no swiftshader):** não quebra nada. Um arraste horizontal de 260 px leva a câmera ao limite do cone (azimute 1,2 rad, inclinação no máximo), olhando os bichos de frente, com o céu preto no terço de cima. Os dois bichos continuam no quadro, porque o enquadramento usa a direção atual (`cap5/drag_a_logo.png`). Uns 4 a 6 s depois de soltar, a câmera volta sozinha à vista padrão (direção (−0,19; 0,64; 0,74) contra (−0,23; 0,62; 0,75) de antes; `drag_d_9s.png`). Arrastar para cima leva ao limite rente ao chão, ainda aceitável (`drag_e_cima.png`). A **roda do mouse** aproxima, mas o enquadramento desfaz o zoom em cerca de 3 s (`drag_f_zoom.png`, 9,5 m → 11,6 m). É esperado num modo automático e não é defeito.
+- **Duelo com 4 bichos no celular:** funciona, com placar de 4 linhas, régua e barra sem sobreposição. Em t = 12 s o quadro leva os 2 primeiros (`d4m_e_t12.png`) e no fim só o líder. Na largada, cada etiqueta parece rotular o bicho de trás: M2.
+- **Replays abrindo o recordista:** confirmado no site publicado (1280 e 390). O cartão, porém, diz "nota final 16,76 m" ao lado de "36,17 m em 20 s": M4.
+
+### 8.2 Achados novos
+
+#### M1 — Feio — Fim do Duelo e da Corrida: o painel "Resultado" fica bem em cima do vencedor
+- **Reproduzir:** `/duelo/?bichos=TR_s12_id6174,SH_f8_s13&auto=1` e esperar o fim. Ou `/corrida/?pista=5` até o fim.
+- **O que se vê:** no computador, o painel centralizado (y de 218 a 502 px) esconde a Dona Viga. Só a Bolota, a perdedora, aparece, embaixo à esquerda, e da Dona Viga sobra só a ponta da etiqueta na borda do painel (`cap5/dp1280_g_done.png`). No celular o painel ocupa de y = 280 a 570 (CSS) e a Dona Viga aparece só como um pedaço do anel embaixo dele (`dpm_g_done.png`). Com 4 bichos, o Bacon Saltitante (o vencedor) fica atrás do painel (`d4m_g_done.png`). Na Corrida (pista 5), o líder fica atrás do painel e a câmera mostra um desclassificado de perto, à direita (`ct1280_g_done.png`).
+- **Causa:** `#overlay` é `display:flex; align-items:center; justify-content:center` (`web/corrida/corrida.css:56`, também usado pelo Duelo). A câmera continua mirando o centro da tela, porque `janelaLivre` (`web/duelo/duelo.js:411`, `web/corrida/corrida.js:463`) não conhece o painel.
+- **Correção sugerida (mínima):** no estado `done`, encostar o painel embaixo, acima da barra, e incluí-lo nos elementos "de baixo" da janela livre. Assim a câmera enquadra os bichos na faixa entre o placar e o painel:
+  ```css
+  body.fim #overlay { align-items: flex-end; padding-bottom: calc(var(--bar-h, 72px) + 16px); }
+  @media (max-width: 760px) { body.fim .result .legenda { display: none; } }   /* painel mais baixo no celular */
+  ```
+  ```js
+  // duelo.js janelaDaTela() e corrida.js janelaDaTela(): acrescentar o painel à lista "baixo"
+  janelaLivre([hud, $('board')], [$('bar'), document.querySelector('#overlay .result')], stage.height)
+  // finishRace(): document.body.classList.add('fim'); janelaCache.v = null;   rematch()/Fechar: remove('fim')
+  ```
+  Se a janela livre ficar menor que 25% da altura, `janelaLivre` já usa a janela mínima. A outra saída é mostrar o painel 2 s depois do fim, para a câmera mostrar a chegada primeiro. A primeira é melhor.
+
+#### M2 — Feio (detalhe no computador) — Largada: cada etiqueta parece rotular o bicho de trás
+- **Reproduzir:** qualquer prova na planície, no instante da largada (Corrida com 6 bichos em 1920, Duelo com 4 no celular, e até o Duelo com 2 em 1280).
+- **O que se vê:** a etiqueta "limiar · s6" fica logo acima do corpo e do anel do Seu Degrau, "Fatia de Menta" fica sobre o anel do limiar · s6, e assim por diante (`cap5/cp1920_c_t0.png`). No celular com 4 bichos, "Bolota" fica sobre a base da Dona Viga, "Nigiri" sobre a Bolota e "Bacon Saltitante" sobre o Nigiri (`d4m_c_t0.png`). No Duelo com 2, "Bolota" fica encostada na base da Dona Viga (`dp1280_c_t0.png`). Com a bolinha colorida dá para conferir, mas a primeira leitura é a errada.
+- **Causa:** a âncora é o centro de massa + 0,95 m (`web/duelo/duelo.js:386` e `web/corrida/corrida.js:437`, `_v.y += 0.95`), qualquer que seja a altura do bicho. Com a câmera de cima e as raias a 1,75 m, 0,95 m acima de um bicho baixo (Bolota, Seu Degrau) cai sobre a raia de trás na tela. Depois o empilhamento ainda empurra para cima.
+- **Correção:** ancorar no **topo do corpo** (maior y dos pontos + 0,2 m; o `view` já tem os pontos em `raw`, e basta guardar o y máximo em `refresh`). Opcional: em `empilharEtiquetas`, se uma etiqueta for empurrada mais de ~30 px acima da âncora, desenhar um fio de 1 px até a âncora.
+
+#### M3 — Detalhe — Replays: o campo "pista" sai da barra e está sem estilo
+- **O que se vê:** em 1280×720, o rótulo "pista" e a caixa "auto" ficam **fora** da barra de controles, à direita (x de 1004 a 1102, e a barra termina em 1020). A caixa é cinza-clara, o estilo padrão do navegador, destoando do tema escuro. No celular ela cabe, mas continua cinza (`cap5/vw1280.png`, `vw390.png`).
+- **Causa:** `web/viewer/index.html:47` `.bar { width: min(760px, …) }` sem `flex-wrap` no computador, e nenhuma regra para `input[type=number]`.
+- **Correção:** `width: min(900px, calc(100% - 32px))` e
+  `.bar input[type=number] { background: rgba(255,255,255,.06); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; color-scheme: dark; }`.
+
+#### M4 — Detalhe — Replays: números do recordista que não batem com o resto do site
+- **O que se vê:** (a) o cartão diz "nota final **16,76 m**", e a linha de cima diz "36,17 m em 20 s na evolução". O replay tem só 10 s (301 quadros a 30 fps; `fitness: 16.76` no JSON), mas nada na tela avisa. Quem acabou de ver 36,17 m na Abertura e na Corrida vai perguntar. (b) O título é "Geração 1499", e a Abertura apresenta o mesmo bicho como "geração 1.408" (quando nasceu). Além disso, "1499" está sem o ponto de milhar. (c) O grupo do seletor se chama "Linhagem LG_lim_s17 (AG)", um código interno.
+- **Correção:** (a) em `web/viewer/main.js:424`, rótulo "distância no replay (10 s)" ou `${br(r.fitness)} m em ${fmt(tEnd)} s`. (b) Para os curados, título "Seu Degrau · geração 1.499 (nasceu na 1.408)" e `toLocaleString('pt-BR')` nos números de geração. (c) `main.js:524`, mapear `LG_lim_s17` → "Linhagem do recordista (Seu Degrau)".
+
+#### M5 — Detalhe — Corrida no celular: as contagens de voxels saem cortadas no placar
+- "Fatia de Menta 490 v…" e "Tenda Vermelha 27…" (`cap5/cpm_c_t0.png`, `cpm_f_t20.png`). No celular a contagem não acrescenta nada: esconder `.vox` no placar em `@media (max-width: 760px)` (`web/corrida/corrida.css`).
+
+#### M6 — Detalhe — Ciência no celular: números da ponta ainda cortados (resto do N12)
+- "Melhor bicho da semente": a legenda sai como "geração ~48", o valor de partida da semente 16 como "93", e o ponto final da semente 17 (o recordista) fica fora da caixa à direita. "Mas é diversidade fina": o número da barra "limiar" (r = 10) **não aparece**, porque a barra vai até a borda (`cap5/ci390_melhor.png`, `ci390_repl.png`).
+- **Correção:** no celular, ajustar o domínio x aos dados (no "halteres", de ~23 a ~37, sem largura mínima forçada, para caber em 340 px sem rolar) e, nas barras, reservar ~44 px à direita da maior barra para o rótulo (`web/ciencia/charts.js`, a escala `x` da barra: `range([x0, W − 44])`).
+
+### 8.3 Conferido e OK nesta reinspeção
+- Console limpo, sem 404, no site publicado: Abertura, Corrida (planície e pista; 1280, 1920 e celular), Duelo (2, 3 e 4 bichos; planície e pista; 1280, 1920 e celular), Cérebro (1920), Ciência (1920 e celular), Replays (1280 e celular) e Galeria (1280, 1920 e celular).
+- Duelo: o resultado com 4 bichos na pista ("Degrau Sabido venceu por 5,12 m sobre Dona Viga") bate com o placar. "Revanche" no fim volta à contagem (`count`) e reproduz a prova (`dq_revanche.png`). Durante a contagem, Pausar e Revanche ficam desligados.
+- Abertura 1920: hero, trilha e cartões alinhados; "✓ igual à nota gravada, 36,170 m". No celular, os contadores de "Quanto custou" animam ao rolar (132 rodadas, 59.493 gerações, 2.158.275 simulações; `ab390_custo.png`).
+- Escolha do Duelo em 1920: grade de 5 colunas centrada e barra de escolha fixa. As miniaturas carregam aos poucos (spinner), o que é esperado.
+- Corrida na planície em 1920, t = 20 s: os 6 bichos no quadro, faixas separadas, etiquetas sem sobreposição, régua com os 6 pontos (`cp1920_f_t20.png`).
+- Não testado: GPU e celular reais, Safari e Firefox, e Replays em 1920 (a captura estourou o tempo no swiftshader; a página carregou sem erro).
+
+---
+
+## 9. Correções (Coder 3), 04/12/2026
+
+Nada de `core/`, física, WASM nem números dos relatórios foi tocado (`analysis/verificar_ciencia.py`: 267 conferências, 0 erros). Verificado em 1280×720 e 390×844 com swiftshader (`runs/_inspetor/cap6/`, não versionado), console limpo em todas as capturas.
+
+| Item | Status | O que foi feito |
+|---|---|---|
+| M1 painel "Resultado" cobre o vencedor | **corrigido** (com ressalva) | O painel agora fica **encostado acima da régua e da barra** (`#overlay > .result { align-self: flex-end; margin-bottom: var(--res-b) }`; `posicionarResultado()` mede a barra e põe `--res-b`) e entra como elemento "de baixo" na janela livre do enquadramento (`duelo.js`, `corrida.js`). No computador, com o painel na tela, o placar (no canto) sai da conta do alto, senão a janela esmagada mandava a câmera para trás do painel. `janelaLivre` (`shared/enquadro.js`) mudou: quando sobra menos de 25% da altura, a janela mínima **cresce para cima**, mantendo o pé (antes crescia para os dois lados e entrava atrás do painel). O painel ficou menor: em telas baixas (≤ 800 px de altura) perde a explicação em texto; no celular ele é compacto (linhas de ~26 px, sem explicações, nomes sem quebra). Duelo 1280×720 (`dp1280_g_done.png`): Dona Viga inteira e com etiqueta acima do painel. Corrida, pista 5 com 6 bichos em 1280×720 (`cq5.png`): o líder e as etiquetas aparecem acima do painel, mas o pé de alguns bichos fica rente à borda dele (6 linhas de tabela são muito para 720 px). Para testar o quadro final sem esperar a câmera suave no swiftshader, a Corrida ganhou o gancho de depuração `window.__corrida.snapCamera()`. |
+| M2 etiqueta ancorada no topo do corpo | **corrigido** | `CreatureView.computeTopY()` guarda o ponto mais alto do corpo (`topY`, atualizado em `refresh`); a etiqueta fica 0,25 m acima dele (`topoWorldY` em `duelo.js` e `corrida.js`), em vez de 0,95 m acima do centro de massa. Largada na pista 5 (`cp5_c_t0.png`): cada etiqueta fica logo sobre o seu bicho. |
+| M3 campo "pista" nos Replays | **corrigido** | Barra de 840 px (era 760), seletor de replays limitado a 215 px (no celular segue ocupando a linha inteira) e a caixa numérica no tema escuro (`input[type=number]`, `color-scheme: dark`). A legenda de canto não é mais coberta (`vw1280.png`, `vw390.png`). |
+| M4 números do recordista em Replays | **corrigido** | Ver a investigação abaixo. Cartão: "distância em 10 s: 16,76 m" (rótulo calculado da duração do replay); título "Linhagem do recordista · geração 1.499"; subtítulo "… 36,17 m em 20 s na evolução (este replay: 16,76 m em 10 s)" mais "Mesmo corpo do campeão de 36,17 m, que nasceu na geração 1.408 e estava na população final."; seletor agrupado em "Recordista (linhagem da semente 17)" com "geração 1.499 (a final)"; ponto de milhar nas gerações (`milhar`). |
+| M5 contagem de voxels no placar do celular | **corrigido** | `#board .row .nm small { display: none }` no celular. |
+| M6 Ciência no celular | **corrigido** | `charts.js`: "halteres" e "barras" são desenhados num viewBox estreito (360) quando a tela tem até 640 px (função `layout`), de modo que cabem na caixa **sem rolar** e sem número cortado (legenda "geração ~480 / 1.499", valor final da semente 17, valor da barra "limiar" r = 10: `ci390_melhor.png`, `ci390_repl.png`); a dica "deslize para os lados" só aparece nos gráficos de pontos (que continuam largos e rolam). Escolha feita na hora de desenhar; se a tela girar depois, o CSS limita o gráfico estreito a 440 px. |
+
+**M4, a verdade nos arquivos (nada inventado):**
+- O replay `LG_lim_s17_g1499.json` tem 301 quadros a 30 fps (**10 s**), `fitness` = 16,759982. A nota de 36,17 m (36,167288 na GPU da evolução; 36,169892 na CPU em double, S2-f) é de uma prova de **20 s**. Não há contradição: são duas durações. O subtítulo do arquivo ("36.17 m em 20 s na evolução") é a nota da evolução, e o `fitness` do arquivo é a do replay de 10 s.
+- **1.408 × 1.499:** o campeão de 36,17 m é o id **38418**, que nasceu na geração **1.408** (`lineage.csv`: `1408,38418,38332,mutação (ritmo)`; o relatório da campanha longa o chama de "g1.410" por ser o instantâneo da população em que foi medido). O replay da geração 1.499 é o melhor dessa geração no `best.jsonl`: id **40784**, filho (mutação de corpo) de 40609. Na geração 1.499 os dois, 38418 e 40784, estão na população com **a mesma nota da evolução (36,167288) e os mesmos hashes de silhueta (`eb1200e01eae3548`) e de corpo (`7531cc6e30938967`)**. Ou seja, o corpo do replay é o do campeão; o genoma (ids) é de um descendente. O genoma do replay é de fato diferente do da trilha (comparado). **Não rodei a simulação de 20 s do id 40784**; a igualdade de nota vem da evolução (GPU, float), não de uma confirmação na CPU.
+- A Abertura continua dizendo "geração 1.408" (quando nasceu), coerente com o texto novo.
+- O replay de 10 s não foi regerado e nenhum JSON de replay foi alterado: o texto é composto em `viewer/main.js` (`LINHAGENS`, `NOTAS_REPLAY`), só para os replays `LG_*_g*`. O modo "ao vivo (WASM)" usa a mesma duração do replay (10 s) e compara com 16,76 ("✓ igual ao gravado").
+
+**Não testado / ressalvas:** Duelo com 4 bichos no celular e GPU e celular reais (só swiftshader); a câmera foi levada ao quadro final por `seek(…, 1)` / `snapCamera()`, porque no swiftshader (1 a 2 quadros por segundo) a suavização normal não converge a tempo; na Corrida com 6 bichos em tela de 720 px de altura o painel ainda encosta no pé de alguns bichos.
