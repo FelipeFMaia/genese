@@ -31,9 +31,10 @@ function painel(p) {
   // encolher junto com o viewBox de 720 (texto de ~5 px); a caixa rola na horizontal.
   const box = document.createElement('div');
   box.className = 'chartbox';
-  box.appendChild(CHARTS[p.tipo](p));
+  const svg = CHARTS[p.tipo](p);
+  box.appendChild(svg);
   fig.appendChild(box);
-  fig.insertAdjacentHTML('beforeend', '<div class="dica-rolagem">deslize o gráfico para os lados →</div>');
+  if (!svg.classList.contains('compacto')) fig.insertAdjacentHTML('beforeend', '<div class="dica-rolagem">deslize o gráfico para os lados →</div>');   // o layout estreito cabe sem rolar
   if (p.estatistica) fig.insertAdjacentHTML('beforeend', `<div class="stat">${esc(p.estatistica)}</div>`);
   fig.insertAdjacentHTML('beforeend', `<div class="src">${esc(fonte(p.fonte))}</div>`);
   return fig;

@@ -11,8 +11,23 @@
 // animar a entrada quando o gráfico aparece na tela.
 // =============================================================================
 const NS = 'http://www.w3.org/2000/svg';
-const W = 720;                 // largura do viewBox
-const X0 = 14, X1 = W - 22;    // área do eixo
+let W = 720;                   // largura do viewBox
+const X0 = 14;
+let X1 = W - 22;               // área do eixo (muda com a largura do viewBox: ver `layout`)
+
+/**
+ * Escolhe a largura do viewBox. No celular (tela de até 640 px) os gráficos "pontos" continuam largos (640 px mínimos, com
+ * rolagem lateral), mas "halteres" e "barras" são desenhados num viewBox estreito (360) que CABE na caixa sem rolar: antes,
+ * os números das pontas (valor final, legenda, rótulo da barra) saíam da caixa e só apareciam rolando (inspeção 04/12, M6).
+ * Decidido na hora de desenhar; o CSS limita a largura do gráfico estreito se a tela girar depois.
+ * @returns {boolean} true se o layout é o estreito
+ */
+function layout(compactavel) {
+  const estreito = compactavel && typeof matchMedia === 'function' && matchMedia('(max-width: 640px)').matches;
+  W = estreito ? 360 : 720;
+  X1 = W - 22;
+  return estreito;
+}
 
 /** "−0,08" → −0.08 (o relatório usa o sinal de menos tipográfico e a vírgula decimal). */
 export const num = (s) => parseFloat(String(s).replace('−', '-').replace(',', '.'));
@@ -40,6 +55,7 @@ function axis(svg, [lo, hi], passo, y0, y1, unidade) {
 
 /** Fileira por série. linhas: [{rotulo, cor, valores:[texto], mediana:texto, rotulo_mediana}] */
 export function pontos(p) {
+  layout(false);
   const rowH = 58, top = 6, n = p.linhas.length;
   const H = top + n * rowH + 26;
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', 'data-anim': '1', role: 'img', 'aria-label': p.titulo });
@@ -74,9 +90,10 @@ export function pontos(p) {
 
 /** "de → para" por linha. */
 export function halteres(p) {
+  const estreito = layout(true);
   const rowH = 46, top = 24, n = p.linhas.length;   // o rótulo da linha fica ACIMA dela (e preso à borda no celular: N12)
   const H = top + n * rowH + 28;
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', 'data-anim': '1', role: 'img', 'aria-label': p.titulo });
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart' + (estreito ? ' compacto' : ''), 'data-anim': '1', role: 'img', 'aria-label': p.titulo });
   const labW = 70;   // folga à esquerda do eixo (só para o valor "de" à esquerda do primeiro ponto)
   const lo = p.dominio[0], hi = p.dominio[1];
   const sx = (v) => labW + ((v - lo) / (hi - lo)) * (X1 - labW - 40);
@@ -86,10 +103,13 @@ export function halteres(p) {
     el('text', { x: sx(v), y: top + n * rowH + 15, class: 'tick', 'text-anchor': 'middle' }, svg, v.toFixed(decimals).replace('.', ',') + (Math.abs(v - hi) < 1e-9 ? ' ' + p.unidade : ''));
   }
   // Legenda no canto: bolinha azul = "de", bolinha verde = "para".
-  el('circle', { cx: X1 - 250, cy: 8, r: 5, fill: '#8aa4ff' }, svg);
-  el('text', { x: X1 - 240, y: 12, class: 'mval', fill: '#8aa4ff' }, svg, p.de_rotulo);
-  el('circle', { cx: X1 - 110, cy: 8, r: 5, fill: '#7cf3e1' }, svg);
-  el('text', { x: X1 - 100, y: 12, class: 'mval', fill: '#7cf3e1' }, svg, p.para_rotulo);
+  // (no layout estreito a legenda começa na borda esquerda, e o segundo item vem logo depois do texto do primeiro)
+  const xDe = estreito ? X0 + 5 : X1 - 250;
+  const xPara = estreito ? xDe + 16 + p.de_rotulo.length * 6.8 + 14 : X1 - 110;
+  el('circle', { cx: xDe, cy: 8, r: 5, fill: '#8aa4ff' }, svg);
+  el('text', { x: xDe + 10, y: 12, class: 'mval', fill: '#8aa4ff' }, svg, p.de_rotulo);
+  el('circle', { cx: xPara, cy: 8, r: 5, fill: '#7cf3e1' }, svg);
+  el('text', { x: xPara + 10, y: 12, class: 'mval', fill: '#7cf3e1' }, svg, p.para_rotulo);
   p.linhas.forEach((ln, i) => {
     const y = top + i * rowH + rowH * 0.68;
     const g = el('g', { class: 'row', style: `--d:${i * 110}ms` }, svg);
@@ -109,14 +129,15 @@ export function halteres(p) {
 
 /** Grupos de barras horizontais. grupos: [{rotulo, barras:[{rotulo, valor:texto, cor}]}] */
 export function barras(p) {
+  const estreito = layout(true);
   const barH = 20, gap = 6, gpad = 24;
-  const labW = p.grupos.some((g) => g.barras.some((b) => b.rotulo)) ? 96 : 0;
+  const labW = p.grupos.some((g) => g.barras.some((b) => b.rotulo)) ? (estreito ? 76 : 96) : 0;
   let H = 6;
   p.grupos.forEach((g) => { H += gpad + g.barras.length * (barH + gap); });
   H += 22;
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', 'data-anim': '1', role: 'img', 'aria-label': p.titulo });
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart' + (estreito ? ' compacto' : ''), 'data-anim': '1', role: 'img', 'aria-label': p.titulo });
   const lo = p.dominio[0], hi = p.dominio[1];
-  const x0 = X0 + labW, x1 = X1 - 64;
+  const x0 = X0 + labW, x1 = X1 - 64;   // 64 px à direita da maior barra: o rótulo do valor (ex.: "5,88 famílias") cabe aqui
   const sx = (v) => x0 + ((v - lo) / (hi - lo)) * (x1 - x0);
   let y = 6;
   p.grupos.forEach((g, gi) => {

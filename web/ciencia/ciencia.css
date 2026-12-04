@@ -52,7 +52,9 @@ svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
 .chartbox { max-width: 100%; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; padding: 6px 0 2px; }
 .dica-rolagem { display: none; font-size: 10.5px; color: var(--muted); text-align: right; margin: -2px 0 4px; }
 /* celular: o gráfico não encolhe abaixo de 640 px de largura (texto de ~10 px em vez de ~5 px); a caixa rola (I10) */
-@media (max-width: 640px) { svg.chart { min-width: 640px; } .dica-rolagem { display: block; } }
+@media (max-width: 640px) { svg.chart { min-width: 640px; } .dica-rolagem { display: block; }
+  /* gráficos desenhados no layout estreito (halteres e barras): cabem na caixa, sem rolagem (M6) */
+  svg.chart.compacto { min-width: 0; max-width: 440px; margin: 0 auto; } }
 svg.chart .grid { stroke: rgba(255,255,255,0.07); stroke-width: 1; }
 svg.chart .axis { stroke: rgba(255,255,255,0.28); stroke-width: 1; }
 svg.chart .track { stroke: rgba(255,255,255,0.10); stroke-width: 2; stroke-linecap: round; }
