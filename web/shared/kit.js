@@ -111,6 +111,31 @@ export function createStage(container, { shadowHalf = 3, fogNear = 6, fogFar = 2
     },
     onResize: [],
     render() { controls.update(); composer.render(); },
+    /**
+     * Protege a vista contra arrasto sem querer (toque, trackpad): limita a órbita a um cone na frente da pista (nem por
+     * trás, nem de cima, nem rente ao chão) e, `espera` ms depois de largar o mouse, faz a câmera voltar suavemente à
+     * direção padrão `dir` (a distância e o alvo continuam por conta de quem move a câmera). Chamar `easeBack(dt)` a cada
+     * quadro. Inspeção de 03/12, I5: o enquadramento "de quem arrastou" mostrava o fim da laje e o céu vazio.
+     */
+    guardOrbit(dir, espera = 3500) {
+      controls.minPolarAngle = Math.PI * 0.12;
+      controls.maxPolarAngle = Math.PI * 0.46;
+      controls.minAzimuthAngle = -1.2;
+      controls.maxAzimuthAngle = 1.2;
+      const home = dir.clone().normalize(), off = new THREE.Vector3();
+      let dragging = false, last = 0;
+      controls.addEventListener('start', () => { dragging = true; });
+      controls.addEventListener('end', () => { dragging = false; last = performance.now(); });
+      stage.easeBack = (dt) => {
+        if (dragging || !last || performance.now() - last < espera) return;
+        off.copy(camera.position).sub(controls.target);
+        const len = off.length();
+        off.normalize().lerp(home, 1 - Math.exp(-dt * 1.6)).normalize().multiplyScalar(len);
+        camera.position.copy(controls.target).add(off);
+        if (off.clone().normalize().distanceTo(home) < 1e-3) last = 0;
+      };
+    },
+    easeBack() {},
     /** Aponta a luz principal (e a grade) para (x, z): a sombra e o foco acompanham o assunto. */
     focus(x, z) {
       key.position.set(x + 3, 6, z + 4);

@@ -39,6 +39,9 @@
 #dock .btn:disabled { opacity: .4; cursor: not-allowed; }
 #escolha.hidden ~ #dock, body.em-prova #dock { display: none; }
 
+/* O título do palco ("ESCOLHA SEU COMPETIDOR") só existe com a prova de pé: sob a tela de escolha ficava um fantasma (I20). */
+body:not(.em-prova) .hud { display: none; }
+
 /* ---- resultado ---- */
 .result .podio { font-size: 15px; line-height: 1.5; margin: 2px 0 10px; }
 .result .podio b { color: var(--gold); }
@@ -55,6 +58,9 @@
   #dock { gap: 7px; padding: 8px 10px; }
   #dock .sel { width: 100%; min-width: 0; }
   #board { top: 92px; }
+  /* barra de baixo numa linha só: só os ícones */
+  #bar .txt { display: none; }
+  #bar .btn { padding: 8px 14px; }
   .hud { top: 50px; max-width: 38vw; }
   .hud .kicker { display: none; }
   .hud .title { font-size: 16px; }

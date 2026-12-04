@@ -96,10 +96,91 @@ export function buildLanes(terrain, lanes, { laneWidth = 2.0, spacing = 2.4, top
  * infinito em z, e a raia desenhada, não (3,2 m de largura). Um bicho que deriva de lado (a nota da pista só conta
  * |dx|, então nada o impede) saía da laje desenhada e parecia andar no vazio (03/12, página Cérebro). Mover a laje
  * em z sob o bicho é fiel à física, porque transladar o chão em z não muda nada.
+ *
+ * `z` é SEMPRE a coordenada z do MUNDO do bicho (não a local do grupo: o grupo pode estar girado em yaw, e o z local
+ * então mistura avanço e deriva; era o defeito I1 da inspeção de 03/12). Em conjuntos criados por buildWideTrack, o
+ * que se move é a FAIXA PINTADA da raia (o chão é uma peça só e não anda); `k` (0 a 1) suaviza o movimento.
  */
-export function followLane(set, i, z) {
+export function followLane(set, i, z, k = 1) {
+  if (set?.stripes) {
+    const s = set.stripes[i];
+    if (s) s.position.z += (z - s.position.z) * k;
+    return;
+  }
   const lane = set?.group?.children?.[i];
   if (lane) lane.position.z = z;
+}
+
+/**
+ * Chão LARGO e contínuo, com as raias só PINTADAS (planície e pista com obstáculos das páginas Corrida e Duelo).
+ *
+ * Por que não uma laje por raia: o chão da física é infinito em z, e o bicho deriva de lado (e, na planície, é girado em
+ * yaw para correr para +x). Lajes estreitas que andam atrás de cada bicho mostram a lateral e se afastam umas das
+ * outras (inspeção de 03/12, I1). Aqui existe UMA laje que cobre `halfWidth` metros para cada lado, sem raias
+ * separadas; cada raia é uma faixa fina e translúcida, na cor do bicho, que segue o z do mundo dele (followLane),
+ * colada ao relevo H(x) (a faixa some sob um degrau e não flutua sobre um buraco). A linha de largada é uma só e
+ * atravessa todas as raias.
+ *
+ * `flat` = planície: não desenha laje nenhuma (o chão do palco, `stage.ground`, já é a grade contínua) e as faixas
+ * são retas.
+ * @returns {{group: THREE.Group, zs: number[], stripes: THREE.Object3D[], x0: number, x1: number}}
+ */
+export function buildWideTrack(terrain, lanes, { stripeWidth = 1.1, spacing = 1.75, topMat, sideMat, bottom = BOTTOM, colors = [], flat = false, halfWidth = 40 } = {}) {
+  const group = new THREE.Group();
+  const x0 = terrain.x0, x1 = terrain.x0 + terrain.height.length * terrain.cell;
+  if (!flat) {
+    const slab = buildLane(terrain, halfWidth * 2, topMat, sideMat, bottom);
+    group.add(slab.top, slab.sides);
+  }
+  // Geometria das faixas: um quad por trecho que não é buraco, 4 mm acima do topo (como a antiga linha de largada).
+  const pos = [], nor = [];
+  const h = terrain.height, cell = terrain.cell, hw = stripeWidth / 2;
+  const xa0 = flat ? -200 : x0;   // na planície a faixa é longa: não acaba à vista
+  if (flat) {
+    for (const p of [[xa0, 0, hw], [200, 0, hw], [200, 0, -hw], [xa0, 0, hw], [200, 0, -hw], [xa0, 0, -hw]]) { pos.push(p[0], 0.004, p[2]); nor.push(0, 1, 0); }
+  } else {
+    for (let i = 0; i < h.length;) {
+      let j = i + 1;
+      while (j < h.length && h[j] === h[i]) j++;
+      if (h[i] > bottom + 1e-6) {
+        const xa = x0 + i * cell, xb = x0 + j * cell, y = h[i] + 0.004;
+        for (const p of [[xa, hw], [xb, hw], [xb, -hw], [xa, hw], [xb, -hw], [xa, -hw]]) { pos.push(p[0], y, p[1]); nor.push(0, 1, 0); }
+      }
+      i = j;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  const zs = [], stripes = [];
+  for (let i = 0; i < lanes; i++) {
+    const z = (i - (lanes - 1) / 2) * spacing;
+    zs.push(z);
+    const mat = new THREE.MeshBasicMaterial({ color: colors[i] ?? '#7cf3e1', transparent: true, opacity: 0.16, depthWrite: false, fog: true });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.z = z;
+    m.renderOrder = 1;
+    // Na planície, fio nas duas bordas: dá a "cara" de raia pintada (o miolo é quase transparente).
+    if (flat) {
+      for (const sgn of [-1, 1]) {
+        const edge = new THREE.Mesh(new THREE.PlaneGeometry(400, 0.025), new THREE.MeshBasicMaterial({ color: colors[i] ?? '#7cf3e1', transparent: true, opacity: 0.55, depthWrite: false }));
+        edge.rotation.x = -Math.PI / 2;
+        edge.position.set(0, 0.006, sgn * hw);
+        edge.renderOrder = 2;
+        m.add(edge);
+      }
+    }
+    group.add(m);
+    stripes.push(m);
+  }
+  // Linha de largada: UMA só, atravessando todas as raias (as pistas espelhadas largam em x = 0), discreta.
+  const span = Math.max(lanes * spacing + 8, 14);
+  const start = new THREE.Mesh(new THREE.PlaneGeometry(0.05, span), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.3, depthWrite: false }));
+  start.rotation.x = -Math.PI / 2;
+  start.position.set(0, 0.006, 0);
+  start.renderOrder = 2;
+  group.add(start);
+  return { group, zs, stripes, x0, x1, wide: true };
 }
 
 /** Libera as geometrias de um conjunto de raias. */

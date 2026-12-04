@@ -22,7 +22,8 @@
 import * as THREE from 'three';
 import { createStage } from '../shared/kit.js';
 import { CreatureView } from '../shared/creature_view.js';
-import { buildLanes, flatTerrain, disposeLanes, followLane } from '../shared/terrain_view.js';
+import { buildWideTrack, flatTerrain, disposeLanes, followLane } from '../shared/terrain_view.js';
+import { empilharEtiquetas } from '../shared/etiquetas.js';
 import { SimClient } from '../shared/sim_client.js';
 import { mountNav } from '../shared/nav.js';
 
@@ -39,15 +40,16 @@ const PHOTO = P.has('t');                                              // modo f
 // ----------------------------------------------------------------------------
 // Palco
 // ----------------------------------------------------------------------------
-const stage = createStage($('stage'), { shadowHalf: 13, fogNear: 28, fogFar: 95, preserve: PHOTO });
+const stage = createStage($('stage'), { shadowHalf: 13, fogNear: 26, fogFar: 80, preserve: PHOTO });
 stage.gridUniforms.uReach.value = 4.0;
 stage.key.shadow.camera.far = 40;
 stage.key.shadow.mapSize.set(4096, 4096);
 stage.camera.position.set(-2.5, 9, 9.5);
 stage.controls.target.set(0, 0.4, 0);
-const topMat = stage.groundMat;  // o topo das raias usa o chão com grade procedural
-// O chão de fundo (entre as raias e no fundo dos buracos) é mais escuro e liso, para as raias se destacarem.
-stage.ground.material = new THREE.MeshStandardMaterial({ color: '#04060c', roughness: 1.0, metalness: 0 });
+stage.guardOrbit(new THREE.Vector3(-2.5, 9, 9.5));   // órbita limitada e retorno à vista padrão (inspeção 03/12, I5)
+const topMat = stage.groundMat;  // o chão usa a grade procedural
+// Fundo escuro (fundo dos buracos da pista). Na PLANÍCIE o chão do palco é a grade contínua (groundMat), sem laje nem borda.
+const darkMat = new THREE.MeshStandardMaterial({ color: '#04060c', roughness: 1.0, metalness: 0 });
 const sideMat = new THREE.MeshStandardMaterial({ color: '#2a3350', roughness: 0.8, metalness: 0.05 });
 
 // ----------------------------------------------------------------------------
@@ -68,11 +70,17 @@ async function loadData() {
       if (required) throw e;  // o arquivo do terreno é opcional (ainda não existe até as rodadas terminarem)
     }
   }
+  try {   // nomes das cartas do Duelo (opcional): o público lê "Seu Degrau", não "limiar · s17"
+    const r = await fetch('../data/cartas.json');
+    if (r.ok) { const nomes = new Map((await r.json()).cartas.map((c) => [c.chave, c.nome])); for (const c of out) c.nome = nomes.get(c.chave); }
+  } catch (e) { /* sem cartas: fica o código */ }
   return out;
 }
 /** Nota gravada (a que o navegador deve reproduzir), a de validação ou, nos bichos do terreno escolhidos pela régua, a média no banco de 20 pistas (CPU double), para ordenar e mostrar. */
 const noteOf = (c) => c.nota_n0 ?? c.nota_validacao ?? c.nota_banco ?? 0;
-const shortName = (c) => `${c.braco.replace('queda k = 8', 'queda')} · s${c.semente}`;
+const codeName = (c) => `${c.braco.replace('queda k = 8', 'queda')} · s${c.semente}`;
+/** Nome para o público: o da carta do Duelo (cartas.json) quando existe ("Seu Degrau"); senão o código do experimento. */
+const shortName = (c) => c.nome ?? codeName(c);
 const longName = (c) => `${c.experimento} · ${c.braco} · semente ${c.semente}`;
 
 // Pré-seleções: funções sobre a lista de campeões (o resultado respeita MAX_RACERS).
@@ -118,7 +126,7 @@ function buildPicker() {
   for (const [g, cs] of groups) {
     html += `<div class="grp">${g}</div>`;
     for (const c of cs.sort((a, b) => noteOf(b) - noteOf(a))) {
-      html += `<label class="ch"><input type="checkbox" value="${c.chave}"><span>semente ${c.semente}${c.destaque ? ' ★' : ''}</span>` +
+      html += `<label class="ch"><input type="checkbox" value="${c.chave}"><span>${c.nome ? c.nome + ' · ' : ''}semente ${c.semente}${c.destaque ? ' ★' : ''}</span>` +
         `<span class="n">${fmt(noteOf(c), 2)} m</span><span class="v">${c.voxels} vox</span></label>`;
     }
   }
@@ -166,7 +174,7 @@ function startRace(keys) {
   race.speed = Number($('speed').value);
   race.t = 0; race.playing = true; race.state = 'prep'; race.stalled = false; race.dirty = true;
   race.prepStart = performance.now();
-  $('b-play').textContent = '❚❚ Pausar';
+  setPlayLabel();
   $('b-go').textContent = 'Nova largada';
 
   const sel = keys.map((k) => champs.find((c) => c.chave === k)).filter(Boolean);
@@ -196,14 +204,21 @@ function startRace(keys) {
     : 'A prova da evolução: quem chega mais longe em 20 s, em qualquer direção. Cada bicho foi girado na tela para correr para a direita.';
 }
 
+/**
+ * Chão da prova. Planície: o chão do palco (grade contínua, 240 m) e só as raias PINTADAS; pista: uma laje larga e contínua
+ * com o relevo H(x) (a física é infinita em z: um buraco é uma vala de lado a lado). Nos dois casos NENHUM pedaço de
+ * chão anda atrás do bicho: só a faixa pintada de cada raia, que segue o z do MUNDO dele (inspeção 03/12, I1).
+ */
 function buildLaneSet(terrain) {
   if (race.lanes) { stage.scene.remove(race.lanes.group); disposeLanes(race.lanes); }
   race.terrain = terrain;
-  const n = race.racers.length;
-  const bottom = race.mode === 'track' ? -1.0 : -0.3;  // buracos da pista pedem 1 m de fundo; a planície, só uma laje fina
-  race.lanes = buildLanes(terrain, n, { laneWidth: LANE_WIDTH, spacing: LANE_SPACING, topMat, sideMat, bottom, colors: race.racers.map((r) => r.color) });
+  const track = race.mode === 'track';
+  race.lanes = buildWideTrack(terrain, race.racers.length, {
+    stripeWidth: LANE_WIDTH - 0.2, spacing: LANE_SPACING, topMat, sideMat, bottom: -1.0, flat: !track, colors: race.racers.map((r) => r.color),
+  });
   stage.scene.add(race.lanes.group);
-  stage.ground.position.y = bottom;  // o chão desce ao fundo da laje (ou dos buracos)
+  stage.ground.material = track ? darkMat : topMat;
+  stage.ground.position.y = track ? -1.0 : 0;
   race.racers.forEach((r, i) => { r.laneZ = race.lanes.zs[i]; if (r.group) r.group.position.z = r.laneZ; });
   buildStrip();
 }
@@ -217,11 +232,13 @@ function onSimEvent(r, ev, many) {
     r.group = new THREE.Group();
     r.group.position.set(0, 0, r.laneZ);
     r.group.add(r.view.mesh);
+    r.group.visible = false;   // só aparece quando a primeira pose chegar (I2: antes, ficava com todos os pontos na origem)
+    r.posed = false;
     stage.scene.add(r.group);
-    r.client.positionsAt(0, r.view.raw);
-    r.view.refresh(0);
     makeTag(r);
     race.dirty = true;
+  } else if (ev === 'frames') {
+    race.dirty = true;         // chegou quadro novo: se este bicho ainda não tem pose, o próximo laço a põe (I2)
   } else if (ev === 'done') {
     r.valid = r.client.result.valid;
     if (!r.valid) r.dqAt = r.client.times[r.client.times.length - 1];
@@ -301,10 +318,10 @@ function decideYaws() {
 // ----------------------------------------------------------------------------
 // Placar, faixa de posição e etiquetas
 // ----------------------------------------------------------------------------
-const ROW_H = 40;
+const rowH = () => (window.innerWidth < 760 ? 28 : 40);   // placar compacto no celular (casa com o CSS)
 function buildBoard() {
   const n = race.racers.length;
-  $('board').innerHTML = `<div class="head"><span>Placar ao vivo</span><span>${race.mode === 'track' ? '|dx|' : 'distância'}</span></div><div class="rows" style="height:${n * ROW_H}px"></div>`;
+  $('board').innerHTML = `<div class="head"><span>Placar ao vivo</span><span>${race.mode === 'track' ? '|dx|' : 'distância'}</span></div><div class="rows" style="height:${n * rowH()}px"></div>`;
   const rows = $('board').querySelector('.rows');
   for (const r of race.racers) {
     const row = document.createElement('div');
@@ -313,7 +330,7 @@ function buildBoard() {
     row.innerHTML = `<div class="pos">–</div><div class="nm">${shortName(r.c)}<small>${r.c.voxels} vox</small></div><div class="d">0,00 m</div><div class="bar"><i></i></div>`;
     rows.appendChild(row);
     r.row = row;
-    row.style.transform = `translateY(${r.i * ROW_H}px)`;
+    row.style.transform = `translateY(${r.i * rowH()}px)`;
   }
 }
 
@@ -386,7 +403,7 @@ function updateHud() {
   ranked.forEach((r, rank) => {
     if (!r.row) return;
     const dq = isDq(r);
-    r.row.style.transform = `translateY(${rank * ROW_H}px)`;
+    r.row.style.transform = `translateY(${rank * rowH()}px)`;
     r.row.classList.toggle('first', rank === 0 && r.dist > 0.05);
     r.row.classList.toggle('dq', dq);
     r.row.querySelector('.pos').textContent = rank + 1;
@@ -401,22 +418,31 @@ function updateHud() {
   });
 }
 
+const _w = new THREE.Vector3();
+/** Centro de massa do bicho em coordenadas do MUNDO (o grupo pode estar girado em yaw: o z local NÃO é o z do mundo). */
+function comWorld(r, out) {
+  r.group.updateMatrixWorld();
+  return r.group.localToWorld(out.copy(r.view.com));
+}
 function updateTags() {
+  const itens = [];
   for (const [i, r] of race.racers.entries()) {
-    if (r.view && race.lanes) followLane(race.lanes, i, r.laneZ + r.view.com.z);  // a raia acompanha a deriva lateral
-    if (!r.tag || !r.view) continue;
-    _v.copy(r.view.com).add(new THREE.Vector3(0, 0.95, 0));
-    r.group.localToWorld(_v);
-    r.worldX = r.group.localToWorld(r.view.com.clone()).x;
+    if (!r.view || !r.posed) continue;
+    comWorld(r, _w);
+    r.worldX = _w.x; r.worldZ = _w.z;
+    if (race.lanes) followLane(race.lanes, i, _w.z, 0.12);   // a faixa da raia acompanha a deriva lateral do bicho no mundo
+    if (!r.tag) continue;
+    _v.copy(_w); _v.y += 0.95;
     _v.project(stage.camera);
     const vis = _v.z < 1 && Math.abs(_v.x) < 1.15 && Math.abs(_v.y) < 1.15;
     r.tag.style.display = vis ? '' : 'none';
     if (vis) {
-      r.tag.style.transform = `translate(${((_v.x + 1) / 2) * stage.width}px, ${((1 - _v.y) / 2) * stage.height}px) translate(-50%, -100%)`;
       const dq = r.dqAt !== null && race.t >= r.dqAt - 1e-6;
       r.tag.innerHTML = `<b>${r.i + 1}</b>${shortName(r.c)} ${dq ? '· fora' : `· ${fmt(r.dist, 1)} m`}`;
+      itens.push({ el: r.tag, x: ((_v.x + 1) / 2) * stage.width, y: ((1 - _v.y) / 2) * stage.height });
     }
   }
+  empilharEtiquetas(itens);
 }
 
 // ----------------------------------------------------------------------------
@@ -425,15 +451,17 @@ function updateTags() {
 const _t = new THREE.Vector3(), _d = new THREE.Vector3();
 function updateCamera(snap = false, dt = 1 / 60) {
   if (race.cam === 'livre' || !race.racers.length) return;
-  const xs = race.racers.filter((r) => r.view).map((r) => r.worldX ?? 0);
+  const xs = race.racers.filter((r) => r.view && r.posed).map((r) => r.worldX ?? 0);
   if (!xs.length) return;
   const leader = [...race.racers].sort((a, b) => rankKey(b) - rankKey(a))[0];
   const minX = Math.min(...xs), maxX = Math.max(...xs), span = maxX - minX;
   const follow = race.cam === 'lider' || span > 26;
   const cx = follow ? leader.worldX ?? 0 : (minX + maxX) / 2;
   const laneDepth = (race.racers.length - 1) * LANE_SPACING;
+  const zs = race.racers.filter((r) => r.view && r.posed).map((r) => r.worldZ ?? 0);
+  const meanZ = zs.reduce((a, b) => a + b, 0) / Math.max(zs.length, 1);
   const wantDist = race.cam === 'lider' ? 6 + laneDepth * 1.0 : Math.min(40, 6 + laneDepth * 0.95 + Math.min(span, 26) * 0.6);
-  _t.set(cx, 0.4, laneDepth * 0.14);   // um pouco para perto da câmera: as raias da frente não somem atrás da barra de controles
+  _t.set(cx, 0.4, meanZ + laneDepth * 0.14);   // um pouco para perto da câmera: as raias da frente não somem atrás da barra de controles
   const k = snap ? 1 : 1 - Math.exp(-dt * 3.5);   // suavização exponencial: o mesmo ritmo em qualquer taxa de quadros
   const delta = _t.sub(stage.controls.target).multiplyScalar(k);
   stage.controls.target.add(delta);
@@ -443,13 +471,21 @@ function updateCamera(snap = false, dt = 1 / 60) {
   const cur = _d.length();
   _d.setLength(cur + (wantDist - cur) * (snap ? 1 : 1 - Math.exp(-dt * 2.5)));
   stage.camera.position.copy(stage.controls.target).add(_d);
-  stage.focus(stage.controls.target.x, 0);
+  if (!snap) stage.easeBack(dt);
+  stage.focus(stage.controls.target.x, stage.controls.target.z);
 }
 
 // ----------------------------------------------------------------------------
 // Laço de animação
 // ----------------------------------------------------------------------------
 const clock = new THREE.Clock();
+/** Põe o bicho na pose do instante atual; false (e nada desenhado) se ainda não chegou nenhum quadro da simulação. */
+function poseAt(r) {
+  if (!r.client.positionsAt(race.t, r.view.raw)) return false;
+  r.view.refresh(race.t);
+  if (!r.posed) { r.posed = true; r.group.visible = true; }
+  return true;
+}
 let photoFrames = Infinity;
 function tick() {
   requestAnimationFrame(tick);
@@ -472,22 +508,21 @@ function tick() {
   if (PHOTO && race.state === 'run' && !race._photoSet) {
     race._photoSet = true; race.t = Math.min(Number(P.get('t')), race.duration); race.playing = false; race.dirty = true;
     $('overlay').innerHTML = ''; photoFrames = 6;
-    for (const r of race.racers) { r.client.positionsAt(race.t, r.view.raw); r.view.refresh(race.t); r.dist = racerDist(r); }
+    for (const r of race.racers) { if (poseAt(r)) r.dist = racerDist(r); }
     updateTags(); updateCamera(true); updateTags();
-    $('b-play').textContent = '▶︎ Tocar';
+    setPlayLabel();
   }
 
   if (race.dirty) {
     for (const r of race.racers) {
       if (!r.view) continue;
-      r.client.positionsAt(race.t, r.view.raw);
-      r.view.refresh(race.t);
-      r.dist = racerDist(r);
+      if (poseAt(r)) r.dist = racerDist(r);
     }
     race.dirty = false;
     updateHud();
     updateStall();
   }
+  syncBar();
   updateTags();
   if (race.state === 'run' || race.state === 'done' || race.state === 'count') updateCamera(false, dt);
   else if (race.racers.length) stage.focus(stage.controls.target.x, 0);
@@ -513,6 +548,7 @@ function updateStall() {
 function finishRace() {
   if (race.state === 'done') return;
   race.state = 'done';
+  setPlayLabel();
   const res = race.racers.map((r) => {
     const rs = r.client.result;
     const ok = rs?.valid;
@@ -540,11 +576,22 @@ function finishRace() {
 }
 
 function replay() {
-  if (!race.racers.length) return;
+  // Só depois da largada (em 'prep' os bichos ainda não foram girados nem simulados; em 'count' já há contagem em curso).
+  if (!race.racers.length || (race.state !== 'run' && race.state !== 'done')) return;
   $('overlay').innerHTML = '';
   race.t = 0; race.state = 'run'; race.playing = true; race.dirty = true;
   for (const r of race.racers) r.dist = 0;
-  $('b-play').textContent = '❚❚ Pausar';
+  setPlayLabel();
+}
+/** Pausa e "Rever" só valem com a prova de pé (largada feita); durante o preparo e a contagem ficam desligados. */
+function syncBar() {
+  const live = race.state === 'run' || race.state === 'done';
+  $('b-play').disabled = !live;
+  $('b-replay').disabled = !live;
+}
+/** Rótulo do botão de pausa: "Pausar" correndo, "Tocar" parado, "Rever" depois do fim. */
+function setPlayLabel() {
+  $('b-play').textContent = race.state === 'done' ? '▶︎ Tocar' : race.playing ? '❚❚ Pausar' : '▶︎ Tocar';
 }
 
 // ----------------------------------------------------------------------------
@@ -553,9 +600,10 @@ function replay() {
 $('b-pick').onclick = () => $('picker').classList.toggle('hidden');
 $('b-go').onclick = () => { $('picker').classList.add('hidden'); startRace(selection().length ? selection() : PRESETS.melhores.fn(champs)); };
 $('b-play').onclick = () => {
+  if (race.state === 'done') { replay(); return; }
+  if (race.state !== 'run') return;
   race.playing = !race.playing;
-  $('b-play').textContent = race.playing ? '❚❚ Pausar' : '▶︎ Tocar';
-  if (race.state === 'done' && race.playing) replay();
+  setPlayLabel();
 };
 $('b-replay').onclick = replay;
 $('speed').onchange = () => (race.speed = Number($('speed').value));

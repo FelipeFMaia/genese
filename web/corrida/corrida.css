@@ -30,7 +30,7 @@ canvas { display: block; }
 #strip { position: fixed; left: 50%; bottom: 82px; transform: translateX(-50%); width: min(860px, calc(100% - 32px)); height: 46px; padding: 0 20px; }
 #strip .axis { position: absolute; left: 20px; right: 20px; top: 0; bottom: 0; }
 #strip .axis::before { content: ""; position: absolute; left: 0; right: 0; top: 22px; height: 2px; background: rgba(255,255,255,0.12); border-radius: 1px; }
-#strip .tick { position: absolute; top: 28px; font: 500 10px var(--mono); color: var(--muted); transform: translateX(-50%); }
+#strip .tick { position: absolute; top: 28px; white-space: nowrap; font: 500 10px var(--mono); color: var(--muted); transform: translateX(-50%); }
 #strip .tick::before { content: ""; position: absolute; left: 50%; top: -8px; width: 1px; height: 6px; background: rgba(255,255,255,0.25); }
 #strip .obs { position: absolute; top: 14px; width: 2px; height: 16px; background: rgba(255, 209, 102, 0.45); border-radius: 1px; }
 #strip .dot { position: absolute; top: 15px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--c); box-shadow: 0 0 12px var(--c); border: 2px solid #05070d; transition: left .08s linear; }
@@ -95,6 +95,12 @@ canvas { display: block; }
   .hud .title { font-size: 20px; }
   .hud .subtitle { display: none; }
   #board { top: 100px; right: 8px; width: 60vw; padding: 8px 10px 4px; }
+  /* placar compacto: linhas de 28 px, sem as barras (I12) */
+  #board .head { margin-bottom: 4px; }
+  #board .row { height: 28px; }
+  #board .row .bar { display: none; }
+  #board .row .nm { font-size: 12px; }
+  #board .row .d { font-size: 12px; }
   #strip { bottom: 168px; }
   #bar { gap: 6px; }
 }
