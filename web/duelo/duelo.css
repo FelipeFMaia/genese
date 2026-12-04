@@ -65,6 +65,5 @@ body:not(.em-prova) .hud { display: none; }
   .hud .kicker { display: none; }
   .hud .title { font-size: 16px; }
   .count { font-size: 110px; }
-  .result { padding: 16px 14px 12px; }
   .result td.piada { display: none; }
 }

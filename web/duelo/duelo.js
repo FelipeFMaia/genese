@@ -25,7 +25,7 @@ import { createStage } from '../shared/kit.js';
 import { CreatureView } from '../shared/creature_view.js';
 import { buildWideTrack, flatTerrain, disposeLanes, followLane, followMark } from '../shared/terrain_view.js';
 import { empilharEtiquetas } from '../shared/etiquetas.js';
-import { enquadrar, escolherGrupo, janelaLivre } from '../shared/enquadro.js';
+import { enquadrar, escolherGrupo, janelaLivre, alturaAteTopo } from '../shared/enquadro.js';
 import { SimClient } from '../shared/sim_client.js';
 import { Miniaturas } from '../shared/miniatura.js';
 import { mountNav } from '../shared/nav.js';
@@ -374,6 +374,12 @@ function comWorld(r, out) {
   r.group.updateMatrixWorld();
   return r.group.localToWorld(out.copy(r.view.com));
 }
+const _top = new THREE.Vector3();
+/** Altura no MUNDO do ponto mais alto do corpo: a etiqueta se ancora logo acima dele, e não numa altura fixa (M2). */
+function topoWorldY(r, com) {
+  if (!Number.isFinite(r.view.topY)) return com.y + 0.7;
+  return r.group.localToWorld(_top.set(r.view.com.x, r.view.topY, r.view.com.z)).y;
+}
 const etiquetasEvitar = [document.querySelector('.hud'), document.getElementById('board'), document.getElementById('bar')];   // as etiquetas se apagam sob o título, o placar e os controles
 function updateTags() {
   const itens = [];
@@ -383,7 +389,7 @@ function updateTags() {
     r.worldX = _w.x; r.worldZ = _w.z;
     if (race.lanes) { followLane(race.lanes, i, _w.z, 0.12); followMark(race.lanes, i, _w.x, _w.z); }   // faixa (até 0,45 m de deriva) e anel sob o bicho
     if (!r.tag) continue;
-    _v.copy(_w); _v.y += 0.95;
+    _v.copy(_w); _v.y = topoWorldY(r, _w) + 0.25;   // etiqueta logo acima do topo do corpo (M2)
     _v.project(stage.camera);
     const vis = _v.z < 1 && Math.abs(_v.x) < 1.15 && Math.abs(_v.y) < 1.15;
     r.tag.style.display = vis ? '' : 'none';
@@ -408,11 +414,20 @@ let janelaCache = { t: -1e9, v: null };     // janela livre da tela, remedida a 
 function janelaDaTela() {
   const agora = performance.now();
   if (!janelaCache.v || agora - janelaCache.t > 350) {
-    janelaCache = { t: agora, v: janelaLivre([document.querySelector('.hud'), $('board')], [$('bar')], stage.height) };
+    const painel = document.querySelector('#overlay .result');
+    // com o painel do resultado na tela, a faixa livre é a de cima, entre o título e o painel; no computador o placar fica no canto e não
+    // entra na conta (ele só ocupa as pontas da tela, e contá-lo esmagava a janela e mandava a câmera para trás do painel; M1)
+    janelaCache = { t: agora, v: janelaLivre(painel && stage.width >= 700 ? [document.querySelector('.hud')] : [document.querySelector('.hud'), $('board')], [$('bar'), painel], stage.height) };
   }
   return janelaCache.v;
 }
-stage.onResize.push(() => { janelaCache.v = null; });
+stage.onResize.push(() => { janelaCache.v = null; posicionarResultado(); });
+/** O painel "Resultado" fica encostado acima da barra (e conta como "de baixo" na janela livre): a câmera enquadra os bichos
+ *  na faixa entre o placar e o painel, e o vencedor não fica escondido atrás dele (inspeção 04/12, M1). */
+function posicionarResultado() {
+  $('overlay').style.setProperty('--res-b', alturaAteTopo([$('bar')]) + 'px');
+  janelaCache.v = null;
+}
 function updateCamera(snap = false, dt = 1 / 60) {
   if (!race.racers.length) return;
   const live = race.racers.filter((r) => r.view && r.posed);
@@ -524,6 +539,7 @@ function finishRace() {
     <table><tr><th></th><th>bicho</th><th style="text-align:right">${race.mode === 'track' ? '|dx|' : 'distância'}</th><th></th></tr>${rows}</table>
     <div class="legenda">${race.mode === 'track' ? `Pista ${race.seed}.` : 'Planície, 20 s.'} Tudo simulado agora, no seu navegador. O resultado é sempre o mesmo para os mesmos bichos e a mesma pista: o simulador é determinístico, então a revanche mostra a mesma corrida${race.mode === 'track' ? ' (a não ser que você troque a pista)' : ''}.</div>
     <div class="actions"><button class="btn" id="r-close">Fechar</button>${race.mode === 'track' ? '<button class="btn" id="r-other">Revanche em outra pista</button>' : ''}<button class="btn primary" id="r-again">Revanche</button></div></div>`;
+  posicionarResultado();
   $('r-close').onclick = () => ($('overlay').innerHTML = '');
   $('r-again').onclick = rematch;
   if ($('r-other')) $('r-other').onclick = () => { trackSeed = race.seed % 20 + 1; startRace(race.racers.map((r) => r.c.chave)); };

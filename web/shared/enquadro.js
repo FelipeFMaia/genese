@@ -42,8 +42,30 @@ export function janelaLivre(topo, baixo, H, margem = 14) {
     const r = el.getBoundingClientRect();
     if (r.height > 0 && r.width > 0) yBot = Math.min(yBot, r.top - margem);
   }
-  if (yBot - yTop < H * 0.25) { const c = (yTop + yBot) / 2; yTop = c - H * 0.125; yBot = c + H * 0.125; }  // janela mínima
+  // Janela mínima (25% da altura) quando o resto cobre quase tudo. A janela cresce PARA CIMA, mantendo o pé: o que cobre o
+  // pé (barra, painel do resultado) é opaco e esconde o bicho, enquanto o que está no alto (título, placar) é mais fácil de
+  // contornar. Antes ela crescia para os dois lados e entrava atrás do painel do resultado (inspeção 04/12, M1).
+  const minimo = H * 0.25;
+  if (yBot - yTop < minimo) {
+    yTop = Math.max(54 + 8, yBot - minimo);
+    if (yBot - yTop < minimo) yBot = yTop + minimo;
+  }
   return { yAlto: 1 - (2 * yTop) / H, yBaixo: 1 - (2 * yBot) / H };
+}
+
+/**
+ * Distância, em pixels, da borda de baixo da tela até o topo do mais alto dos elementos presos ao pé (barra, régua),
+ * mais uma folga. Serve para encostar o painel "Resultado" logo acima deles (CSS `--res-b`), em vez de no meio da tela,
+ * onde cobria o vencedor (inspeção 04/12, M1).
+ */
+export function alturaAteTopo(elementos, folga = 12) {
+  let topo = window.innerHeight;
+  for (const el of elementos) {
+    if (!el || el.hidden || el.classList.contains('hidden')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.height > 0 && r.width > 0) topo = Math.min(topo, r.top);
+  }
+  return Math.round(window.innerHeight - topo + folga);
 }
 
 /**

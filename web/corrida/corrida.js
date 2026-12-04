@@ -24,7 +24,7 @@ import { createStage } from '../shared/kit.js';
 import { CreatureView } from '../shared/creature_view.js';
 import { buildWideTrack, flatTerrain, disposeLanes, followLane, followMark } from '../shared/terrain_view.js';
 import { empilharEtiquetas } from '../shared/etiquetas.js';
-import { enquadrar, escolherGrupo, janelaLivre } from '../shared/enquadro.js';
+import { enquadrar, escolherGrupo, janelaLivre, alturaAteTopo } from '../shared/enquadro.js';
 import { SimClient } from '../shared/sim_client.js';
 import { mountNav } from '../shared/nav.js';
 
@@ -425,6 +425,12 @@ function comWorld(r, out) {
   r.group.updateMatrixWorld();
   return r.group.localToWorld(out.copy(r.view.com));
 }
+const _top = new THREE.Vector3();
+/** Altura no MUNDO do ponto mais alto do corpo: a etiqueta se ancora logo acima dele, e não numa altura fixa (M2). */
+function topoWorldY(r, com) {
+  if (!Number.isFinite(r.view.topY)) return com.y + 0.7;
+  return r.group.localToWorld(_top.set(r.view.com.x, r.view.topY, r.view.com.z)).y;
+}
 const etiquetasEvitar = [document.querySelector('.hud'), document.getElementById('board'), document.getElementById('strip'), document.getElementById('bar')];   // as etiquetas se apagam sob o título, o placar e os controles
 function updateTags() {
   const itens = [];
@@ -434,7 +440,7 @@ function updateTags() {
     r.worldX = _w.x; r.worldZ = _w.z;
     if (race.lanes) { followLane(race.lanes, i, _w.z, 0.12); followMark(race.lanes, i, _w.x, _w.z); }   // faixa (até 0,45 m de deriva) e anel sob o bicho
     if (!r.tag) continue;
-    _v.copy(_w); _v.y += 0.95;
+    _v.copy(_w); _v.y = topoWorldY(r, _w) + 0.25;   // etiqueta logo acima do topo do corpo (M2)
     _v.project(stage.camera);
     const vis = _v.z < 1 && Math.abs(_v.x) < 1.15 && Math.abs(_v.y) < 1.15;
     r.tag.style.display = vis ? '' : 'none';
@@ -460,11 +466,20 @@ let janelaCache = { t: -1e9, v: null };     // janela livre da tela, remedida a 
 function janelaDaTela() {
   const agora = performance.now();
   if (!janelaCache.v || agora - janelaCache.t > 350) {
-    janelaCache = { t: agora, v: janelaLivre([document.querySelector('.hud'), $('board')], [$('strip'), $('bar')], stage.height) };
+    const painel = document.querySelector('#overlay .result');
+    // com o painel do resultado na tela, a faixa livre é a de cima, entre o título e o painel; no computador o placar fica no canto e não
+    // entra na conta (ele só ocupa as pontas da tela, e contá-lo esmagava a janela e mandava a câmera para trás do painel; M1)
+    janelaCache = { t: agora, v: janelaLivre(painel && stage.width >= 700 ? [document.querySelector('.hud')] : [document.querySelector('.hud'), $('board')], [$('strip'), $('bar'), painel], stage.height) };
   }
   return janelaCache.v;
 }
-stage.onResize.push(() => { janelaCache.v = null; });
+stage.onResize.push(() => { janelaCache.v = null; posicionarResultado(); });
+/** O painel do resultado fica encostado acima da régua e da barra (e conta como "de baixo" na janela livre): a câmera
+ *  enquadra os bichos entre o placar e o painel, e o líder não fica escondido atrás dele (inspeção 04/12, M1). */
+function posicionarResultado() {
+  $('overlay').style.setProperty('--res-b', alturaAteTopo([$('strip'), $('bar')]) + 'px');
+  janelaCache.v = null;
+}
 function updateCamera(snap = false, dt = 1 / 60) {
   if (race.cam === 'livre' || !race.racers.length) return;
   const posed = race.racers.filter((r) => r.view && r.posed);
@@ -591,6 +606,7 @@ function finishRace() {
     ${sameRace ? 'A coluna "gravada" é a nota da reavaliação na CPU (S2-f, n0): o navegador (WebAssembly) deve reproduzi-la exatamente.' : 'Esta prova NÃO é a da evolução, então não há nota gravada para comparar.'}</div>
     <table><tr><th></th><th>bicho</th><th style="text-align:right">nota (navegador)</th><th style="text-align:right">gravada</th></tr>${rows}</table>
     <div class="actions"><button class="btn" id="r-again">↻ Rever</button><button class="btn" id="r-close">Fechar</button><button class="btn primary" id="r-new">Nova prova</button></div></div>`;
+  posicionarResultado();
   $('r-again').onclick = replay;
   $('r-close').onclick = () => ($('overlay').innerHTML = '');
   $('r-new').onclick = () => { $('overlay').innerHTML = ''; $('picker').classList.remove('hidden'); };
@@ -641,7 +657,7 @@ $('course').value = Number(P.get('pista') ?? 0) > 0 ? 'track' : 'plains';
 if (Number(P.get('pista') ?? 0) > 0) $('seed').value = P.get('pista');
 $('seed').classList.toggle('hidden', $('course').value !== 'track');
 
-window.__corrida = { race, stage };  // para depuração no console
+window.__corrida = { race, stage, snapCamera: () => { for (let k = 0; k < 4; k++) { updateTags(); updateCamera(true); } } };  // para depuração no console (e para os testes de captura: a câmera vai direto ao quadro final)
 
 // ----------------------------------------------------------------------------
 // Início

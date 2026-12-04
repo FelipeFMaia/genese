@@ -174,6 +174,17 @@ export class CreatureView {
     applyStencils(this.sub, col, colAttr.array);
     colAttr.needsUpdate = true;
     this.computeCom(this.raw);
+    this.topY = this.computeTopY(this.raw);
+  }
+
+  /**
+   * Altura (y local) do ponto mais alto do corpo. As telas de prova ancoram a etiqueta do bicho um pouco acima dele:
+   * com uma âncora de altura fixa, a etiqueta de um bicho baixo caía sobre o bicho de trás (inspeção 04/12, M2).
+   */
+  computeTopY(pos) {
+    let top = -Infinity;
+    for (const v of this.header.voxels) for (let c = 0; c < 8; c++) { const y = pos[v[c] * 3 + 1]; if (y > top) top = y; }
+    return top;
   }
 
   dispose() { this.geometry.dispose(); }

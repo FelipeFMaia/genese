@@ -55,6 +55,8 @@ canvas { display: block; }
 /* ---- sobreposição central (preparo, contagem, resultado) ---- */
 #overlay { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 #overlay > .box { pointer-events: auto; }
+/* resultado: encostado acima da régua/barra (--res-b vem de posicionarResultado()), para não cobrir o vencedor (M1) */
+#overlay > .result { align-self: flex-end; margin-bottom: var(--res-b, 90px); }
 .prep { padding: 22px 26px; width: min(500px, 92vw); }
 .prep h3 { margin: 0 0 4px; font-size: 18px; }
 .prep p { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
@@ -92,6 +94,9 @@ canvas { display: block; }
 #picker label.ch .v { font: 400 11px var(--mono); color: var(--muted); }
 #picker .foot { position: sticky; bottom: -14px; margin: 10px -16px -14px; padding: 10px 16px; background: rgba(8,11,20,.95); border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
 
+/* telas baixas: o painel do resultado perde as explicações (sobra mais palco para o vencedor; M1) */
+@media (max-height: 800px) { .result .sub, .result .legenda { display: none; } .result td, .result th { padding: 3px 6px; } .result { padding-top: 16px; padding-bottom: 12px; } }
+
 @media (max-width: 760px) {
   .hud .title { font-size: 20px; }
   .hud .subtitle { display: none; }
@@ -101,9 +106,19 @@ canvas { display: block; }
   #board .row { height: 28px; }
   #board .row .bar { display: none; }
   #board .row .nm { font-size: 12px; }
+  #board .row .nm small { display: none; }   /* a contagem de voxels não cabia e saía cortada (M5) */
   #board .row .d { font-size: 12px; }
   #strip { bottom: 200px; }   /* valor de reserva: a altura certa vem de posicionarRegua() em corrida.js (N5) */
   #bar { gap: 6px; }
+  /* painel do resultado compacto no celular: encostado acima da barra ele precisa ser baixo, ou sobra pouca tela para os bichos (M1) */
+  .result { padding: 12px 12px 10px; }
+  .result h3 { font-size: 18px; }
+  .result .sub, .result .legenda { display: none; }
+  .result table { font-size: 12px; }
+  .result td, .result th { padding: 3px 4px; }
+  .result th { font-size: 9px; letter-spacing: .06em; }
+  .result td:nth-child(2) { white-space: nowrap; }
+  .result .actions { margin-top: 8px; }
 }
 
 #board:empty { display: none; }
