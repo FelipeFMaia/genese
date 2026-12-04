@@ -15,5 +15,6 @@
 .nav a.item:hover { color: var(--text); text-decoration: none; background: rgba(255,255,255,0.05); }
 .nav a.item.on { color: var(--accent); border-color: rgba(124,243,225,0.35); background: rgba(124,243,225,0.07); }
 @media (max-width: 720px) { .nav { padding: 0 6px; gap: 0; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); }   /* a borda direita some em degradê: dica de que o menu rola */
+   .nav::after { content: ""; flex: 0 0 24px; }   /* folga no fim: o último item não fica sob o degradê */
    .nav::-webkit-scrollbar { display: none; } .nav .brand { display: none; } .nav a.item { padding: 6px 7px; font-size: 12px; white-space: nowrap; } }
 

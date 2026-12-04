@@ -24,4 +24,13 @@ export function mountNav(active, root = './') {
   nav.innerHTML = `<a class="brand" href="${root}">GÊNESE</a>` +
     items.map(([k, label, href]) => `<a class="item${k === active ? ' on' : ''}" href="${href}">${label}</a>`).join('');
   document.body.prepend(nav);
+  // No celular a barra rola na horizontal: leva o item da página atual para o meio (antes ele podia ficar cortado na
+  // borda, "Ga" em vez de "Galeria"; inspeção 03/12, N11). Repete quando as fontes chegam (a largura dos itens muda).
+  const centrar = () => {
+    const on = nav.querySelector('.item.on');
+    if (on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = Math.max(0, on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2);
+  };
+  centrar();
+  window.addEventListener('load', centrar);
+  document.fonts?.ready.then(centrar);
 }

@@ -65,16 +65,39 @@ controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.48;
 controls.update();
 /**
- * Enquadra a grade inteira: a distância da câmera cresce até a largura da grade (COLS · SPACING) caber na tela, e o alvo
- * sobe um pouco na tela para os corpos não caírem atrás da barra de botões. Chamada ao mostrar um conjunto e ao redimensionar.
+ * Enquadra a grade inteira: a câmera começa na distância que faz a largura da grade (COLS · SPACING) caber e AFASTA-SE
+ * (×1,05 por passo, até 24 passos) enquanto algum canto da grade, com os rótulos da fileira da frente, cair fora da
+ * área livre da tela: de 16 px até W − 16 px na horizontal e do menu até a barra de botões embaixo (inspeção 03/12,
+ * N4: só a largura entrava na conta, e a última fileira ficava atrás da barra). Chamada ao mostrar um conjunto e ao
+ * redimensionar.
+ * @param {number} rows número de fileiras do conjunto atual
  */
-function frameGrid() {
+function frameGrid(rows) {
   COLS = window.innerWidth < 760 ? 3 : 4;
+  const W = window.innerWidth, H = window.innerHeight;
   const tanH = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
-  const dist = Math.max(11.5, (COLS * SPACING + 1.4) / (2 * tanH));
+  let dist = Math.max(11.5, (COLS * SPACING + 1.4) / (2 * tanH));
   const dir = new THREE.Vector3(4.2, 6.2, 8.6).normalize();
-  controls.target.set(0, 0.4, window.innerWidth < 760 ? 1.8 : 0.9);
-  camera.position.copy(controls.target).addScaledVector(dir, dist);
+  controls.target.set(0, 0.4, W < 760 ? 1.8 : 0.9);
+  // cantos da grade (com os rótulos, que ficam 0,9 m à frente de cada corpo) e as bordas da área livre em pixels
+  const hx = (COLS * SPACING) / 2, zf = ((rows - 1) / 2) * SPACING + 1.0, zb = -((rows - 1) / 2) * SPACING - 0.6;
+  const cantos = [[-hx, 0, zf], [hx, 0, zf], [-hx, BODY_SIZE, zb], [hx, BODY_SIZE, zb], [-hx, BODY_SIZE, zf], [hx, BODY_SIZE, zf]].map((c) => new THREE.Vector3(...c));
+  const barra = document.getElementById('tabs').getBoundingClientRect();
+  const yMax = Math.min(H, barra.top > 0 ? barra.top : H) - 20, yMin = 62;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < 24; i++) {
+    camera.position.copy(controls.target).addScaledVector(dir, dist);
+    camera.lookAt(controls.target);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    const cabe = cantos.every((c) => {
+      v.copy(c).project(camera);
+      const px = ((v.x + 1) / 2) * W, py = ((1 - v.y) / 2) * H;
+      return px >= 16 && px <= W - 16 && py >= yMin && py <= yMax;
+    });
+    if (cabe) break;
+    dist *= 1.05;
+  }
   controls.update();
 }
 window.addEventListener('resize', () => {
@@ -83,6 +106,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   labels.setSize(window.innerWidth, window.innerHeight);
   if (group && COLS !== (window.innerWidth < 760 ? 3 : 4)) show(currentSet, currentIdx);   // mudou de celular para tela larga (ou o contrário)
+  else if (currentSet) frameGrid(Math.ceil(currentSet.bodies.length / COLS));                 // mesmo layout: só reenquadra
 });
 
 const material = new THREE.MeshPhysicalMaterial({
@@ -142,7 +166,7 @@ function buildBody(body) {
 let group = null, currentSet = null, currentIdx = 0;
 function show(set, idx) {
   currentSet = set; currentIdx = idx;
-  frameGrid();
+  frameGrid(Math.ceil(set.bodies.length / (window.innerWidth < 760 ? 3 : 4)));
   if (group) { group.traverse((o) => { if (o.isCSS2DObject) o.element.remove(); if (o.geometry) o.geometry.dispose(); }); scene.remove(group); }
   group = new THREE.Group();
   const rows = Math.ceil(set.bodies.length / COLS);
@@ -154,7 +178,7 @@ function show(set, idx) {
     const el = document.createElement('div');
     el.className = 'label';
     // Rótulo curto (não cobre os vizinhos); os detalhes aparecem na dica (title) e nos dados da galeria.
-    el.innerHTML = `<b>#${i + 1}</b> · ${b.voxels} vox`;
+    el.innerHTML = `<b>#${i + 1}</b><span class="vx"> · ${b.voxels} vox</span>`;   // no celular só o número (os rótulos se sobrepunham)
     el.title = `${b.hidden} nós ocultos · ${b.voxels} voxels · simetria ${b.symmetry.toFixed(2).replace('.', ',')}`;
     const lab = new CSS2DObject(el);
     lab.position.set(cx, -0.05, cz + BODY_SIZE * 0.75);

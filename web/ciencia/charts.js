@@ -47,7 +47,7 @@ export function pontos(p) {
   p.linhas.forEach((ln, i) => {
     const y = top + i * rowH;
     const g = el('g', { class: 'row', style: `--d:${i * 120}ms` }, svg);
-    el('text', { x: X0, y: y + 14, class: 'rlabel' }, g, ln.rotulo);
+    el('text', { x: X0, y: y + 14, class: 'rlabel fixo' }, g, ln.rotulo);   // 'fixo': no celular fica preso à borda esquerda da caixa rolável (ciencia.js)
     const cy = y + 38;
     el('line', { x1: X0, x2: X1, y1: cy, y2: cy, class: 'track' }, g);
     const vals = ln.valores.map((t) => ({ t, v: num(t) }));
@@ -74,10 +74,10 @@ export function pontos(p) {
 
 /** "de → para" por linha. */
 export function halteres(p) {
-  const rowH = 34, top = 24, n = p.linhas.length;
+  const rowH = 46, top = 24, n = p.linhas.length;   // o rótulo da linha fica ACIMA dela (e preso à borda no celular: N12)
   const H = top + n * rowH + 28;
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', 'data-anim': '1', role: 'img', 'aria-label': p.titulo });
-  const labW = 176;
+  const labW = 70;   // folga à esquerda do eixo (só para o valor "de" à esquerda do primeiro ponto)
   const lo = p.dominio[0], hi = p.dominio[1];
   const sx = (v) => labW + ((v - lo) / (hi - lo)) * (X1 - labW - 40);
   const decimals = p.passo < 1 ? 1 : 0;
@@ -91,9 +91,9 @@ export function halteres(p) {
   el('circle', { cx: X1 - 110, cy: 8, r: 5, fill: '#7cf3e1' }, svg);
   el('text', { x: X1 - 100, y: 12, class: 'mval', fill: '#7cf3e1' }, svg, p.para_rotulo);
   p.linhas.forEach((ln, i) => {
-    const y = top + i * rowH + rowH / 2;
+    const y = top + i * rowH + rowH * 0.68;
     const g = el('g', { class: 'row', style: `--d:${i * 110}ms` }, svg);
-    el('text', { x: 0, y: y + 4, class: 'rlabel' }, g, ln.rotulo);
+    el('text', { x: X0, y: y - 15, class: 'rlabel small fixo' }, g, ln.rotulo);
     const a = sx(num(ln.de)), b = sx(num(ln.para));
     el('line', { x1: a, x2: b, y1: y, y2: y, stroke: '#7cf3e1', 'stroke-width': 3, class: 'bar-grow', 'stroke-linecap': 'round' }, g);
     el('circle', { cx: a, cy: y, r: 6, fill: '#8aa4ff', class: 'dot' }, g);

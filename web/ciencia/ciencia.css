@@ -81,3 +81,6 @@ svg.chart[data-anim].in .bar-grow { opacity: 1; }
 .rodape { padding: 10px clamp(20px, 6vw, 96px) 60px; max-width: 1280px; margin: 0 auto; font-size: 12px; color: #5d6684; line-height: 1.7; }
 
 .dest .v.long { font-size: clamp(20px, 2.2vw, 27px); line-height: 1.4; padding: 4px 0 2px; }
+
+/* rótulo preso à borda da caixa rolável: contorno escuro para ler por cima dos pontos */
+svg.chart .rlabel.fixo { paint-order: stroke; stroke: #0d1220; stroke-width: 4px; stroke-linejoin: round; }

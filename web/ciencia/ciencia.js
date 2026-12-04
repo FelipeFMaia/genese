@@ -94,5 +94,19 @@ function secao(s) {
     if (e.isIntersecting) document.querySelectorAll('.toc a').forEach((a) => a.classList.toggle('on', a.dataset.id === e.target.id));
   }), { rootMargin: '-30% 0px -60% 0px' });
   document.querySelectorAll('section.sec').forEach((s) => so.observe(s));
+  // No celular os gráficos são mais largos que a caixa e abriam rolados para a ESQUERDA (só a coluna de rótulos à vista, o
+  // dado principal fora; inspeção 03/12, N12): abre no meio, onde há rótulo e dado. Repete no resize (rotação do aparelho).
+  const centrarGraficos = () => document.querySelectorAll('.chartbox').forEach((b) => { if (b._fixar && b.scrollWidth > b.clientWidth) b.scrollLeft = (b.scrollWidth - b.clientWidth) / 2; else b.scrollLeft = 0;   /* gráficos de barras (rótulo ao lado da barra) abrem na esquerda */ b._fixar?.(); });
+  // Os rótulos de linha ('fixo') ficam presos à borda esquerda da caixa enquanto ela rola: o leitor vê o dado e sabe de quem é.
+  document.querySelectorAll('.chartbox').forEach((b) => {
+    const svg = b.querySelector('svg'), rot = [...b.querySelectorAll('.fixo')];
+    if (!rot.length) return;
+    const fixar = () => { const k = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width; const dx = b.scrollLeft / k; rot.forEach((t) => t.setAttribute('transform', dx > 0 ? `translate(${dx},0)` : '')); };
+    b.addEventListener('scroll', fixar, { passive: true });
+    b._fixar = fixar;
+  });
+  centrarGraficos();
+  let larguraAnterior = window.innerWidth;
+  window.addEventListener('resize', () => { if (window.innerWidth !== larguraAnterior) { larguraAnterior = window.innerWidth; centrarGraficos(); } });   // a barra de endereço do celular muda só a altura
   window.__cienciaPronta = true;
 })();
