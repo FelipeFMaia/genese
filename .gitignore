@@ -4,6 +4,15 @@ build-*/
 # Dados gerados (replays grandes; regenerar com ./build/genese-replay --world all)
 web/viewer/data/*.json
 !web/viewer/data/index.json
+# Replays curados (o recordista, a lagarta e o quadrúpede; ~13 MB), versionados para o site publicado funcionar:
+!web/viewer/data/curados.json
+!web/viewer/data/LG_lim_s17_g000.json
+!web/viewer/data/LG_lim_s17_g300.json
+!web/viewer/data/LG_lim_s17_g500.json
+!web/viewer/data/LG_lim_s17_g1000.json
+!web/viewer/data/LG_lim_s17_g1499.json
+!web/viewer/data/lagarta_plains.json
+!web/viewer/data/quadrupede_plains.json
 # Editor / sistema
 .vscode/
 *.swp

@@ -506,7 +506,14 @@ function startLive(base) {
 }
 
 async function init() {
-  const list = await (await fetch('data/index.json')).json();
+  // Duas listas: `curados.json` (VERSIONADO: o recordista, a lagarta e o quadrúpede; é o que o site publicado tem) e
+  // `index.json` (gerado por genese-replay no disco de quem rodou: milhares de replays de rodadas, não versionados).
+  // O menu mostra os curados primeiro e, depois, o que mais houver no disco local. Antes só havia o index.json, e no
+  // site publicado a página abria vazia (inspeção 03/12, N3).
+  const lerLista = async (url) => { try { const r = await fetch(url); return r.ok ? await r.json() : []; } catch { return []; } };
+  const curados = await lerLista('data/curados.json');
+  const local = await lerLista('data/index.json');
+  const list = [...curados, ...local.filter((f) => !curados.includes(f))];
   // Agrupa o menu por origem: feitas à mão, linhagens do AG (<corrida>_gNNN) e zoológicos (<zoo>_cXX_YY).
   const groups = new Map();
   const groupOf = (label) => { if (!groups.has(label)) groups.set(label, []); return groups.get(label); };
@@ -532,9 +539,11 @@ async function init() {
     }
     ui.pick.appendChild(og);
   }
-  // Padrão: o ÚLTIMO replay da primeira linhagem (o recordista), e não a geração 0 (um bloco de 1,4 m, fraca como 1ª impressão).
+  // Padrão: o recordista (a última geração da linhagem curada, 36,17 m em 20 s), e não a geração 0 (um bloco de 1,4 m,
+  // fraca como 1ª impressão). Sem curados (pasta antiga), cai no último da primeira linhagem do índice.
   const lin = list.filter((f) => /_g\d+\.json$/.test(f)).filter((f, _, a) => f.replace(/_g\d+\.json$/, '') === a[0].replace(/_g\d+\.json$/, ''));
-  const first = params.get('r') ?? (lin.length ? lin[lin.length - 1] : list[0]);
+  const PADRAO = 'LG_lim_s17_g1499.json';   // o recordista, versionado em data/curados.json
+  const first = params.get('r') ?? (list.includes(PADRAO) ? PADRAO : lin.length ? lin[lin.length - 1] : list[0]);
   ui.pick.value = first;
   if (params.has('t')) playing = false;
   // Os replays de rodadas são grandes e NÃO vão para o git nem para o site publicado (só o index.json): sem o arquivo,

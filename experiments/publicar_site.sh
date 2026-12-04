@@ -27,7 +27,9 @@ fi
 # `git archive HEAD web` = exatamente os arquivos de `git ls-files web` do commit HEAD, sem os replays locais ignorados.
 git archive --format=tar HEAD web | tar -x -C "$DEST" --strip-components=1
 # O viewer lista em viewer/data/index.json os replays do disco de quem gerou; no site publicado só valem os que foram
-# copiados (os replays grandes não são versionados). Filtra a lista para os que existem (vazia, o viewer avisa em vez de quebrar).
+# copiados (os replays de rodadas não são versionados). Filtra a lista para os que existem (vazia, o viewer avisa em vez de
+# quebrar). Os replays CURADOS (o recordista, a lagarta e o quadrúpede, ~13 MB; viewer/data/curados.json) SÃO versionados
+# (exceções no .gitignore) e vão para a dist/ pelo `git archive`: é o que a página Replays mostra no site publicado.
 python3 - "$DEST/viewer/data" <<'PY'
 import json, os, sys
 d = sys.argv[1]
