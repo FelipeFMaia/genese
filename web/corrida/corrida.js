@@ -22,8 +22,9 @@
 import * as THREE from 'three';
 import { createStage } from '../shared/kit.js';
 import { CreatureView } from '../shared/creature_view.js';
-import { buildWideTrack, flatTerrain, disposeLanes, followLane } from '../shared/terrain_view.js';
+import { buildWideTrack, flatTerrain, disposeLanes, followLane, followMark } from '../shared/terrain_view.js';
 import { empilharEtiquetas } from '../shared/etiquetas.js';
+import { enquadrar, escolherGrupo, janelaLivre } from '../shared/enquadro.js';
 import { SimClient } from '../shared/sim_client.js';
 import { mountNav } from '../shared/nav.js';
 
@@ -214,7 +215,7 @@ function buildLaneSet(terrain) {
   race.terrain = terrain;
   const track = race.mode === 'track';
   race.lanes = buildWideTrack(terrain, race.racers.length, {
-    stripeWidth: LANE_WIDTH - 0.2, spacing: LANE_SPACING, topMat, sideMat, bottom: -1.0, flat: !track, colors: race.racers.map((r) => r.color),
+    stripeWidth: 0.75, spacing: LANE_SPACING, topMat, sideMat, bottom: -1.0, flat: !track, colors: race.racers.map((r) => r.color),
   });
   stage.scene.add(race.lanes.group);
   stage.ground.material = track ? darkMat : topMat;
@@ -371,7 +372,7 @@ function buildStrip() {
 function makeTag(r) {
   const t = document.createElement('div');
   t.className = 'tag'; t.style.setProperty('--c', r.color);
-  t.innerHTML = `<b>${r.i + 1}</b>${shortName(r.c)}`;
+  t.innerHTML = `<b></b>${shortName(r.c)}`;
   $('tags').appendChild(t);
   r.tag = t;
 }
@@ -424,13 +425,14 @@ function comWorld(r, out) {
   r.group.updateMatrixWorld();
   return r.group.localToWorld(out.copy(r.view.com));
 }
+const etiquetasEvitar = [document.querySelector('.hud'), document.getElementById('board'), document.getElementById('strip'), document.getElementById('bar')];   // as etiquetas se apagam sob o título, o placar e os controles
 function updateTags() {
   const itens = [];
   for (const [i, r] of race.racers.entries()) {
     if (!r.view || !r.posed) continue;
     comWorld(r, _w);
     r.worldX = _w.x; r.worldZ = _w.z;
-    if (race.lanes) followLane(race.lanes, i, _w.z, 0.12);   // a faixa da raia acompanha a deriva lateral do bicho no mundo
+    if (race.lanes) { followLane(race.lanes, i, _w.z, 0.12); followMark(race.lanes, i, _w.x, _w.z); }   // faixa (até 0,45 m de deriva) e anel sob o bicho
     if (!r.tag) continue;
     _v.copy(_w); _v.y += 0.95;
     _v.project(stage.camera);
@@ -438,30 +440,49 @@ function updateTags() {
     r.tag.style.display = vis ? '' : 'none';
     if (vis) {
       const dq = r.dqAt !== null && race.t >= r.dqAt - 1e-6;
-      r.tag.innerHTML = `<b>${r.i + 1}</b>${shortName(r.c)} ${dq ? '· fora' : `· ${fmt(r.dist, 1)} m`}`;
+      r.tag.innerHTML = `<b></b>${shortName(r.c)} ${dq ? '· fora' : `· ${fmt(r.dist, 1)} m`}`;
       itens.push({ el: r.tag, x: ((_v.x + 1) / 2) * stage.width, y: ((1 - _v.y) / 2) * stage.height });
     }
   }
-  empilharEtiquetas(itens);
+  empilharEtiquetas(itens, { largura: stage.width, evitar: etiquetasEvitar });
 }
 
 // ----------------------------------------------------------------------------
-// Câmera: "bando" enquadra todos (ou o líder, se o bando abrir demais); "líder" segue só o primeiro; "livre" não mexe
+// Câmera: "bando" enquadra todos (ou só os N primeiros, até o líder, se o bando abrir demais); "líder" segue só o
+// primeiro; "livre" não mexe. O enquadramento (shared/enquadro.js) mede a caixa dos bichos em x E z no espaço da
+// câmera e desconta o título, o placar, a régua e a barra de controles. Inspeção 03/12, N2: (a) desclassificados não
+// contam; (b) o z de cada bicho é LIMITADO à faixa das raias (± 2,5 m) para o alvo da câmera: na pista a nota é |dx|, e
+// um campeão da planície que sai andando de lado (z = −34 m) puxava o z médio para um campo vazio, com o líder fora do quadro.
 // ----------------------------------------------------------------------------
 const _t = new THREE.Vector3(), _d = new THREE.Vector3();
+const grupoCam = { n: Infinity };           // quantos bichos a câmera está enquadrando (histerese)
+let janelaCache = { t: -1e9, v: null };     // janela livre da tela, remedida a cada ~0,35 s
+function janelaDaTela() {
+  const agora = performance.now();
+  if (!janelaCache.v || agora - janelaCache.t > 350) {
+    janelaCache = { t: agora, v: janelaLivre([document.querySelector('.hud'), $('board')], [$('strip'), $('bar')], stage.height) };
+  }
+  return janelaCache.v;
+}
+stage.onResize.push(() => { janelaCache.v = null; });
 function updateCamera(snap = false, dt = 1 / 60) {
   if (race.cam === 'livre' || !race.racers.length) return;
-  const xs = race.racers.filter((r) => r.view && r.posed).map((r) => r.worldX ?? 0);
-  if (!xs.length) return;
-  const leader = [...race.racers].sort((a, b) => rankKey(b) - rankKey(a))[0];
-  const minX = Math.min(...xs), maxX = Math.max(...xs), span = maxX - minX;
-  const follow = race.cam === 'lider' || span > 26;
-  const cx = follow ? leader.worldX ?? 0 : (minX + maxX) / 2;
-  const laneDepth = (race.racers.length - 1) * LANE_SPACING;
-  const zs = race.racers.filter((r) => r.view && r.posed).map((r) => r.worldZ ?? 0);
-  const meanZ = zs.reduce((a, b) => a + b, 0) / Math.max(zs.length, 1);
-  const wantDist = race.cam === 'lider' ? 6 + laneDepth * 1.0 : Math.min(40, 6 + laneDepth * 0.95 + Math.min(span, 26) * 0.6);
-  _t.set(cx, 0.4, meanZ + laneDepth * 0.14);   // um pouco para perto da câmera: as raias da frente não somem atrás da barra de controles
+  const posed = race.racers.filter((r) => r.view && r.posed);
+  if (!posed.length) return;
+  const vivos = posed.filter((r) => !(r.dqAt !== null && race.t >= r.dqAt - 1e-6));
+  const grupo = (vivos.length ? vivos : posed).sort((a, b) => rankKey(b) - rankKey(a));
+  const zs = race.lanes?.zs ?? [0];
+  const zMin = Math.min(...zs) - 2.5, zMax = Math.max(...zs) + 2.5;
+  const ranque = grupo.map((r) => ({ x: r.worldX ?? 0, z: Math.max(zMin, Math.min(zMax, r.worldZ ?? 0)) }));
+  const narrow = stage.width < 700;
+  const janela = janelaDaTela();
+  const op = { piso: narrow ? 8 : 6.5, folgaX: narrow ? 0.9 : 0.8, seguroX: narrow ? 0.9 : 0.86 };
+  const alvoCam = stage.controls.target;
+  const calc = (g) => enquadrar(stage.camera, alvoCam, g, janela, op);
+  // modo "líder": só o primeiro; "bando": o maior grupo que cabe (todos, os 2 primeiros ou o líder)
+  const fr = race.cam === 'lider' ? { ...calc(ranque.slice(0, 1)), n: 1 } : escolherGrupo(ranque, calc, narrow ? 26 : 40, grupoCam);
+  const wantDist = fr.dist;
+  _t.set(fr.x, 0.4, fr.z);
   const k = snap ? 1 : 1 - Math.exp(-dt * 3.5);   // suavização exponencial: o mesmo ritmo em qualquer taxa de quadros
   const delta = _t.sub(stage.controls.target).multiplyScalar(k);
   stage.controls.target.add(delta);
@@ -588,7 +609,12 @@ function syncBar() {
   const live = race.state === 'run' || race.state === 'done';
   $('b-play').disabled = !live;
   $('b-replay').disabled = !live;
+  $('b-play').classList.toggle('hidden', race.state === 'done');   // no fim, "Rever" já repete a prova: dois botões iguais confundiam (N8)
 }
+/** A régua de posição fica logo acima da barra de controles, qualquer que seja a altura dela (no celular a barra tem 3 linhas e cobria a régua; N5). */
+function posicionarRegua() { $('strip').style.bottom = `${$('bar').offsetHeight + 18 + 10}px`; }
+new ResizeObserver(posicionarRegua).observe($('bar'));
+posicionarRegua();
 /** Rótulo do botão de pausa: "Pausar" correndo, "Tocar" parado, "Rever" depois do fim. */
 function setPlayLabel() {
   $('b-play').textContent = race.state === 'done' ? '▶︎ Tocar' : race.playing ? '❚❚ Pausar' : '▶︎ Tocar';

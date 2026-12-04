@@ -91,6 +91,9 @@ export function buildLanes(terrain, lanes, { laneWidth = 2.0, spacing = 2.4, top
   return { group, zs, x0: proto.x0, x1: proto.x1 };
 }
 
+/** Quanto a faixa pintada de uma raia pode se afastar do centro dela para seguir o bicho (m). */
+const DERIVA_MAX = 0.45;
+
 /**
  * Faz a raia i acompanhar o bicho de lado (eixo z). O relevo da física só depende de x (H(x)): o chão simulado é
  * infinito em z, e a raia desenhada, não (3,2 m de largura). Um bicho que deriva de lado (a nota da pista só conta
@@ -104,7 +107,13 @@ export function buildLanes(terrain, lanes, { laneWidth = 2.0, spacing = 2.4, top
 export function followLane(set, i, z, k = 1) {
   if (set?.stripes) {
     const s = set.stripes[i];
-    if (s) s.position.z += (z - s.position.z) * k;
+    // A faixa só acompanha o bicho até DERIVA_MAX m do centro da raia (inspeção 03/12, N7: sem limite, as faixas dos
+    // vizinhos se cruzavam e a cor da raia deixava de identificar o dono). Quem marca a posição exata do bicho é o
+    // anel no chão sob ele (`followMark`), que nunca sai de baixo dele.
+    if (s) {
+      const alvo = Math.max(set.zs[i] - DERIVA_MAX, Math.min(set.zs[i] + DERIVA_MAX, z));
+      s.position.z += (alvo - s.position.z) * k;
+    }
     return;
   }
   const lane = set?.group?.children?.[i];
@@ -123,7 +132,7 @@ export function followLane(set, i, z, k = 1) {
  *
  * `flat` = planície: não desenha laje nenhuma (o chão do palco, `stage.ground`, já é a grade contínua) e as faixas
  * são retas.
- * @returns {{group: THREE.Group, zs: number[], stripes: THREE.Object3D[], x0: number, x1: number}}
+ * @returns {{group: THREE.Group, zs: number[], stripes: THREE.Object3D[], marks: THREE.Group[], x0: number, x1: number}}
  */
 export function buildWideTrack(terrain, lanes, { stripeWidth = 1.1, spacing = 1.75, topMat, sideMat, bottom = BOTTOM, colors = [], flat = false, halfWidth = 40 } = {}) {
   const group = new THREE.Group();
@@ -173,6 +182,20 @@ export function buildWideTrack(terrain, lanes, { stripeWidth = 1.1, spacing = 1.
     group.add(m);
     stripes.push(m);
   }
+  // Marca de cada bicho: um anel (e um disco translúcido) na cor da raia, no chão, sob o centro de massa. É o que liga o
+  // bicho à etiqueta e ao placar mesmo quando ele sai da faixa ou passa por cima de outra (inspeção 03/12, N7).
+  const marks = [];
+  const ringGeo = new THREE.RingGeometry(0.5, 0.62, 48), discGeo = new THREE.CircleGeometry(0.5, 48);
+  for (let i = 0; i < lanes; i++) {
+    const cor = colors[i] ?? '#7cf3e1';
+    const mark = new THREE.Group();
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: cor, transparent: true, opacity: 0.7, depthWrite: false }));
+    const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: cor, transparent: true, opacity: 0.14, depthWrite: false }));
+    for (const m of [ring, disc]) { m.rotation.x = -Math.PI / 2; m.renderOrder = 3; mark.add(m); }
+    mark.visible = false;     // aparece quando o bicho tem posição (followMark)
+    group.add(mark);
+    marks.push(mark);
+  }
   // Linha de largada: UMA só, atravessando todas as raias (as pistas espelhadas largam em x = 0), discreta.
   const span = Math.max(lanes * spacing + 8, 14);
   const start = new THREE.Mesh(new THREE.PlaneGeometry(0.05, span), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.3, depthWrite: false }));
@@ -180,7 +203,25 @@ export function buildWideTrack(terrain, lanes, { stripeWidth = 1.1, spacing = 1.
   start.position.set(0, 0.006, 0);
   start.renderOrder = 2;
   group.add(start);
-  return { group, zs, stripes, x0, x1, wide: true };
+  return { group, zs, stripes, marks, x0, x1, wide: true, height: terrain.height, cell, flat };
+}
+
+/**
+ * Põe o anel do bicho i no chão sob o centro de massa (x, z do MUNDO), na altura do relevo naquele x (some sobre um
+ * buraco). Sem suavização: o anel tem de ficar exatamente sob o bicho.
+ */
+export function followMark(set, i, x, z) {
+  const m = set?.marks?.[i];
+  if (!m) return;
+  let y = 0;
+  if (!set.flat) {
+    const idx = Math.floor((x - set.x0) / set.cell);
+    const h = set.height[Math.max(0, Math.min(set.height.length - 1, idx))];
+    if (!(h > -0.5)) { m.visible = false; return; }
+    y = h;
+  }
+  m.visible = true;
+  m.position.set(x, y + 0.008, z);
 }
 
 /** Libera as geometrias de um conjunto de raias. */

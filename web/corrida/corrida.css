@@ -48,7 +48,8 @@ canvas { display: block; }
 #tags { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
 .tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); font: 600 11px var(--mono); white-space: nowrap; padding: 3px 8px;
   border-radius: 8px; background: rgba(5,7,13,0.72); border: 1px solid var(--c); color: var(--text); will-change: transform; }
-.tag b { color: var(--c); font-weight: 700; margin-right: 6px; }
+/* bolinha na cor da raia (e do anel no chão): o número da raia lia-se como colocação, inspeção 03/12, N10 */
+.tag b { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); margin-right: 7px; vertical-align: 0; }
 .tag.dq { opacity: .55; }
 
 /* ---- sobreposição central (preparo, contagem, resultado) ---- */
@@ -101,7 +102,7 @@ canvas { display: block; }
   #board .row .bar { display: none; }
   #board .row .nm { font-size: 12px; }
   #board .row .d { font-size: 12px; }
-  #strip { bottom: 168px; }
+  #strip { bottom: 200px; }   /* valor de reserva: a altura certa vem de posicionarRegua() em corrida.js (N5) */
   #bar { gap: 6px; }
 }
 
