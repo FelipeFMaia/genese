@@ -158,7 +158,7 @@ function buildCards() {
     const fin = i === data.recordistas.length - 1;
     el.className = 'card' + (fin ? ' final' : '');
     el.dataset.rec = i;
-    el.innerHTML = `<div class="im"><div class="sp"></div></div><div class="tx"><b>${fmt(r.nota_evolucao, 1)} m${fin ? ' ★' : ''}</b><span>g ${fmtInt(r.geracao)} · ${r.voxels} vox</span></div>`;
+    el.innerHTML = `<div class="im"><div class="sp"></div></div><div class="tx"><b>${fmt(r.nota_evolucao, 1)} m${fin ? ' ★' : ''}</b><span>g ${fmtInt(r.geracao)}<br>${r.voxels} vox</span></div>`;
     el.onclick = () => { stopStory(); load(i); };
     box.appendChild(el);
   });

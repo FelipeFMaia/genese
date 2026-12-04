@@ -20,7 +20,7 @@ body { background: radial-gradient(ellipse at 50% -10%, #0c1430, #05070d 55%) fi
 .toc a { color: var(--muted); padding: 6px 10px; border-left: 2px solid var(--line); line-height: 1.35; }
 .toc a:hover { color: var(--text); text-decoration: none; }
 .toc a.on { color: var(--accent); border-left-color: var(--accent); }
-@media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .toc { display: none; } }
+@media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } .toc { display: none; } }   /* minmax(0, …): a coluna não cresce com a largura mínima dos gráficos */
 
 section.sec { margin: 0 0 56px; scroll-margin-top: 64px; }
 section.sec > h2 { font-size: clamp(22px, 2.6vw, 30px); letter-spacing: -0.02em; margin: 0 0 10px; }
@@ -32,7 +32,7 @@ section.sec > .lead { color: #b4bcd4; font-size: 14.5px; line-height: 1.65; marg
 .subtitulo { font-size: 17px; margin: 30px 0 4px; }
 .sublead { color: #b4bcd4; font-size: 14px; line-height: 1.6; margin: 0 0 14px; max-width: 760px; }
 
-.paineis { display: grid; gap: 16px; }
+.paineis { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 /* (os gráficos têm texto de 11 a 13 px num viewBox de 720: em colunas estreitas ficariam ilegíveis; por isso uma coluna só) */
 .panel { margin: 0; padding: 18px 20px 14px; }
 .ph { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
@@ -48,6 +48,11 @@ section.sec > .lead { color: #b4bcd4; font-size: 14.5px; line-height: 1.65; marg
 
 /* ---- gráficos ---- */
 svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.paineis > *, .panel { min-width: 0; }
+.chartbox { max-width: 100%; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; padding: 6px 0 2px; }
+.dica-rolagem { display: none; font-size: 10.5px; color: var(--muted); text-align: right; margin: -2px 0 4px; }
+/* celular: o gráfico não encolhe abaixo de 640 px de largura (texto de ~10 px em vez de ~5 px); a caixa rola (I10) */
+@media (max-width: 640px) { svg.chart { min-width: 640px; } .dica-rolagem { display: block; } }
 svg.chart .grid { stroke: rgba(255,255,255,0.07); stroke-width: 1; }
 svg.chart .axis { stroke: rgba(255,255,255,0.28); stroke-width: 1; }
 svg.chart .track { stroke: rgba(255,255,255,0.10); stroke-width: 2; stroke-linecap: round; }

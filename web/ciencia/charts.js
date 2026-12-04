@@ -53,7 +53,7 @@ export function pontos(p) {
     const vals = ln.valores.map((t) => ({ t, v: num(t) }));
     // Desloca verticalmente os pontos muito próximos, para não esconderem uns aos outros.
     const order = [...vals].sort((a, b) => a.v - b.v);
-    const OFFS = [0, -9, 9, -18, 18, -27];   // até 6 pontos empilhados (valores iguais ou muito próximos)
+    const OFFS = [0, 9, -9, 18, -18, 27];   // até 6 pontos empilhados (valores iguais ou muito próximos); descem primeiro: não encostam no rótulo da mediana acima
     order.forEach((d, k) => {
       // quantos pontos anteriores estão a menos de 12 px: cada um desloca este um degrau na vertical
       d.row = order.slice(0, k).filter((q) => sx(d.v) - sx(q.v) < 12).length % OFFS.length;

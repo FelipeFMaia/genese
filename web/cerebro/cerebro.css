@@ -38,7 +38,7 @@ canvas { display: block; }
   .hud .title { font-size: 20px; }
   .hud .subtitle { display: none; }
   .hud .kicker { display: none; }
-  #painel { right: 8px; left: 8px; top: 92px; width: auto; padding: 8px 10px; }
+  #painel { right: 8px; left: 8px; top: 122px; width: auto; padding: 8px 10px; }
   #painel canvas#vis { height: 62px; }
   #painel canvas#spd { height: 44px; }
   #painel .leg { display: none; }

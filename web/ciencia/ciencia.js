@@ -1,11 +1,11 @@
 // =============================================================================
-// ciencia.js — Monta a página Ciência a partir de data/ciencia.json (e, se existir, data/ciencia_terreno.json)
+// ciencia.js — Monta a página Ciência a partir de data/ciencia.json
 // -----------------------------------------------------------------------------
 // A página não tem nenhum número escrito aqui: tudo vem do JSON (cópias dos relatórios em docs/, verificadas por
 // analysis/verificar_ciencia.py). Este arquivo só transforma o JSON em HTML e gráficos SVG (charts.js), liga o
 // índice lateral e anima os gráficos quando entram na tela.
-// Resultado do terreno: se data/ciencia_terreno.json existir, as seções dele (mesmo formato, com `id`) SUBSTITUEM as
-// de mesmo id (a seção "terreno" do ciencia.json é um relato do piloto) ou são acrescentadas ao fim.
+// (Havia uma busca opcional por data/ciencia_terreno.json, para o resultado da campanha do terreno entrar sem código novo.
+// A campanha terminou e os resultados já estão em ciencia.json; a busca só gerava um 404 no console e foi removida.)
 // =============================================================================
 import { mountNav } from '../shared/nav.js';
 import { CHARTS } from './charts.js';
@@ -14,15 +14,10 @@ mountNav('ciencia', '../');
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-async function getJSON(url, required) {
-  try {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(r.status);
-    return await r.json();
-  } catch (e) {
-    if (required) throw e;
-    return null;  // o arquivo do terreno é opcional
-  }
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return await r.json();
 }
 
 function fonte(f) { return `Fonte: docs/${f.doc}${f.secao ? ' ' + (f.secao.startsWith('§') ? f.secao : '(' + f.secao + ')') : ''}`; }
@@ -32,7 +27,13 @@ function painel(p) {
   fig.className = 'panel glass';
   fig.innerHTML = `<div class="ph"><h4>${esc(p.titulo)}</h4>${p.rotulo_teste ? `<span class="tag">${esc(p.rotulo_teste)}</span>` : ''}</div>` +
     (p.descricao ? `<p class="desc">${esc(p.descricao)}</p>` : '');
-  fig.appendChild(CHARTS[p.tipo](p));
+  // O SVG vai numa caixa rolável: no celular ele tem largura mínima (ver ciencia.css) para o texto continuar legível, em vez de
+  // encolher junto com o viewBox de 720 (texto de ~5 px); a caixa rola na horizontal.
+  const box = document.createElement('div');
+  box.className = 'chartbox';
+  box.appendChild(CHARTS[p.tipo](p));
+  fig.appendChild(box);
+  fig.insertAdjacentHTML('beforeend', '<div class="dica-rolagem">deslize o gráfico para os lados →</div>');
   if (p.estatistica) fig.insertAdjacentHTML('beforeend', `<div class="stat">${esc(p.estatistica)}</div>`);
   fig.insertAdjacentHTML('beforeend', `<div class="src">${esc(fonte(p.fonte))}</div>`);
   return fig;
@@ -61,20 +62,12 @@ function secao(s) {
     sec.appendChild(box);
   }
   if (s.leitura) sec.insertAdjacentHTML('beforeend', `<div class="leitura"><b>Leitura.</b> ${esc(s.leitura)}${s.fonte_leitura ? `<div class="src">${esc(fonte(s.fonte_leitura))}</div>` : ''}</div>`);
-  if (s.placeholder && !s._substituida) sec.insertAdjacentHTML('beforeend', `<div class="espera">Resultado da campanha ainda não publicado: assim que existir <code>${esc(s.placeholder)}</code>, ele substitui esta seção, sem mudar o código da página.</div>`);
   return sec;
 }
 
 (async function init() {
-  const dados = await getJSON('../data/ciencia.json', true);
-  const terreno = await getJSON('../data/ciencia_terreno.json', false);
-  let secoes = dados.secoes;
-  if (terreno) {
-    for (const t of terreno.secoes) {
-      const i = secoes.findIndex((s) => s.id === t.id);
-      if (i >= 0) secoes[i] = { ...t, _substituida: true }; else secoes.push({ ...t, _substituida: true });
-    }
-  }
+  const dados = await getJSON('../data/ciencia.json');
+  const secoes = dados.secoes;
 
   // Destaques
   $('destaques').innerHTML = dados.destaques.map((h) => `<div class="dest glass"><div class="v${h.valor.length > 8 ? ' long' : ''}">${esc(h.valor)}<small>${esc(h.unidade)}</small></div>` +
