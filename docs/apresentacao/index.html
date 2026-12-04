@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gênese: guia da apresentação</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --tinta: #1b1b1a;
+    --tinta-2: #52514e;
+    --tinta-3: #7a7974;
+    --fundo-caixa: #f4f3ef;
+    --regra: #dcdad3;
+    --acento: #1c7f6e;
+    --acento-claro: #e4f2ee;
+    --ambar: #9a6600;
+  }
+  @page { size: A4; margin: 14mm 19mm 15mm 19mm; }
+  body {
+    margin: 0; color: var(--tinta);
+    font-family: "Source Serif 4", "Liberation Serif", "DejaVu Serif", serif;
+    font-size: 10pt; line-height: 1.42;
+    hyphens: auto; -webkit-hyphens: auto;
+    text-rendering: optimizeLegibility;
+  }
+  p { margin: 0 0 0.58em 0; text-align: justify; orphans: 3; widows: 3; }
+  h1, h2, h3, .sans, table, figcaption { font-family: "Inter", "Roboto", "Liberation Sans", sans-serif; }
+  h2 {
+    font-size: 15.5pt; font-weight: 700; letter-spacing: -0.01em;
+    margin: 1.35em 0 0.4em 0; line-height: 1.2; break-after: avoid;
+  }
+  h2 .num { color: var(--acento); margin-right: 0.35em; }
+  h3 { font-size: 10.9pt; font-weight: 600; margin: 1.0em 0 0.25em 0; break-after: avoid; }
+  h3 .num { color: var(--acento); margin-right: 0.3em; font-weight: 700; }
+  .quebra { break-before: page; }
+  strong { font-weight: 600; }
+  a { color: inherit; text-decoration: none; }
+
+  .topo .sobre { font-family: Inter, sans-serif; font-size: 8pt; letter-spacing: 0.15em; text-transform: uppercase; color: var(--tinta-3); }
+  .topo h1 { font-size: 34pt; margin: 2mm 0 0 0; letter-spacing: -0.03em; line-height: 1; }
+  .topo .sub { font-size: 13pt; color: var(--tinta-2); margin: 2.5mm 0 4mm 0; line-height: 1.35; }
+  .link-site { font-family: Inter, sans-serif; font-weight: 600; color: var(--ambar); background: #fff3d6; padding: 0 1.4mm; border-radius: 2px; white-space: nowrap; }
+
+  figure { margin: 0.8em 0 1em 0; break-inside: avoid; }
+  figure img { width: 100%; display: block; border-radius: 4px; }
+  figcaption { font-size: 8.4pt; line-height: 1.42; color: var(--tinta-2); margin-top: 2mm; text-align: left; }
+  figcaption b { color: var(--tinta); font-weight: 600; }
+  .par { display: flex; gap: 3mm; align-items: flex-start; }
+  .par img { height: 50mm; width: auto; object-fit: cover; }
+
+  .caixa {
+    background: var(--fundo-caixa); border-left: 3px solid var(--acento);
+    padding: 3mm 4.5mm 1.6mm 4.5mm; margin: 0.9em 0; break-inside: avoid; font-size: 10pt;
+  }
+  .caixa .tit { font-family: Inter, sans-serif; font-weight: 600; font-size: 8.6pt; letter-spacing: 0.06em; text-transform: uppercase; color: var(--acento); margin-bottom: 1.2mm; }
+  .caixa p { text-align: left; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 8.4pt; line-height: 1.34; margin: 0.5em 0 0.4em 0; }
+  tr { break-inside: avoid; }
+  th, td { padding: 1.3mm 1.8mm; text-align: left; vertical-align: top; border-bottom: 1px solid var(--regra); }
+  thead th { font-weight: 600; color: var(--tinta-2); border-bottom: 1.5px solid var(--tinta-2); hyphens: manual; }
+  td.n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .nota-tab { font-family: Inter, sans-serif; font-size: 8pt; color: var(--tinta-3); margin-bottom: 0.9em; }
+
+  .bloco { margin: 0.9em 0 0.7em 0; padding-top: 1mm; border-top: 1px solid var(--regra); }
+  .bloco h3 { margin-top: 0.4em; }
+  .bloco .tempo { font-family: Inter, sans-serif; font-size: 8.6pt; color: var(--tinta-3); font-weight: 500; margin-left: 2mm; }
+  .bloco .msg { font-family: Inter, sans-serif; font-size: 9.2pt; background: var(--acento-claro); padding: 1.6mm 3mm; border-radius: 3px; margin: 0.3em 0 0.2em 0; }
+  .bloco .msg b { color: var(--acento); }
+
+  .numeros { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2.4mm; margin: 0.8em 0 1em 0; break-inside: avoid; }
+  .numeros div { background: var(--fundo-caixa); padding: 2.4mm 2.6mm; border-radius: 4px; }
+  .numeros b { display: block; font-family: Inter, sans-serif; font-size: 14pt; font-weight: 700; color: var(--acento); line-height: 1.1; }
+  .numeros span { font-family: Inter, sans-serif; font-size: 7.8pt; color: var(--tinta-2); line-height: 1.3; display: block; margin-top: 0.8mm; }
+
+  .faq p { text-align: left; margin-bottom: 0.5em; }
+  .faq .q { font-family: Inter, sans-serif; font-weight: 600; font-size: 9.6pt; display: block; margin-bottom: 0.3mm; }
+  .formula { font-family: "Source Serif 4", serif; font-style: italic; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<!-- ============================== TOPO ============================== -->
+<section class="topo">
+  <div class="sobre">SSC0713 · Sistemas Evolutivos Aplicados à Robótica · ICMC-USP · Prof. Eduardo Simões</div>
+  <h1>Gênese: guia da apresentação</h1>
+  <div class="sub">O que mostrar em 15 a 20 minutos, a teoria por trás de cada peça e as respostas para as perguntas que o professor provavelmente vai fazer.</div>
+</section>
+
+<!-- ============================== 1 ============================== -->
+<h2><span class="num">1</span>O projeto em um minuto</h2>
+
+<p>O Gênese é um algoritmo evolutivo que inventa, ao mesmo tempo, o <strong>corpo</strong> e o <strong>jeito de andar</strong> de pequenos robôs de gelatina em três dimensões. Ninguém desenhou os bichos que aparecem no site: um processo que imita a seleção natural sorteia corpos, simula cada um por 20 segundos, guarda os que vão mais longe, copia-os com pequenas alterações e repete isso por centenas ou milhares de gerações. A física, o algoritmo evolutivo, a versão para placa de vídeo e o site foram escritos do zero, em C++ e JavaScript, sem biblioteca pronta de física nem de evolução.</p>
+
+<p>O resultado mais vistoso é o recordista: um bicho de 149 cubinhos que percorre 36,17 metros em 20 segundos, cerca de 1,8 m/s, o passo de uma pessoa andando com pressa. Ele apareceu na geração 1.408 de uma rodada de 1.500 gerações. O site, publicado em <span class="link-site"><a href="https://genese-8eb.pages.dev">genese-8eb.pages.dev</a></span>, não mostra vídeos: cada bicho é simulado de novo, na hora, dentro do navegador, pelo mesmo código que fez o treino. Os números da tabela abaixo dão a escala do mês de trabalho, de 4 de novembro a 3 de dezembro de 2026, num notebook com processador i5-7300HQ e placa de vídeo GTX 1050.</p>
+
+<div class="numeros">
+  <div><b>36,17 m</b><span>o recorde, em 20 s, com 149 voxels</span></div>
+  <div><b>132</b><span>rodadas de evolução</span></div>
+  <div><b>59.493</b><span>gerações, somando todas as rodadas</span></div>
+  <div><b>~2,16 mi</b><span>simulações de 20 s de vida</span></div>
+  <div><b>~30 dias</b><span>de máquina; ~500 dias de vida simulada</span></div>
+</div>
+
+<figure style="width:80%;margin-left:auto;margin-right:auto">
+<img src="img/abertura.jpg" alt="Abertura do site">
+<figcaption><b>A abertura do site.</b> O recordista anda ao vivo no navegador; embaixo, a trilha dos 58 recordistas que se sucederam ao longo das 1.500 gerações da rodada, do bloco de 299 voxels da geração 0 (1,47 m) ao campeão.</figcaption>
+</figure>
+
+<p>A história que vamos contar tem quatro atos, e cada um vira um bloco da apresentação. Primeiro, o que é um bicho e como uma pequena rede desenha o corpo dele. Depois, como esses corpos evoluem, e o que os operadores da disciplina e um método chamado AFPO fizeram com eles. Em seguida, o que aconteceu quando pusemos obstáculos no caminho e demos um cérebro aos bichos. Por fim, a hipótese do professor de liberar um sentido de cada vez e a pergunta que acompanhou o projeto inteiro: por que bichos que andam tão bem nunca criaram pernas?</p>
+
+<!-- ============================== 2 ============================== -->
+<h2><span class="num">2</span>Roteiro sugerido (15 a 20 minutos)</h2>
+
+<p>A fala se divide em quatro blocos de quatro a cinco minutos, um por apresentador. Cada bloco tem páginas do site para mostrar e uma única mensagem para a plateia levar; se o tempo apertar, corte exemplos, nunca a mensagem. A teoria de cada termo está na seção 3.</p>
+
+<table>
+<thead><tr><th>bloco</th><th>tempo</th><th>no site</th><th>mensagem principal</th></tr></thead>
+<tbody>
+<tr><td>1. O bicho</td><td class="n">~4 min</td><td>Abertura, Galeria</td><td>Corpo e marcha saem juntos de uma fórmula evoluída; o que se vê é física de verdade, ao vivo.</td></tr>
+<tr><td>2. A evolução</td><td class="n">~5 min</td><td>Corrida (planície), Ciência, Replays</td><td>Proteger o estreante fez o corpo voltar a evoluir; o efeito foi medido com régua escrita antes.</td></tr>
+<tr><td>3. Obstáculos e cérebro</td><td class="n">~5 min</td><td>Corrida (obstáculos), Cérebro</td><td>O terreno especializa; o cérebro melhora a marcha, mas não usa a visão.</td></tr>
+<tr><td>4. Um sentido por vez, e as pernas</td><td class="n">~4–5 min</td><td>Duelo, Ciência</td><td>Quem manda é o corpo; resultados negativos também são respostas.</td></tr>
+</tbody>
+</table>
+
+<div class="bloco">
+<h3>Bloco 1. Um bicho que ninguém desenhou<span class="tempo">cerca de 4 minutos</span></h3>
+<p>Abra a apresentação já com a <strong>Abertura</strong> do site na tela, o recordista andando. Conte a pergunta (dá para evoluir corpo e controle de um robô juntos?) e as inspirações: Karl Sims (1994), com criaturas de blocos evoluídas; Cheney e colegas (2013), com robôs moles de voxels; e os Xenobots (2020), projetados por evolução e montados com células de rã. Explique o que é um voxel e os três materiais, e que o corpo é desenhado por uma <strong>CPPN</strong>, uma rede que responde, para cada ponto da caixa, se ali há voxel e de que tipo. A <strong>Galeria</strong> ajuda aqui: mostra corpos de CPPNs sorteadas, ainda sem evolução, desenhados em várias resoluções. Feche voltando à Abertura e clicando em alguns cartões da trilha, do bloco da geração 0 ao campeão.</p>
+<div class="msg"><b>Mensagem:</b> o corpo e o ritmo saem da mesma fórmula evoluída, e o que vocês estão vendo não é vídeo, é a simulação rodando agora.</div>
+</div>
+
+<div class="bloco">
+<h3>Bloco 2. Como se evolui um bicho<span class="tempo">cerca de 5 minutos</span></h3>
+<p>Explique em uma frase a física (pontos, molas e volume, calculados de um jeito que não cria direção preferida) e passe ao algoritmo: NEAT, os quatro operadores da disciplina e o problema que eles não resolveram, a forma do campeão que congelava. Conte a solução, o <strong>AFPO com proteção do estreante</strong>, e o experimento E2, com o número que importa: 8,16 silhuetas distintas contra 3,04, p = 0,0087, replicado com sementes novas. Mostre a <strong>Corrida</strong> na planície, com quatro a oito campeões lado a lado, e abra a <strong>Ciência</strong> no gráfico do E2. Se sobrar tempo, os <strong>Replays</strong> mostram o recordista em cinco momentos da evolução. Não esqueça a curiosidade: o recordista descende de um indivíduo criado pela predação por síntese, operador do próprio professor.</p>
+<div class="msg"><b>Mensagem:</b> dar uma categoria de estreantes aos corpos novos fez a forma voltar a evoluir, e medimos isso com a régua escrita antes de ver os dados.</div>
+</div>
+
+<div class="bloco">
+<h3>Bloco 3. Obstáculos e um cérebro<span class="tempo">cerca de 5 minutos</span></h3>
+<p>Na <strong>Corrida</strong>, troque para a pista com obstáculos e ponha os campeões da planície para correr: quase não saem do lugar, e alguns são desclassificados. É a especialização em tempo real. Conte o experimento do terreno (treinar com obstáculos ensina a passar obstáculos, mas cobra caro em velocidade, e não gerou corpos mais ramificados). Em seguida apresente o cérebro e vá à página <strong>Cérebro</strong>: deixe o bicho andar, clique em "Tapar os olhos" (quase nada muda) e depois em "Desligar o cérebro" (ele piora visivelmente). São os testes de lesão do relatório, feitos ao vivo.</p>
+<div class="msg"><b>Mensagem:</b> o cérebro deixou os bichos 15% a 62% mais longe com o corpo travado, mas ele aprendeu a andar melhor, não a olhar a pista.</div>
+</div>
+
+<figure class="par">
+<img src="img/corrida.jpg" alt="Corrida de fantasmas na pista com obstáculos">
+<img src="img/duelo.jpg" alt="Escolha seu competidor">
+</figure>
+<figcaption style="margin-top:-2mm;margin-bottom:1em"><b>Corrida e Duelo.</b> À esquerda, campeões da planície na pista com obstáculos: o recordista de 36 m faz menos de um metro ali. À direita, o "Escolha seu competidor": cartas com nome e retrato, sem nenhum número de desempenho, para a plateia apostar pela cara.</figcaption>
+
+<div class="bloco">
+<h3>Bloco 4. Um sentido por vez, e as pernas que não vieram<span class="tempo">4 a 5 minutos</span></h3>
+<p>Comece pela hipótese do professor (liberar os sentidos um de cada vez) e diga com franqueza que ela não passou na régua, explicando por quê: numa das três sementes o corpo era um tijolo com dois músculos. Conte então os dois testes finais, a opção B (corpos bons: o cérebro quase não acrescenta) e a Natureza (três corpos desenhados por nós: a lagarta anda 7,1 m, os de pernas, uns 2 m ou menos). Agora vem o <strong>Duelo</strong>: peça para alguém da plateia escolher bichos pela cara. Uma boa combinação é o Nigiri (a lagarta) contra o Banquinho (o quadrúpede) na pista com obstáculos, ou os gêmeos Degrau Sabido (com cérebro) e Degrau Teimoso (mesmo corpo, sem cérebro). Feche com a conclusão "quem manda é o corpo" e com o que faríamos depois.</p>
+<div class="msg"><b>Mensagem:</b> nos nossos bichos, o corpo pesa mais que o controle, e no nosso mundo uma perna curta ainda não compensa; os resultados negativos são respostas, não fracassos.</div>
+</div>
+
+<div class="caixa">
+<div class="tit">Antes de entrar na sala</div>
+<p>O site precisa de internet (a biblioteca 3D vem de um servidor externo) e de um navegador com WebGL; teste no computador da sala. A simulação é determinística, então um mesmo duelo dá sempre o mesmo resultado: ensaie as combinações e saiba quem vai ganhar. Como plano B, há quatro vídeos gravados do próprio site em <code>docs/videos/</code> (abertura, recordista, duelo e cérebro).</p>
+</div>
+
+<!-- ============================== 3 ============================== -->
+<h2><span class="num">3</span>A teoria, peça por peça</h2>
+
+<p>Esta seção segue o caminho de um bicho: do que ele é feito, como o mundo o move, como o genoma o descreve, como ele é avaliado, como evolui e como medimos se uma ideia funcionou. Cada parte termina onde a seguinte começa.</p>
+
+<h3><span class="num">3.1</span>Voxels e robôs moles</h3>
+
+<p>Um robô convencional é feito de peças rígidas movidas por motores. Um <strong>robô mole</strong> é feito de material deformável e se move deformando o próprio corpo, como uma minhoca ou um polvo. Para que o computador possa inventar esse corpo, nós o montamos com <strong>voxels</strong>, que são o equivalente 3D dos pixels: cubinhos de 10 cm e 1 kg, cada um vazio, de tecido mole, de osso ou de músculo. Os corpos cabem numa caixa de 10 × 10 × 10 voxels, um metro cúbico, que é a escala usada na literatura (Cheney et al., 2013). Começamos com 6 × 6 × 6 para ir mais rápido e foi um erro: numa caixa tão pequena não cabe tronco e perna, e só apareciam prismas e bolotas. Depois de desenhado, o corpo passa por uma limpeza fixa: fica só o maior pedaço conectado pelas faces, e um corpo pequeno demais ou sem músculo recebe nota zero. Um amontoado de cubos, porém, não faz nada sozinho; falta dizer o que acontece quando um músculo incha.</p>
+
+<h3><span class="num">3.2</span>A física: molas, volume e Euler implícito com Jacobi</h3>
+
+<p>Cada canto de voxel vira um ponto com massa, compartilhado entre os voxels vizinhos. Entre os oito cantos de cada voxel há 28 molas (12 arestas, 12 diagonais das faces e 4 diagonais internas), com rigidez diferente para cada material: 4.000 N/m no tecido mole, 8.000 no músculo e 150.000 no osso. Além das molas, cada voxel resiste a mudar de volume, como gelatina, que se deixa amassar mas não comprimir. O músculo é um voxel cujo tamanho de repouso oscila: ele cresce e encolhe até 20% ao ritmo de um seno. O chão empurra os pontos para cima e tem atrito.</p>
+
+<p>Falta mover os pontos no tempo, e aqui está a escolha mais importante do projeto. O método mais simples, o <strong>Euler explícito</strong>, calcula as forças agora e anda um passo; com molas duras como o osso, ele explode, a menos que o passo seja minúsculo. O <strong>Euler implícito</strong> usa as forças do fim do passo e é estável mesmo com molas duras, mas exige resolver um sistema de equações a cada passo. Nós o resolvemos de forma aproximada, por iterações, e há duas maneiras clássicas de iterar. No <strong>Gauss-Seidel</strong>, os pontos são corrigidos um de cada vez, cada um já usando a correção dos anteriores; converge mais depressa, mas a ordem fixa cria uma direção preferida no mundo. Medimos isso: uma lagarta perfeitamente simétrica escorregava 86 cm para o lado. No <strong>Jacobi</strong>, todos os pontos são corrigidos ao mesmo tempo, a partir do mesmo estado anterior, como uma turma em que todos corrigem a prova olhando a versão de antes da do vizinho: ninguém tem vantagem por estar no começo da fila. Com Jacobi, um bloco simétrico fica parado em 0,000 m. De brinde, Jacobi é perfeito para a placa de vídeo, porque cada ponto pode ser calculado em paralelo.</p>
+
+<p>A configuração final tem 2.400 passos por segundo de simulação, com duas iterações de Jacobi por passo (48 mil passos em 20 s). Ela veio de outra medição: antes, o osso de uma ponte de teste era só 5 vezes mais duro que a gelatina, quando deveria ser 43; com o dobro de passos e duas iterações chegou a 19, ao custo de três a quatro vezes mais tempo de máquina. Com a física pronta, surgiu a pergunta seguinte: como garantir que o bicho do site seja o mesmo do treino?</p>
+
+<h3><span class="num">3.3</span>Determinismo e WebAssembly</h3>
+
+<p>O núcleo em C++ é compilado de duas maneiras: como programa normal, para treinar, e como <strong>WebAssembly</strong>, um formato que os navegadores executam quase na velocidade de um programa nativo. Compilar o mesmo código não basta para dar o mesmo resultado. Funções como o seno da biblioteca padrão diferem na última casa decimal entre sistemas, e o compilador pode fundir uma multiplicação e uma soma numa operação só, que arredonda diferente. Numa simulação de 48 mil passos, essas diferenças crescem. Por isso escrevemos as nossas próprias funções matemáticas (polinômios fixos, com erro da ordem de 10⁻¹⁴), proibimos as otimizações que reordenam contas (<code>-ffast-math</code>, FMA), usamos o nosso próprio gerador de números aleatórios (PCG32) e somamos as forças sempre na mesma ordem. O resultado é <strong>determinismo bit a bit</strong>: o programa nativo e o navegador produzem o mesmo número em todos os dígitos. Conferimos isso nos 41 campeões do site, com diferença zero. O preço do determinismo é velocidade, e foi atrás dela que fomos à placa de vídeo.</p>
+
+<h3><span class="num">3.4</span>GPU em float, CPU em double, e o caos</h3>
+
+<p>Simular 20 segundos de um bicho de 10³ leva de 18 a 24 segundos num núcleo do processador. Para avaliar milhões, passamos a física para a <strong>GPU</strong>, a placa de vídeo, que faz milhares de contas simples em paralelo: cerca de 0,8 segundo por avaliação, umas sete vezes mais rápido que os quatro núcleos juntos. O problema é que a GTX 1050 é 32 vezes mais lenta em <strong>double</strong> (números de 64 bits, com uns 16 dígitos) do que em <strong>float</strong> (32 bits, uns 7 dígitos). Rodamos em float, e a GPU deixa de reproduzir a CPU dígito a dígito. Na planície a diferença costuma ficar perto de 1%; nas pistas com obstáculos, a nota de um mesmo bicho chegou a mudar de 0,1 a 3,7 m em notas de 2 a 10 m.</p>
+
+<p>Essa diferença importa porque os bichos são <strong>caóticos</strong>, como o clima: um campeão que andava 1,75 m na CPU passou a 10,72 m quando mudamos a frequência dos músculos em 10⁻¹³, e na GPU o mesmo genoma dava 21,05 m. Cada contato com o chão amplifica diferenças microscópicas. Pior: a GPU escolhe as elites justamente entre os que tiveram sorte no arredondamento, a chamada maldição do vencedor. A regra, então, é que <strong>a GPU busca e a CPU confirma</strong>. Todo número de relatório e do site é refeito na CPU em double: na planície, com dez repetições levemente perturbadas; nas pistas, em 20 pistas que a evolução nunca viu. Resolvidos o mundo e a conta, voltamos ao bicho: como um genoma vira corpo?</p>
+
+<h3><span class="num">3.5</span>CPPN: uma fórmula que desenha o corpo</h3>
+
+<p>O jeito óbvio seria guardar um gene por voxel, mil genes. Só que essa codificação direta não tem noção de forma: mutar um gene muda um cubo isolado, e os corpos viram ruído. Em vez de uma lista, usamos uma regra, a <strong>CPPN</strong> (<em>Compositional Pattern-Producing Network</em>, Stanley 2007): uma pequena rede que recebe as coordenadas de um ponto (x, y, z), a distância dele ao centro e uma constante, passa esses números por funções encadeadas e devolve se ali há voxel, qual dos três materiais vence e, se for músculo, em que momento do ciclo ele contrai (a fase). As funções têm papéis visuais: o seno gera repetição, a gaussiana gera simetria em torno de um ponto, o valor absoluto espelha. Perguntamos isso à rede em cada um dos mil pontos e o corpo aparece. Como a rede é uma regra, uma mutação muda o corpo de forma coerente (uma faixa engrossa, um lado espelha o outro), e o mesmo genoma pode ser desenhado em qualquer resolução, que é o que a Galeria do site mostra. No nosso genoma a rede tem duas partes isoladas, uma que desenha o corpo e outra que dá o ritmo, o equivalente a duas CPPNs (Cheney et al., 2018). A rede também precisa evoluir, e é aí que entra o NEAT.</p>
+
+<h3><span class="num">3.6</span>NEAT: evoluir a rede e a sua forma</h3>
+
+<p>O <strong>NEAT</strong> (Stanley e Miikkulainen, 2002) evolui os pesos e também a estrutura de uma rede. As mutações são mudar um peso, criar uma ligação, inserir um nó no meio de uma ligação, trocar a função de um nó e ligar ou desligar uma ligação; as redes começam pequenas e crescem só quando compensa. Para cruzar duas redes de formatos diferentes, cada ligação nova recebe um <strong>número de inovação</strong>, uma espécie de número de série histórico; dentro de uma geração, a mesma mutação recebe o mesmo número. No cruzamento, os genes com o mesmo número são alinhados e sorteados entre os pais, e os que só um pai tem vêm do mais apto. A terceira ideia é a <strong>especiação</strong>: uma distância de compatibilidade (<span class="formula">δ = c₁E/N + c₂D/N + c₃W̄</span>, com genes excedentes, disjuntos e a diferença média de pesos) separa a população em espécies, mantidas entre 8 e 15 por um limiar adaptativo, e cada indivíduo divide a nota com a sua espécie. Isso protege estruturas novas, que costumam nascer piores, de serem eliminadas antes de amadurecer.</p>
+
+<p>Mudamos um detalhe, inspirado no código do grupo dos Xenobots (evosoro): a mutação original perturbava todos os pesos de uma vez, e o filho saía com cerca de 40% do corpo diferente do pai (e 11% de clones). Hoje cada filho recebe <strong>uma mutação pequena</strong>, repetida até ele ser viável e diferente do pai; a mudança típica caiu para 9% do corpo, e os clones, para zero. Com o corpo descrito, falta o que faz os músculos baterem.</p>
+
+<h3><span class="num">3.7</span>Controle de nível 1: um seno por músculo</h3>
+
+<p>O controle básico é o dos Xenobots. Todo músculo pulsa como <span class="formula">sen(2πft + φᵢ)</span>, na mesma frequência f, que é um gene entre 0,5 e 4 batidas por segundo, e com o seu próprio atraso φᵢ, a fase, dado pela parte de ritmo da CPPN. Se as fases estiverem bem combinadas, a contração corre pelo corpo como uma onda, e o bicho avança. É um controle em <strong>malha aberta</strong>: o bicho não sente nada, só repete o ritmo, como um metrônomo. Esse controle "cego" é o ponto de partida de tudo, e o cérebro da seção 3.13 é construído por cima dele. Antes, porém, é preciso dizer o que significa "andar bem".</p>
+
+<h3><span class="num">3.8</span>Nota (fitness) e anti-trapaça</h3>
+
+<p>A nota de um bicho é a distância horizontal que o centro de massa percorre entre 0,5 s (depois de assentar no chão) e 20 s, em qualquer direção. Escolhemos 20 s depois de medir que, em 6 s, o ranking quase não previa o de 40 s (correlação de Spearman 0,23): em tempos curtos, quem anda em círculos parece bom. A nota é <strong>só a distância</strong>. Medidas de comportamento como retidão, tempo no ar, tempo capotado e pés no chão servem para analisar e organizar, nunca entram na nota, porque uma métrica na nota enviesa a busca. O que entrou como pressão foi o custo: sem ele, o melhor corpo virou um cubo maciço de 999 voxels de músculo. Hoje o custo é uma <strong>energia de manutenção</strong> por material (músculo 1, mole 0,35, osso 0,2, inspirada no metabolismo de tecidos), tratada como objetivo separado na seleção (seção 3.10).</p>
+
+<p>Algoritmos evolutivos são mestres em achar defeitos da física, então cada simulação passa por <strong>detectores de trapaça</strong>. O bicho é desclassificado, com nota zero, se aparecer um número inválido, se algum voxel ficar virado do avesso, se algum ponto atingir uma velocidade de explosão ou se o centro de massa andar, em média, mais de 5 m/s numa janela de meio segundo (o máximo legítimo medido foi 1,96 m/s). A regra antiga, que barrava qualquer ponto acima de 25 m/s, dava falsos positivos nos obstáculos e foi trocada. Com uma nota em que se pode confiar, chegamos ao algoritmo que a usa.</p>
+
+<h3><span class="num">3.9</span>O AG clássico e os operadores da disciplina</h3>
+
+<p>O primeiro motor de busca foi um <strong>algoritmo genético</strong> clássico sobre o NEAT: população de dezenas a uma centena de indivíduos, espécies, elitismo (o melhor de cada espécie passa intacto), seleção por torneio entre três dentro da espécie, cruzamento e mutação. Sobre ele estão os quatro operadores da disciplina, cada um ligável separadamente e adaptado a um genoma que é uma rede, e não um vetor de bits:</p>
+
+<table>
+<thead><tr><th style="width:22%">operador</th><th style="width:30%">ideia original</th><th>como ficou no nosso código</th></tr></thead>
+<tbody>
+<tr><td>Mutação variável</td><td>a mutação fica mais forte quando a evolução estagna e volta ao normal quando ela melhora</td><td>multiplicador ×1,5 a cada 4 gerações sem melhora, até 4; no AFPO, vira o número de mutações seguidas por filho (1 a 4)</td></tr>
+<tr><td>Predação randômica</td><td>o pior indivíduo é trocado por um aleatório</td><td>no AG, o 2º pior é reiniciado; no AFPO, entra um imigrante aleatório por geração</td></tr>
+<tr><td>Predação por síntese (Crocomo e Simões)</td><td>o pior recebe o consenso da população, o valor mais comum de cada gene</td><td>entram as ligações (pelo número de inovação) presentes em mais da metade da população, com peso igual à mediana; a função de cada nó é a mais comum; a frequência é a mediana</td></tr>
+<tr><td>Genocídio</td><td>depois de muito tempo sem progresso, só os melhores sobrevivem</td><td>após 20 gerações sem melhora (50 nas campanhas), ficam os 5 melhores e o resto é sorteado de novo</td></tr>
+</tbody>
+</table>
+
+<p>O AG clássico tinha um vício que nenhum operador curou: a forma do campeão congelava. Numa rodada, a forma parou na geração 38; noutra, com custo por material, houve uma única forma em 150 gerações. A causa é conhecida (Cheney et al., 2018): quando o corpo muda, o ritmo que estava afinado para o corpo antigo desafina, e o filho anda pior no curto prazo; a seleção o elimina antes que o ritmo se reajuste. A saída foi trocar a seleção.</p>
+
+<h3><span class="num">3.10</span>AFPO, Pareto e a proteção do estreante</h3>
+
+<p>Quando há mais de um critério, não existe um "melhor" único. Diz-se que um bicho <strong>domina</strong> outro se não é pior em nenhum critério e é melhor em pelo menos um; os que ninguém domina formam a <strong>frente de Pareto</strong>. O <strong>AFPO</strong> (<em>Age-Fitness Pareto Optimization</em>, Schmidt e Lipson, 2011) seleciona por frentes de Pareto, e no nosso caso com três critérios: andar mais, ser mais jovem e gastar menos energia de manutenção. A cada geração, os 25 pais geram um filho cada, que muda <em>ou</em> o corpo <em>ou</em> o ritmo, nunca os dois; entra um imigrante aleatório; e, juntando pais, filhos e imigrante, ficam os 25 das melhores frentes.</p>
+
+<p>O truque está na idade. Quando um filho nasce com corpo novo, a idade dele volta a zero (Cheney et al., 2018). Assim, um estreante desajeitado não precisa vencer os veteranos na distância: basta ser o melhor entre os de idade zero para não ser dominado, e ele ganha algumas gerações para o ritmo se ajustar. É uma categoria "estreante" dentro do campeonato. O efeito foi imediato: o campeão passou a trocar de forma de 5 a 12 vezes por rodada, e o osso apareceu, em até 64% do corpo em alguns campeões intermediários. Depois, uma auditoria achou que até a mudança de um único voxel zerava a idade, dando proteção a quase-clones; o <strong>limiar</strong> (só zera se a silhueta mudar em 5 células ou mais) é o tratamento testado no E2. A energia como objetivo, e não como desconto na nota, preserva variedade (convivem bichos rápidos e caros com lentos e baratos), mas tem um efeito colateral que reaparece adiante: um corpo que quase não gasta energia nunca é dominado, mesmo sem andar.</p>
+
+<h3><span class="num">3.11</span>MAP-Elites: um zoológico em vez de um campeão</h3>
+
+<p>O <strong>MAP-Elites</strong> (Mouret e Clune, 2015) não procura o melhor bicho, e sim o melhor bicho de cada tipo. Escolhem-se dois descritores (por exemplo, fração da caixa ocupada e fração de músculo, ou força do músculo e número de pés no chão), que dividem o espaço num mapa de 20 × 20 casas. O laço é simples: sorteia-se uma elite do mapa, ela sofre mutação, o filho é avaliado e entra na casa dele se ela estiver vazia ou se ele for melhor que o ocupante. Mede-se a cobertura (quantas casas estão cheias) e o QD-score (a soma das notas). Rodamos dois zoológicos. O primeiro, em 6³, encheu 395 das 400 casas, mas 80% delas eram roladores ou capotadores, o que nos levou às medidas de comportamento e aos 20 s; o segundo, em 10³ na GPU, encheu 300 casas sem travar numa forma só, mas ainda com caixas e cunhas. A comparação controlada entre MAP-Elites e AG (o E3 do plano) não foi feita. Na planície os bichos já andavam bem; a pergunta seguinte foi se um chão difícil pediria corpos diferentes.</p>
+
+<h3><span class="num">3.12</span>Terreno e pista espelhada</h3>
+
+<p>As pistas têm 40 metros, com degraus, cercas, buracos e lombadas que crescem ao longo do caminho. Os tamanhos vieram de uma calibração com 22 campeões da planície, que nunca tinham visto um obstáculo: uma cerca de 10 cm era vencida em cerca de 60% das tentativas, uma de 30 cm em cerca de 5%, e as faixas escolhidas (cerca de 7 a 28 cm, degrau de 8 a 28 cm, buraco de 29 a 59 cm) são vencidas às vezes, mas exigem melhora. Na evolução, cada geração enfrenta uma pista nova, sorteada e igual para todos; os pais são reavaliados nela, para que ninguém sobreviva por ter pegado uma pista fácil; e a nota de cada geração vira a posição relativa do bicho naquela pista (um percentil), para que uma pista fácil não infle ninguém. No fim, os melhores são medidos em <strong>20 pistas inéditas</strong>, o "banco".</p>
+
+<p>A <strong>pista espelhada</strong> resolveu um problema curioso. Alguns bichos andam igualmente bem para a frente e para trás, e o sentido escolhido era decidido pelo arredondamento, que é diferente na GPU e na CPU: o mesmo bicho ia para um lado no treino e para o outro na confirmação. A pista passou a ter os mesmos obstáculos dos dois lados, e a nota passou a ser a distância em qualquer dos dois sentidos. Vendo os bichos parados diante de cercas de 15 cm, a pergunta natural foi se eles paravam por não <em>ver</em> o obstáculo.</p>
+
+<h3><span class="num">3.13</span>Controle de nível 2: um cérebro em cada voxel</h3>
+
+<p>O cérebro segue o que funciona na literatura de robôs de voxels: não é uma central que comanda cada músculo, e sim uma pequena rede neural <strong>idêntica, copiada em todos os voxels</strong>, como células com o mesmo manual de instruções. Por ter pesos compartilhados, o número de genes não cresce com o tamanho do corpo (a versão usada nas campanhas tem cerca de 1.200 pesos). Cada cópia recebe nove sentidos, em três grupos: os locais (tato, estiramento, velocidade e altura do voxel), os do corpo inteiro (equilíbrio, rumo e uma <strong>visão</strong> que lê a altura do chão em 61 pontos, de 1,5 m atrás a 1,5 m à frente, processada por uma convolução 1D) e os internos (relógio, mensagens trocadas com os vizinhos pelas seis faces e uma pequena memória). A saída é uma correção <strong>somada</strong> ao seno de cada músculo, decidida 15 vezes por segundo. Com a correção zerada, o bicho é exatamente o cego, bit a bit, o que deixa as comparações limpas. Os pesos são a terceira parte do genoma (corpo, ritmo, cérebro) e evoluem por mutação gaussiana, não pelo NEAT.</p>
+
+<p>Para saber o que o cérebro usa, fazemos <strong>lesões</strong>: no bicho pronto, trocamos a visão pela de uma pista plana (óculos que escondem os obstáculos) ou zeramos a saída do cérebro, e medimos a queda da nota; um sentido só "é usado" se tapá-lo derrubar a nota em 20% ou mais. Foi aí que o professor sugeriu outra maneira de entregar os sentidos.</p>
+
+<h3><span class="num">3.14</span>Evolução incremental: um sentido de cada vez</h3>
+
+<p>A ideia, tradicional na robótica evolutiva, é não dar tudo de uma vez: primeiro o corpo, depois o cérebro, depois um sentido, depois outro, deixando a população se adaptar a cada etapa. Implementamos isso em etapas de 300 gerações, cada uma partindo da população final da anterior, com o corpo travado depois da primeira: cérebro sem sentidos, depois com os sentidos locais, depois com a visão. Cada etapa tem um <strong>controle</strong>, que continua a etapa anterior pelo mesmo número de gerações sem a novidade, para separar o efeito do sentido novo do efeito de simplesmente evoluir mais; e há um braço "tudo junto", que recebe todos os sentidos de uma vez. Ao liberar um sentido, a rede começa ignorando-o, de modo que a passagem de etapa não muda o comportamento de ninguém (conferido na partida de cada etapa). Foram três sementes.</p>
+
+<h3><span class="num">3.15</span>Corpo fixo, opção B e Natureza</h3>
+
+<p>Para isolar o controle, travamos o corpo e deixamos evoluir só o ritmo (o braço cego) ou o ritmo e o cérebro. Fizemos isso três vezes. No <strong>corpo fixo</strong> original, com três campeões da pista e 400 gerações. Na <strong>opção B</strong>, com dois corpos bons da planície (190 e 244 voxels, quase só músculo). E na <strong>Natureza</strong>, com três corpos que nós mesmos desenhamos em grade, inspirados em animais: uma lagarta (120 voxels, 80 de músculo), um quadrúpede (168 voxels, pernas de 30 cm com músculo embaixo e osso em cima) e um hexápode (98 voxels, seis pernas finas). Nesses três, a evolução só cuida do ritmo e, na outra versão, do cérebro; o corpo é gravado no genoma, para que o site desenhe exatamente o mesmo bicho. Com tantos braços e tão poucas sementes, a última peça da teoria é a que decide o que pode ser afirmado.</p>
+
+<h3><span class="num">3.16</span>A régua: sementes, Mann-Whitney e resultados negativos</h3>
+
+<p>Quase tudo numa rodada é sorteado, e o sorteio começa de um número, a <strong>semente</strong>. A mesma semente repete a mesma história; sementes diferentes dão histórias independentes. Uma rodada só pode ter sorte, por isso cada braço de um experimento roda com várias sementes, de 3 a 6 no nosso caso, e compara-se o conjunto. Para comparar, usamos o teste de <strong>Mann-Whitney U</strong>: juntam-se os resultados dos dois braços, ordena-se tudo, e conta-se quantas vezes um valor de um braço supera um do outro. Com 6 sementes de cada lado há 924 maneiras de repartir as posições, e o p é a fração delas pelo menos tão extrema quanto a observada. É um teste exato, que não supõe distribuição normal, adequado a amostras pequenas. Junto dele relatamos o tamanho do efeito (o δ de Cliff, de −1 a 1, e a mediana das diferenças, de Hodges-Lehmann, com intervalo de confiança) e, quando há mais de um teste principal, a correção de Holm.</p>
+
+<p>Com 3 sementes por braço, nenhum teste exato chega a p &lt; 0,05 (o menor p possível de Mann-Whitney com 3 contra 3 é 0,1). Nesses casos a régua é descritiva e foi escrita antes de rodar: o efeito só "aparece" se o ganho for positivo nas três sementes, com mediana de pelo menos 20%, com pelo menos 90% de simulações válidas e, quando a novidade é um sentido, com uma lesão que derrube a nota em 20% ou mais. Escrever a régua antes de ver os dados, o <strong>pré-registro</strong>, impede de escolher depois a medida que por acaso deu certo. É também o que dá valor aos resultados negativos: "não detectamos efeito com seis sementes" é uma resposta, embora não seja o mesmo que "não há efeito". Com essa régua na mão, os resultados.</p>
+
+<!-- ============================== 4 ============================== -->
+<h2><span class="num">4</span>Resultados principais</h2>
+
+<p>Todos os números abaixo são da CPU em double, em 20 s e grade 10³, copiados dos relatórios em <code>docs/</code>. A coluna da direita diz o peso de cada um: "pré-registrado" é o que passou pela régua; "descritivo" é o que só pode ser contado, sem afirmar efeito.</p>
+
+<table>
+<thead><tr><th style="width:24%">pergunta</th><th>o que medimos</th><th style="width:17%">peso</th></tr></thead>
+<tbody>
+<tr><td>O limiar de proteção mantém mais formas? (E2, 4 braços × 6 sementes)</td><td>8,16 silhuetas distintas entre os bons, contra 3,04; U = 2, p = 0,0087, δ = +0,89. Sem perda de distância (25,7 × 22,2 m, p = 0,48)</td><td>pré-registrado, significativo</td></tr>
+<tr><td>E se repetirmos com sementes novas? (campanha longa, até 1.500 gerações)</td><td>9,20 contra 3,93; U = 4, p = 0,026, δ = +0,78. Mediana do melhor por semente: 27,6 m; recordista: 36,17 m, igual nas dez repetições</td><td>replicação</td></tr>
+<tr><td>Mas são formas realmente diferentes?</td><td>Contando famílias que diferem em 50 células ou mais, a vantagem some: 2,9 × 1,3 (p = 0,14) no E2; 2,2 × 1,8 (p = 0,26) na réplica</td><td>exploratório</td></tr>
+<tr><td>Tirar a síntese e o genocídio muda a diversidade?</td><td>Não detectamos efeito: p = 0,94</td><td>pré-registrado, nulo</td></tr>
+<tr><td>O terreno cria pernas? (3 sementes)</td><td>Semente 12: nas pistas inéditas, 3,27 m (treinado com obstáculos) contra 1,36 m (treinado no plano); no plano, 3,51 contra 16,77 m. Ramificação menor no TR nas três sementes (0,324 × 0,476 na 12)</td><td>descritivo</td></tr>
+<tr><td>O cérebro ajuda com o corpo travado? (3 corpos, 400 gerações)</td><td>+29%, +62% e +15%; régua reprovada (um corpo com só 80% de simulações válidas, outro abaixo de 20%). Visão plana: −7,6%, +14,7%, −6,5%; cérebro desligado: −40%, −55%, −30%. Gasta menos trabalho por metro (−18% a −35%)</td><td>régua não aprovada</td></tr>
+<tr><td>Um sentido por vez ajuda? (3 sementes, 300 gerações por etapa)</td><td>Nenhuma pergunta passa. Sentidos locais: −6,8%, +15,8%, +16,5%; visão: −0,3%, +15,2%, +16,1%; um por vez × tudo junto: +12,4%, −9,0%, +1,8%. Cérebro sem sentidos × só ritmo: −4,8%, +21,0%, +63,8%</td><td>régua: não aparece</td></tr>
+<tr><td>Com um corpo bom, o cérebro serve? (opção B, 2 corpos)</td><td>+2,6% (7,34 → 7,53 m) e +6,2% (9,26 → 9,84 m), intervalos cruzando zero; visão sem uso (−2,5% e −7,9%)</td><td>descritivo</td></tr>
+<tr><td>E corpos desenhados à mão? (Natureza, 3 corpos)</td><td>Lagarta 7,13 m cega, com 100% de simulações válidas; quadrúpede 2,07 m; hexápode 1,58 m. Cérebro: +15,5% e +18,5% nos de pernas, −25% na lagarta</td><td>descritivo</td></tr>
+</tbody>
+</table>
+<div class="nota-tab">Fontes: RELATORIO_E2_2026-11-20 §1; RELATORIO_CAMPANHA_LONGA_2026-11-22 §1; RELATORIO_TERRENO_2026-11-26 §0; RELATORIO_SENTIDOS_2026-11-29 §0; RELATORIO_INCREMENTAL_2026-12-03 §0; RELATORIO_CFB_NATUREZA_2026-12-03 §0 e §3.</div>
+
+<h3>O que funcionou</h3>
+
+<p>A infraestrutura funcionou de ponta a ponta: física simétrica e estável, determinismo entre computador e navegador, e uma GPU que tornou viável avaliar milhões de bichos, com a CPU conferindo cada número. Do lado evolutivo, separar corpo e ritmo e proteger os estreantes tirou a forma do congelamento, e o limiar de proteção manteve mais formas entre os bons num teste pré-registrado que se repetiu com sementes novas, sem custar distância. E o recordista de 36 metros, estável em todas as repetições, descende de um indivíduo criado pela predação por síntese, o operador do professor.</p>
+
+<h3>O que não funcionou, e o que isso ensina</h3>
+
+<p>Os operadores da disciplina não mudaram de forma detectável nem a diversidade nem a distância; note que a mutação variável e o imigrante estavam ligados em todos os braços, então o efeito isolado deles não foi medido. A diversidade que o limiar ganhou é "fina": muitas variações da forma dominante, não modelos de corpo realmente diferentes. O terreno especializou os bichos nos dois sentidos, mas não os ramificou; uma das populações virou quase toda osso. O cérebro trabalha, só que nunca olhou para a pista: nos oito corpos medidos (corpo fixo, opção B e Natureza), tapar a visão nunca derrubou a nota em 20% ou mais. E a hipótese do professor não passou na régua, porque numa das três sementes a busca de corpos já tinha deixado só um tijolo de 105 voxels com 2 de músculo, que nenhum cérebro faz andar.</p>
+
+<p>Juntando tudo, a conclusão mais firme é que <strong>o corpo manda mais que o controle</strong>. Os corpos bons da opção B, cegos, chegam ao mesmo patamar a que o cérebro tinha levado os corpos fracos (6,1 a 9,6 m nas mesmas pistas). O gargalo é a busca de corpos: com população de 25 e algumas centenas de gerações numa nota ruidosa, ela converge cedo para poucos modelos e ainda gasta vagas com "zumbis", corpos quase sem músculo que sobrevivem por gastar pouca energia (16 a 17 das 25 vagas na campanha incremental). E a Natureza sugere que, mesmo que a busca achasse pernas, a evolução teria motivos para descartá-las: com músculos que esticam no máximo 20%, pernas de 30 cm dão passos de poucos centímetros, e a lagarta, sem perna nenhuma, andou mais que o triplo do quadrúpede.</p>
+
+<p>Há uma ressalva de desenho que deve ser dita se o assunto aparecer: nos braços com cérebro, metade das mutações vai para o cérebro, e o ritmo recebe só 35% a 45% das mutações que recebe no braço cego. Parte do "cérebro atrapalha a lagarta" pode ser só isso. Com mais tempo, faríamos nesta ordem: corrigir os corpos inviáveis no Pareto, dobrar a população e rodar 1.500 gerações ou mais, dar às pernas uma chance justa (músculo mais forte), igualar as mutações de ritmo entre cego e cérebro e, só então, testar membros explícitos à moda de Karl Sims.</p>
+
+<!-- ============================== 5 ============================== -->
+<h2><span class="num">5</span>Perguntas prováveis do professor</h2>
+
+<div class="faq">
+<p><span class="q">Por que não usar Python ou um simulador pronto?</span>Nenhum simulador pronto de robôs moles roda no navegador com a velocidade necessária, e Python seria lento demais e obrigaria a reescrever a física em JavaScript para o site. Com um núcleo único em C++, o treino e o site fazem exatamente a mesma conta.</p>
+
+<p><span class="q">Os operadores da disciplina ajudaram?</span>No experimento pré-registrado com seis sementes, tirar a síntese e o genocídio não mudou a diversidade (p = 0,94). Com seis sementes, isso significa "não detectamos efeito", não "não tem efeito". E o recordista descende de um indivíduo criado por síntese.</p>
+
+<p><span class="q">Como a síntese funciona numa rede de tamanho variável?</span>Os números de inovação do NEAT dizem quais ligações são "o mesmo gene" em indivíduos diferentes. Entram no consenso as ligações presentes em mais da metade da população, com peso igual à mediana; a função de cada nó é a mais comum.</p>
+
+<p><span class="q">Por que AFPO e não o AG com espécies?</span>Porque no AG a forma do campeão congelava (uma forma só em 150 gerações), e os operadores não a destravaram. Com corpo e ritmo separados e a idade zerando a cada corpo novo, o campeão passou a mudar de forma de 5 a 12 vezes por rodada.</p>
+
+<p><span class="q">Por que Jacobi, se Gauss-Seidel converge mais rápido?</span>Porque Gauss-Seidel com ordem fixa cria uma direção preferida: uma lagarta simétrica escorregava 86 cm. Com Jacobi, um bloco simétrico fica em 0,000 m, e o método paraleliza na GPU.</p>
+
+<p><span class="q">Como sabem que o bicho não está trapaceando a física?</span>Há detectores (número inválido, voxel virado do avesso, velocidade de explosão, centro de massa rápido demais) que dão nota zero. E todo número final é refeito na CPU em double, nunca com uma simulação só.</p>
+
+<p><span class="q">Por que a GPU não dá o mesmo número que a CPU?</span>Porque a placa só é rápida em float (7 dígitos) e o sistema é caótico. A GPU serve para buscar; a CPU, em double, confirma tudo o que vai para relatório e para o site, que é idêntico à CPU bit a bit.</p>
+
+<p><span class="q">Por que só 3 a 6 sementes? Isso é estatística?</span>Cada rodada custa horas de GPU. Com 6 sementes usamos Mann-Whitney exato, e o efeito principal se repetiu com sementes novas. Com 3, nenhum teste chega a p &lt; 0,05, então usamos uma régua descritiva escrita antes e dizemos só "aparece" ou "não aparece".</p>
+
+<p><span class="q">Por que os bichos não têm pernas?</span>Três motivos se somam: a busca de corpos converge cedo para poucos modelos; a forma mais simples que a CPPN desenha é uma cunha, e uma cunha de sola serrilhada funciona como catraca no chão liso; e, como a Natureza mostrou, com músculo de 20% uma perna curta anda menos que uma lagarta.</p>
+
+<p><span class="q">O cérebro "vê" os obstáculos?</span>Não. Ele recebe a visão, mas tapá-la nunca derrubou a nota em 20% ou mais em nenhum dos oito corpos. Desligar o cérebro inteiro derruba 30% a 55% no corpo fixo: ele melhora a marcha e, em alguns corpos, segura o bicho de pé.</p>
+
+<p><span class="q">Qual a aplicação real?</span>Projeto automático de robôs moles, difíceis de controlar à mão. Os Xenobots mostraram que corpos projetados assim podem ser construídos com células vivas.</p>
+</div>
+
+</body>
+</html>
