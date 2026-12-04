@@ -1,0 +1,19 @@
+/* =============================================================================
+   nav.css — Barra de navegação do site (montada por shared/nav.js), comum a TODAS as páginas
+   -----------------------------------------------------------------------------
+   Separada de estilo.css para que o visualizador (viewer/) e a galeria (gallery/), que têm CSS próprio, também a usem.
+   Fundo sólido com desfoque: o conteúdo rolado não aparece por trás do menu (inspeção de 03/12, I13).
+   Usa as variáveis --accent e --muted (cada página as define em :root).
+   ============================================================================= */
+.nav { position: fixed; z-index: 50; left: 0; right: 0; top: 0; height: 46px; display: flex; align-items: center; gap: 4px;
+  padding: 0 18px; background: rgba(5,7,13,0.92); border-bottom: 1px solid rgba(255,255,255,0.05); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); pointer-events: none; }
+.nav > * { pointer-events: auto; }
+.nav a, .nav a:hover { text-decoration: none; }   /* o visualizador e a galeria não têm o reset de links do estilo.css */
+.nav .brand { font-weight: 700; letter-spacing: 0.32em; font-size: 12px; color: var(--accent); margin-right: 18px; }
+.nav .brand:hover { text-decoration: none; }
+.nav a.item { color: var(--muted); font-size: 13px; font-weight: 500; padding: 6px 11px; border-radius: 9px; border: 1px solid transparent; }
+.nav a.item:hover { color: var(--text); text-decoration: none; background: rgba(255,255,255,0.05); }
+.nav a.item.on { color: var(--accent); border-color: rgba(124,243,225,0.35); background: rgba(124,243,225,0.07); }
+@media (max-width: 720px) { .nav { padding: 0 6px; gap: 0; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); }   /* a borda direita some em degradê: dica de que o menu rola */
+   .nav::-webkit-scrollbar { display: none; } .nav .brand { display: none; } .nav a.item { padding: 6px 7px; font-size: 12px; white-space: nowrap; } }
+

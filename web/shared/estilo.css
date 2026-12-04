@@ -4,6 +4,7 @@
    Mesmo visual do visualizador: fundo quase preto, ciano de destaque (#7cf3e1), músculo em vermelho-coral,
    painéis de vidro fosco. Inclui a barra de navegação e os componentes reutilizados (botões, selos, painéis).
    ============================================================================= */
+@import url("./nav.css");   /* a barra de navegação mora em nav.css (também usada pelo visualizador e pela galeria) */
 :root {
   --bg: #05070d;
   --bg2: #0a0f1c;
@@ -23,17 +24,6 @@ a:hover { text-decoration: underline; }
 button, select, input { font-family: inherit; }
 ::selection { background: rgba(124, 243, 225, 0.3); }
 
-/* ---- barra de navegação (fixa, no alto) ---- */
-.nav { position: fixed; z-index: 50; left: 0; right: 0; top: 0; height: 46px; display: flex; align-items: center; gap: 4px;
-  padding: 0 18px; background: linear-gradient(to bottom, rgba(5,7,13,0.96), rgba(5,7,13,0.55) 70%, rgba(5,7,13,0)); pointer-events: none; }
-.nav > * { pointer-events: auto; }
-.nav .brand { font-weight: 700; letter-spacing: 0.32em; font-size: 12px; color: var(--accent); margin-right: 18px; }
-.nav .brand:hover { text-decoration: none; }
-.nav a.item { color: var(--muted); font-size: 13px; font-weight: 500; padding: 6px 11px; border-radius: 9px; border: 1px solid transparent; }
-.nav a.item:hover { color: var(--text); text-decoration: none; background: rgba(255,255,255,0.05); }
-.nav a.item.on { color: var(--accent); border-color: rgba(124,243,225,0.35); background: rgba(124,243,225,0.07); }
-@media (max-width: 720px) { .nav { padding: 0 6px; gap: 0; overflow-x: auto; scrollbar-width: none; } .nav::-webkit-scrollbar { display: none; } .nav .brand { display: none; } .nav a.item { padding: 6px 7px; font-size: 12px; white-space: nowrap; } }
-
 /* ---- componentes ---- */
 .glass { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .btn { background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px;
@@ -41,6 +31,8 @@ button, select, input { font-family: inherit; }
 .btn:hover { border-color: rgba(124,243,225,0.55); background: rgba(124,243,225,0.07); }
 .btn.primary { background: linear-gradient(135deg, #7cf3e1, #4fb7ff); color: #04121a; border-color: transparent; font-weight: 700; }
 .btn.primary:hover { filter: brightness(1.1); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.btn:disabled:hover { border-color: var(--line); background: rgba(255,255,255,0.06); filter: none; }
 .btn.on { border-color: var(--accent); color: var(--accent); background: rgba(124,243,225,0.09); }
 .select { color-scheme: dark; background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font: 500 13px Inter, sans-serif; }
 .select option, .select optgroup { background: #0e1322; color: var(--text); }
