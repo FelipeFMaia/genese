@@ -10,23 +10,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Gênese — Galeria de corpos</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../shared/nav.css" />
   <style>
     :root { --bg: #05070d; --panel: rgba(12, 16, 28, 0.78); --line: rgba(140, 170, 255, 0.16); --text: #e8ecf8; --muted: #8a93ad; --accent: #7cf3e1; }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; overflow: hidden; }
     #stage { position: fixed; inset: 0; }
-    .hud { position: fixed; left: 24px; top: 20px; right: 24px; pointer-events: none; }
+    .hud { position: fixed; left: 24px; top: 58px; right: 24px; pointer-events: none; }
     .brand { font-weight: 700; letter-spacing: 0.32em; font-size: 13px; color: var(--accent); }
     .title { font-size: 30px; font-weight: 700; margin-top: 4px; }
     .desc { color: var(--muted); font-size: 14px; margin-top: 2px; }
     .tabs { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 8px;
-      justify-content: center; width: min(900px, calc(100% - 32px)); background: var(--panel); border: 1px solid var(--line);
+      justify-content: center; width: min(900px, calc(100% - 32px)); z-index: 5; background: var(--panel); border: 1px solid var(--line);
       border-radius: 16px; padding: 10px; backdrop-filter: blur(10px); }
     .tabs button { background: rgba(255,255,255,0.05); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
       padding: 8px 12px; font: 500 13px Inter, sans-serif; cursor: pointer; }
     .tabs button.on { border-color: var(--accent); color: var(--accent); background: rgba(124,243,225,0.08); }
-    .label { font: 500 11px "JetBrains Mono", monospace; color: var(--muted); background: rgba(5,7,13,0.7);
+    .label { pointer-events: auto; font: 500 11px "JetBrains Mono", monospace; color: var(--muted); background: rgba(5,7,13,0.7);
       border: 1px solid var(--line); border-radius: 8px; padding: 3px 7px; white-space: nowrap; }
+    @media (max-width: 760px) {
+      .hud .desc { display: none; }
+      .title { font-size: 22px; }
+      .tabs { gap: 5px; padding: 7px; bottom: 10px; }
+      .tabs button { padding: 6px 8px; font-size: 11.5px; }
+    }
     .label b { color: var(--text); font-weight: 600; }
   </style>
   <script type="importmap">

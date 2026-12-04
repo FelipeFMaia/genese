@@ -22,6 +22,11 @@ import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { buildSubdivision, applyStencils } from './subdivision.js';
+import { mountNav } from '../shared/nav.js';
+
+mountNav('viewer', '../');   // barra do site (sem ela a página era um beco sem saída; inspeção 03/12, I7)
+/** Número em português (vírgula decimal), como no resto do site. */
+const br = (x, d = 2) => x.toFixed(d).replace('.', ',');
 
 // ----------------------------------------------------------------------------
 // Constantes visuais
@@ -33,7 +38,7 @@ const MATERIAL_COLOR = {           // índices = enum Material do C++
 };
 const GLOW_COLOR = new THREE.Color('#ff9a6b').multiplyScalar(3.2); // HDR: o bloom "pega" só o brilho
 const NAMES = { lagarta: 'Lagarta', quadrupede: 'Quadrúpede', bloco: 'Bloco (controle)' };
-const WORLDS = { plains: 'Planície', ice: 'Gelo', moon: 'Lua' };
+const WORLDS = { plains: 'Planície', ice: 'Gelo', moon: 'Lua', track: 'Pista' };
 
 // As 6 faces de um voxel, com cantos numerados por bits (bit0 = +x, bit1 = +y,
 // bit2 = +z) e ordem anti-horária vista de FORA (normal para fora).
@@ -413,10 +418,10 @@ function setupReplay(r) {
   resetTrailTo(simTime);
 
   ui.title.textContent = r.title || NAMES[r.name] || r.name;
-  ui.subtitle.textContent = r.subtitle || 'simulação de corpo mole em C++';
+  ui.subtitle.textContent = (r.subtitle || 'simulação de corpo mole em C++').replace(/(\d)\.(\d)/g, '$1,$2');   // vírgula decimal (o texto vem pronto do arquivo do replay)
   ui.world.textContent = WORLDS[r.world] ?? r.world;
   ui.vox.textContent = r.voxels.length;
-  ui.fit.textContent = r.valid ? `${r.fitness.toFixed(2)} m` : `inválido (${r.reason})`;
+  ui.fit.textContent = r.valid ? `${br(r.fitness)} m` : `inválido (${r.reason})`;
 
   // Câmera inicial: plano aberto, num ângulo de 3/4 visto de cima, com espaço para
   // ver o corpo E o caminho que ele vai percorrer (um raio de ~2,5 m ao redor).
@@ -482,9 +487,9 @@ function startLive(base) {
       live.done = true;
       live.result = m.result;
       const r = m.result;
-      let txt = r.valid ? `${r.fitness.toFixed(2)} m (ao vivo)` : `inválido (${r.reason})`;
+      let txt = r.valid ? `${br(r.fitness)} m (ao vivo)` : `inválido (${r.reason})`;
       if (base.genome && typeof base.fitness === 'number' && r.valid && trackSeed === replayTrack) {  // só compara na MESMA pista do replay
-        txt += Math.abs(r.fitness - base.fitness) < 1e-4 ? ' ✓ igual ao gravado' : ` ≠ gravado ${base.fitness.toFixed(2)}`;
+        txt += Math.abs(r.fitness - base.fitness) < 1e-4 ? ' ✓ igual ao gravado' : ` ≠ gravado ${br(base.fitness)}`;
       }
       ui.fit.textContent = txt;
       if (params.has('t')) { photoFrames = 3; requestAnimationFrame(tick); }  // modo foto: quadro final
@@ -527,7 +532,9 @@ async function init() {
     }
     ui.pick.appendChild(og);
   }
-  const first = params.get('r') ?? list[0];
+  // Padrão: o ÚLTIMO replay da primeira linhagem (o recordista), e não a geração 0 (um bloco de 1,4 m, fraca como 1ª impressão).
+  const lin = list.filter((f) => /_g\d+\.json$/.test(f)).filter((f, _, a) => f.replace(/_g\d+\.json$/, '') === a[0].replace(/_g\d+\.json$/, ''));
+  const first = params.get('r') ?? (lin.length ? lin[lin.length - 1] : list[0]);
   ui.pick.value = first;
   if (params.has('t')) playing = false;
   // Os replays de rodadas são grandes e NÃO vão para o git nem para o site publicado (só o index.json): sem o arquivo,
@@ -621,9 +628,9 @@ function tick() {
     velSmooth += (v - velSmooth) * 0.05;
   }
   lastCom = com;
-  ui.dist.textContent = `${dist.toFixed(2)} m`;
-  ui.vel.textContent = `${velSmooth.toFixed(2)} m/s`;
-  ui.time.textContent = `${t.toFixed(2)} s`;
+  ui.dist.textContent = `${br(dist)} m`;
+  ui.vel.textContent = `${br(velSmooth)} m/s`;
+  ui.time.textContent = `${br(t)} s`;
   ui.scrub.value = Math.round((t / tEnd) * 1000);
 
   controls.update();

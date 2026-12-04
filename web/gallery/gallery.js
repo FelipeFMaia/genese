@@ -8,6 +8,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { buildSubdivision, applyStencils } from '../viewer/subdivision.js';
+import { mountNav } from '../shared/nav.js';
+
+mountNav('gallery', '../');   // barra do site (inspeção 03/12, I7)
 
 const MATERIAL_COLOR = { 1: new THREE.Color('#5fe3d0'), 2: new THREE.Color('#c9c3e6'), 3: new THREE.Color('#f0263f') };
 const FACES = [
@@ -16,8 +19,8 @@ const FACES = [
   { dir: [0, 0, -1], c: [0, 2, 3, 1] }, { dir: [0, 0, 1], c: [4, 5, 7, 6] },
 ];
 const BODY_SIZE = 1.2;   // aresta da grade, em metros, em qualquer resolução
-const SPACING = 2.0;     // distância entre os centros das criaturas
-const COLS = 4;
+const SPACING = 2.2;     // distância entre os centros das criaturas
+let COLS = 4;            // colunas da grade (3 no celular: mais alto do que largo)
 
 // ---------------------------------------------------------------- cena
 const stage = document.getElementById('stage');
@@ -30,12 +33,12 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stage.appendChild(renderer.domElement);
 const labels = new CSS2DRenderer();
 labels.setSize(window.innerWidth, window.innerHeight);
-labels.domElement.style.cssText = 'position:fixed;inset:0;pointer-events:none';
+labels.domElement.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1';   // abaixo da barra de botões (z-index 5): os rótulos não a cobrem mais (I9)
 document.body.appendChild(labels.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#05070d');
-scene.fog = new THREE.Fog('#05070d', 10, 26);
+scene.fog = new THREE.Fog('#05070d', 22, 52);   // a câmera pode ficar a ~30 m no celular (grade 3 colunas)
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.45;
 scene.add(new THREE.HemisphereLight('#9fb7ff', '#05060a', 0.4));
@@ -61,11 +64,25 @@ controls.target.set(0, 0.4, 0);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.48;
 controls.update();
+/**
+ * Enquadra a grade inteira: a distância da câmera cresce até a largura da grade (COLS · SPACING) caber na tela, e o alvo
+ * sobe um pouco na tela para os corpos não caírem atrás da barra de botões. Chamada ao mostrar um conjunto e ao redimensionar.
+ */
+function frameGrid() {
+  COLS = window.innerWidth < 760 ? 3 : 4;
+  const tanH = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
+  const dist = Math.max(11.5, (COLS * SPACING + 1.4) / (2 * tanH));
+  const dir = new THREE.Vector3(4.2, 6.2, 8.6).normalize();
+  controls.target.set(0, 0.4, window.innerWidth < 760 ? 1.8 : 0.9);
+  camera.position.copy(controls.target).addScaledVector(dir, dist);
+  controls.update();
+}
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   labels.setSize(window.innerWidth, window.innerHeight);
+  if (group && COLS !== (window.innerWidth < 760 ? 3 : 4)) show(currentSet, currentIdx);   // mudou de celular para tela larga (ou o contrário)
 });
 
 const material = new THREE.MeshPhysicalMaterial({
@@ -122,8 +139,10 @@ function buildBody(body) {
 }
 
 // ---------------------------------------------------------------- conjuntos
-let group = null;
+let group = null, currentSet = null, currentIdx = 0;
 function show(set, idx) {
+  currentSet = set; currentIdx = idx;
+  frameGrid();
   if (group) { group.traverse((o) => { if (o.isCSS2DObject) o.element.remove(); if (o.geometry) o.geometry.dispose(); }); scene.remove(group); }
   group = new THREE.Group();
   const rows = Math.ceil(set.bodies.length / COLS);
@@ -134,7 +153,9 @@ function show(set, idx) {
     group.add(mesh);
     const el = document.createElement('div');
     el.className = 'label';
-    el.innerHTML = `<b>#${i + 1}</b> · ${b.hidden} nós · ${b.voxels} voxels · simetria ${b.symmetry.toFixed(2)}`;
+    // Rótulo curto (não cobre os vizinhos); os detalhes aparecem na dica (title) e nos dados da galeria.
+    el.innerHTML = `<b>#${i + 1}</b> · ${b.voxels} vox`;
+    el.title = `${b.hidden} nós ocultos · ${b.voxels} voxels · simetria ${b.symmetry.toFixed(2).replace('.', ',')}`;
     const lab = new CSS2DObject(el);
     lab.position.set(cx, -0.05, cz + BODY_SIZE * 0.75);
     group.add(lab);

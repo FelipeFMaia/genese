@@ -16,6 +16,7 @@
   <title>Gênese — Visualizador</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../shared/nav.css" />
   <style>
     :root {
       --bg: #05070d;
@@ -32,12 +33,12 @@
     #stage { position: fixed; inset: 0; }
     canvas { display: block; }
 
-    .hud { position: fixed; left: 24px; top: 22px; pointer-events: none; }
+    .hud { position: fixed; left: 24px; top: 58px; pointer-events: none; }
     .brand { font-weight: 700; letter-spacing: 0.32em; font-size: 13px; color: var(--accent); }
     .title { font-size: 34px; font-weight: 700; margin-top: 6px; letter-spacing: -0.02em; }
     .subtitle { color: var(--muted); font-size: 14px; margin-top: 2px; }
 
-    .stats { position: fixed; right: 24px; top: 22px; display: grid; grid-template-columns: auto auto;
+    .stats { position: fixed; right: 24px; top: 58px; display: grid; grid-template-columns: auto auto;
       gap: 6px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
       padding: 14px 18px; backdrop-filter: blur(10px); font-size: 13px; }
     .stats .k { color: var(--muted); }
@@ -66,7 +67,15 @@
       .title { font-size: 24px; }
       .stats { top: auto; bottom: 86px; right: 16px; font-size: 11px; padding: 10px 12px; }
       .legend { display: none; }
-      .hud { left: 16px; }
+      .hud { left: 16px; max-width: calc(100vw - 32px); }
+      .subtitle { display: none; }   /* o cartão de números ocupa o canto: sem espaço para a linha de detalhes */
+      /* barra de controles em duas linhas (o seletor de replay ocupa a segunda, inteira); números em cartão compacto (I8) */
+      .bar { flex-wrap: wrap; gap: 8px; bottom: 10px; padding: 8px 10px; width: calc(100% - 16px); }
+      .bar input[type=range] { flex: 1 1 90px; min-width: 90px; }
+      .bar #pick { order: 20; flex: 1 1 100%; min-width: 0; }
+      .bar .livebox { order: 21; font-size: 11.5px; }
+      .bar .time { min-width: 52px; }
+      .stats { top: 118px; bottom: auto; right: 8px; font-size: 10.5px; padding: 7px 10px; gap: 3px 12px; border-radius: 10px; }
     }
     .livebox { display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: 0.85; cursor: pointer; white-space: nowrap; }
   </style>
@@ -93,7 +102,7 @@
     <div class="k">voxels</div><div class="v" id="s-vox">—</div>
     <div class="k">distância</div><div class="v" id="s-dist">—</div>
     <div class="k">velocidade</div><div class="v" id="s-vel">—</div>
-    <div class="k">fitness final</div><div class="v" id="s-fit">—</div>
+    <div class="k">nota final</div><div class="v" id="s-fit">—</div>
   </div>
 
   <div class="legend">
@@ -105,7 +114,7 @@
   <div class="bar">
     <button id="play">▶︎ Tocar</button>
     <input id="scrub" type="range" min="0" max="1000" value="0" />
-    <div class="time" id="time">0.00 s</div>
+    <div class="time" id="time">0,00 s</div>
     <select id="speed">
       <option value="0.25">0,25×</option>
       <option value="0.5">0,5×</option>
