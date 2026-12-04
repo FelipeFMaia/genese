@@ -37,6 +37,15 @@ const MATERIAL_COLOR = {           // índices = enum Material do C++
   3: new THREE.Color('#f0263f'),   // músculo: vermelho-coral saturado
 };
 const GLOW_COLOR = new THREE.Color('#ff9a6b').multiplyScalar(3.2); // HDR: o bloom "pega" só o brilho
+/** Número com ponto de milhar, no padrão brasileiro (1499 → "1.499"). */
+const milhar = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+/** Nomes amigáveis das linhagens da evolução (a rodada é `LG_<braço>_s<semente>`); as demais caem em "Linhagem <rodada>". */
+const LINHAGENS = { LG_lim_s17: { grupo: 'Recordista (linhagem da semente 17)', titulo: 'Linhagem do recordista' } };
+/** Fato verificado em runs/LG_lim_s17/lineage.csv: na geração 1.499 o melhor é o id 40784 e o campeão de 36,17 m é o id 38418
+ *  (nasceu na geração 1.408); os dois têm o MESMO corpo (mesmos hashes de silhueta e de corpo) e a mesma nota da evolução. */
+const NOTAS_REPLAY = {
+  LG_lim_s17_g1499: 'Mesmo corpo do campeão de 36,17 m, que nasceu na geração 1.408 e estava na população final.',
+};
 const NAMES = { lagarta: 'Lagarta', quadrupede: 'Quadrúpede', bloco: 'Bloco (controle)' };
 const WORLDS = { plains: 'Planície', ice: 'Gelo', moon: 'Lua', track: 'Pista' };
 
@@ -195,7 +204,7 @@ let live = null;        // modo ao vivo: { worker, base, header, replay, done, r
 const ui = {
   title: document.getElementById('title'), subtitle: document.getElementById('subtitle'),
   world: document.getElementById('s-world'), vox: document.getElementById('s-vox'),
-  dist: document.getElementById('s-dist'), vel: document.getElementById('s-vel'), fit: document.getElementById('s-fit'),
+  dist: document.getElementById('s-dist'), vel: document.getElementById('s-vel'), fit: document.getElementById('s-fit'), fitK: document.getElementById('s-fit-k'),
   play: document.getElementById('play'), scrub: document.getElementById('scrub'), time: document.getElementById('time'),
   speed: document.getElementById('speed'), pick: document.getElementById('pick'),
   live: document.getElementById('live'),
@@ -418,7 +427,19 @@ function setupReplay(r) {
   resetTrailTo(simTime);
 
   ui.title.textContent = r.title || NAMES[r.name] || r.name;
-  ui.subtitle.textContent = (r.subtitle || 'simulação de corpo mole em C++').replace(/(\d)\.(\d)/g, '$1,$2');   // vírgula decimal (o texto vem pronto do arquivo do replay)
+  let sub = (r.subtitle || 'simulação de corpo mole em C++').replace(/(\d)\.(\d)/g, '$1,$2');   // vírgula decimal (o texto vem pronto do arquivo do replay)
+  const base = live ? live.base : r;                 // ao vivo, `r` ainda está crescendo: a duração e a nota são as do replay gravado
+  const tReplay = base.times.at(-1);
+  ui.fitK.textContent = 'nota final';
+  const lg = /^(LG_.+)_g(\d+)$/.exec(r.name ?? '');
+  if (lg) {
+    // Replay de uma linhagem da evolução: a nota do subtítulo é a da evolução (20 s), e o replay só tem 10 s (inspeção 04/12, M4).
+    ui.title.textContent = `${LINHAGENS[lg[1]]?.titulo ?? `Linhagem ${lg[1]}`} · geração ${milhar(Number(lg[2]))}`;
+    sub = sub.replace('na evolução', `na evolução (este replay: ${br(base.fitness)} m em ${br(tReplay, 0)} s)`);
+    if (NOTAS_REPLAY[r.name]) sub += `\n${NOTAS_REPLAY[r.name]}`;
+    ui.fitK.textContent = `distância em ${br(tReplay, 0)} s`;
+  }
+  ui.subtitle.textContent = sub;
   ui.world.textContent = WORLDS[r.world] ?? r.world;
   ui.vox.textContent = r.voxels.length;
   ui.fit.textContent = r.valid ? `${br(r.fitness)} m` : `inválido (${r.reason})`;
@@ -521,7 +542,7 @@ async function init() {
     const base = f.replace('.json', '');
     const evo = base.match(/^(.*)_g(\d+)$/);
     const zoo = base.match(/^(.*)_c(\d+)_(\d+)$/);
-    if (evo) groupOf(`Linhagem ${evo[1]} (AG)`).push([f, `geração ${Number(evo[2])}`]);
+    if (evo) groupOf(LINHAGENS[evo[1]]?.grupo ?? `Linhagem ${evo[1]} (AG)`).push([f, `geração ${milhar(Number(evo[2]))}${f === 'LG_lim_s17_g1499.json' ? ' (a final)' : ''}`]);
     else if (zoo) groupOf(`Zoológico ${zoo[1]} (MAP-Elites)`).push([f, `espécie ${zoo[2]},${zoo[3]}`]);
     else {
       const [n, w] = base.split('_');
