@@ -22,3 +22,6 @@ runs/
 runs_*.out
 # Site montado por experiments/publicar_site.sh (só os arquivos versionados de web/)
 dist/
+
+# cache do Python
+__pycache__/
