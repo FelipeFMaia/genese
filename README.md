@@ -7,8 +7,10 @@ Um algoritmo evolutivo inventa, ao mesmo tempo, o **corpo** e o **jeito de andar
 - **Site (ao vivo):** https://genese-8eb.pages.dev — publicado com `experiments/publicar_site.sh` + Cloudflare Pages.
 - **Vídeo explicativo:** *(colocar aqui o link do vídeo, gravado por um integrante do grupo)*
 - **Integrantes do grupo:** *(preencher: nomes e números USP)*
-- **Repositório:** *(preencher: URL do GitHub ou GitLab)*
+- **Repositório:** https://github.com/FelipeFMaia/genese
 
+> **Em 2 minutos:** abra o [site](https://genese-8eb.pages.dev) (Abertura → Duelo "Escolha seu competidor" → Ciência) e leia o [guia da apresentação](docs/Genese_guia_da_apresentacao.pdf) (PDF de 10 páginas: o projeto, a teoria de cada técnica, os resultados e as perguntas prováveis). Uma versão mais longa e narrativa, para quem não conhece o assunto, está em [`docs/Genese_explicado_para_o_grupo.pdf`](docs/Genese_explicado_para_o_grupo.pdf).
+>
 > **Para quem corrige:** o caminho mais curto é (1) ler a seção [A pergunta e o que foi feito](#1-a-pergunta-e-o-que-foi-feito), (2) rodar a seção [Compilar e testar](#4-compilar-e-testar) e a [evolução curta](#51-uma-evolução-curta), (3) abrir o [site](#53-o-site-e-o-visualizador) e (4) ler a seção [Resultados](#7-resultados), em que cada número aponta o relatório de onde foi copiado.
 
 ---
@@ -379,6 +381,8 @@ E1 (CPPN × codificação direta), E3 (MAP-Elites × AG), E4 (coevolução × co
 | Documento | Para que serve |
 |---|---|
 | [`PROJETO_TECNICO.md`](PROJETO_TECNICO.md) | **Comece por aqui.** Objetivo, decisões de arquitetura com o porquê, física, determinismo, genoma, algoritmos, mundos, formatos, roadmap e questões em aberto. |
+| [`docs/Genese_guia_da_apresentacao.pdf`](docs/Genese_guia_da_apresentacao.pdf) | Guia curto da apresentação: roteiro, teoria de cada algoritmo, resultados e perguntas prováveis (fonte em `docs/apresentacao/`). |
+| [`docs/Genese_explicado_para_o_grupo.pdf`](docs/Genese_explicado_para_o_grupo.pdf) | O projeto contado para leigos, do começo ao fim (fonte em `docs/texto_grupo/`). |
 | [`docs/DIARIO.md`](docs/DIARIO.md) | Diário de bordo: cada decisão com contexto, teste, números e conclusão, em ordem cronológica. |
 | [`docs/PASSAGEM_DE_BASTAO.md`](docs/PASSAGEM_DE_BASTAO.md), [`docs/MAPA_PARA_AGENTES.md`](docs/MAPA_PARA_AGENTES.md) | Estado do projeto, lições técnicas não óbvias e mapa do código (escritos para quem assume o trabalho; partes datadas de novembro). |
 | **Relatórios de resultados** | |
@@ -393,6 +397,9 @@ E1 (CPPN × codificação direta), E3 (MAP-Elites × AG), E4 (coevolução × co
 | `PLANO_*.md`, `PROPOSTA_PASSO5.md`, `ESPEC_TERRENO.md` | Especificações das etapas (terreno, sentidos, evolução incremental, AFPO). |
 | `ESTUDO_EVOSORO.md` | Estudo da literatura e do código do laboratório dos Xenobots que guiou a mutação, o AFPO e o custo de energia. |
 | `SANIDADE.md` | O que é conferido automaticamente em cada rodada, quando e por quem. |
+| [`RELATORIO_INCREMENTAL_2026-12-03.md`](docs/RELATORIO_INCREMENTAL_2026-12-03.md), [`RELATORIO_CFB_NATUREZA_2026-12-03.md`](docs/RELATORIO_CFB_NATUREZA_2026-12-03.md), [`CONFERENCIA_FINAL_2026-12-03.md`](docs/CONFERENCIA_FINAL_2026-12-03.md) | Evolução incremental, corpos bons e corpos desenhados à mão (7.5 e 7.6), e a conferência final de todos os números do README e do site. |
+| [`INSPECAO_SITE_2026-12-03.md`](docs/INSPECAO_SITE_2026-12-03.md) | Inspeção do site (bugs e design) em três rodadas, com o que foi corrigido. |
+| `docs/videos/` | Vídeos curtos do site (abertura, duelo, cérebro, recordista), reserva para a apresentação. |
 | `MEDICAO_CAOS_2026-11-12.md`, `PESQUISA_NUVEM_2026-11-22.md`, `IDEIAS_CAMPANHA_FINAL.md`, `NOITE_*.md` | Medições, estudos de custo e diários de rodadas noturnas. |
 | `docs/figuras/` | Imagens usadas nos relatórios. |
 
